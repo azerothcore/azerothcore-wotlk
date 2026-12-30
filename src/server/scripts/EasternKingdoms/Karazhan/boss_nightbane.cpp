@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "GameObjectScript.h"
 #include "PassiveAI.h"
 #include "Player.h"

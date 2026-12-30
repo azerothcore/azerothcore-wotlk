@@ -27,6 +27,7 @@
 #include "Player.h"
 #include "Position.h"
 #include "SpellAuras.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldStatePackets.h"
 #include <cmath>

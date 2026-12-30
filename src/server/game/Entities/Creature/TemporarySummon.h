@@ -74,8 +74,6 @@ public:
     SummonPropertiesEntry const* const m_Properties;
 
     std::string GetDebugInfo() const override;
-
-protected:
     void SendTotemCreated(Player* owner, uint32 duration) const;
 
 private:

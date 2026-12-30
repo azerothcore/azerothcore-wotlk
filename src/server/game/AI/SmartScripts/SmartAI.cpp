@@ -28,6 +28,7 @@
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "Vehicle.h"
+#include "WaypointMgr.h"
 
 SmartAI::SmartAI(Creature* c) : CreatureAI(c)
 {
@@ -286,7 +287,8 @@ bool SmartAI::LoadPath(uint32 entry, PathSource pathSource)
         }
         case PathSource::WAYPOINT_MGR:
         {
-            mWayPoints = sWaypointMgr->GetPath(entry);
+            _sharedWayPoints = sWaypointMgr->GetSharedPath(entry);
+            mWayPoints = _sharedWayPoints.get();
             if (!mWayPoints)
             {
                 GetScript()->SetPathId(0);
@@ -1425,7 +1427,7 @@ void SmartAI::DistancingEnded()
 
 bool SmartAI::IsMainSpellPrevented(SpellInfo const* spellInfo) const
 {
-    if (me->GetSpellHistory()->IsSchoolLocked(spellInfo->GetSchoolMask()))
+    if (me->HasSpellHistory() && me->GetSpellHistory()->IsSchoolLocked(spellInfo->GetSchoolMask()))
         return true;
 
     if (spellInfo->PreventionType == SPELL_PREVENTION_TYPE_SILENCE && me->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SILENCED))

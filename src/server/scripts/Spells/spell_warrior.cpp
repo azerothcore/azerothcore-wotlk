@@ -449,14 +449,19 @@ class spell_warr_concussion_blow : public SpellScript
 {
     PrepareSpellScript(spell_warr_concussion_blow);
 
-    void HandleDummy(SpellEffIndex /*effIndex*/)
+    void HandleDamage(SpellEffIndex /*effIndex*/)
     {
-        SetHitDamage(CalculatePct(GetCaster()->GetTotalAttackPowerValue(BASE_ATTACK), GetEffectValue()));
+        if (Unit* caster = GetCaster())
+        {
+            int32 pct = GetSpellInfo()->Effects[EFFECT_2].CalcValue();
+            SetEffectValue(CalculatePct(caster->GetTotalAttackPowerValue(BASE_ATTACK), pct));
+        }
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_warr_concussion_blow::HandleDummy, EFFECT_2, SPELL_EFFECT_DUMMY);
+        OnEffectLaunchTarget += SpellEffectFn(spell_warr_concussion_blow::HandleDamage,
+            EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
     }
 };
 

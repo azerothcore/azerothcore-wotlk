@@ -29,6 +29,7 @@
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
 #include "SpellDefines.h"
+#include "SpellImmuneStorage.h"
 #include "ThreatManager.h"
 #include "UnitDefines.h"
 #include "UnitUtils.h"
@@ -36,6 +37,7 @@
 #include <array>
 #include <boost/container/flat_map.hpp>
 #include <functional>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -137,7 +139,7 @@ enum UnitModifierFlatType
 {
     BASE_VALUE = 0,
     TOTAL_VALUE = 1,
-    MODIFIER_TYPE_FLAT_END = 3
+    MODIFIER_TYPE_FLAT_END = 2
 };
 
 enum UnitModifierPctType
@@ -798,7 +800,10 @@ public:
     void SetExtraUnitMovementFlags(uint16 f) { m_movementInfo.flags2 = f; }
 
     inline bool IsCrowdControlled() const { return HasFlag(UNIT_FIELD_FLAGS, (UNIT_FLAG_CONFUSED | UNIT_FLAG_FLEEING | UNIT_FLAG_STUNNED)); }
-    inline bool IsImmobilizedState() const { return HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED); }
+    inline bool IsImmobilizedState() const
+    {
+        return HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED | UNIT_STATE_LOGOUT_TIMER);
+    }
 
     void SetAnimTier(AnimTier animTier);
 
@@ -1039,6 +1044,7 @@ public:
     void HandleProcExtraAttackFor(Unit* victim, uint32 count);
     void SetLastExtraAttackSpell(uint32 spellId) { _lastExtraAttackSpell = spellId; }
     [[nodiscard]] uint32 GetLastExtraAttackSpell() const { return _lastExtraAttackSpell; }
+    [[nodiscard]] bool CanProcExtraAttacks(SpellInfo const* spellInfo) const;
     void AddExtraAttacks(uint32 count);
 
     // Combot points system
@@ -1388,8 +1394,9 @@ public:
     /*********************************************************/
     /***          METHODS RELATED TO COOLDOWNS             ***/
     /*********************************************************/
-    SpellHistory* GetSpellHistory() { return _spellHistory; }
-    [[nodiscard]] SpellHistory const* GetSpellHistory() const { return _spellHistory; }
+    SpellHistory* GetSpellHistory() { return _spellHistory ? _spellHistory.get() : CreateSpellHistory(); }
+    [[nodiscard]] SpellHistory const* GetSpellHistory() const { return _spellHistory ? _spellHistory.get() : GetEmptySpellHistory(); }
+    [[nodiscard]] bool HasSpellHistory() const { return _spellHistory != nullptr; }
     // lets Update() skip the separately allocated SpellHistory of a unit without cooldowns
     void SetSpellHistoryNeedsUpdate(bool apply) { _spellHistoryNeedsUpdate = apply; }
     [[nodiscard]] bool SpellHistoryNeedsUpdate() const { return _spellHistoryNeedsUpdate; }
@@ -1617,7 +1624,7 @@ public:
     void TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std::list<AuraApplication*>* targetProcAuras, Unit* actionTarget, uint32 typeMaskActor, uint32 typeMaskActionTarget, uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell* spell, DamageInfo* damageInfo, HealInfo* healInfo);
     void TriggerAurasProcOnEvent(ProcEventInfo& eventInfo, AuraApplicationProcContainer& procAuras);
 
-    [[nodiscard]] float GetWeaponProcChance() const;
+    [[nodiscard]] float GetWeaponProcChance(WeaponAttackType attType = BASE_ATTACK) const;
     float GetPPMProcChance(uint32 WeaponSpeed, float PPM,  SpellInfo const* spellProto) const;
 
     /*********************************************************/
@@ -1758,6 +1765,7 @@ public:
     [[nodiscard]] bool IsInFlight()  const { return HasUnitState(UNIT_STATE_IN_FLIGHT); }
     [[nodiscard]] bool IsLevitating() const { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY); }
     [[nodiscard]] bool IsGravityDisabled() const { return _disableGravity; }
+    [[nodiscard]] bool IsFlightEnabled() const { return _canFly; }
     [[nodiscard]] bool IsWalking() const { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING); }
     [[nodiscard]] bool isMoving() const   { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING); }
     [[nodiscard]] bool isTurning() const  { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_TURNING); }
@@ -2060,6 +2068,7 @@ public:
     [[nodiscard]] float GetCollisionHeight() const override;
     [[nodiscard]] float GetCollisionWidth() const override;
     [[nodiscard]] float GetCollisionRadius() const override;
+    void InvalidateCollisionCache() { _cachedCollisionHeight = -1.0f; _cachedCollisionWidth = -1.0f; }
 
     void UpdateOrientation(float orientation);
 
@@ -2152,8 +2161,7 @@ public:
 
     float m_modAttackSpeedPct[3];
 
-    typedef std::unordered_multimap<uint32 /*type*/, uint32 /*spellId*/> SpellImmuneContainer;
-    SpellImmuneContainer m_spellImmune[MAX_SPELL_IMMUNITY];
+    SpellImmuneStorage m_spellImmune;
     uint32 m_lastSanctuaryTime;
 
     // Spell id and effect index, resolved through SpellMgr on use: `.reload spell_pet_auras` frees every PetAura
@@ -2179,6 +2187,8 @@ public:
 
     // Movement info
     Movement::MoveSpline* movespline;
+
+    void BuildUpdate(UpdateDataMapType& data_map) override;
 
 protected:
     explicit Unit();
@@ -2282,6 +2292,16 @@ protected:
     bool _instantCast;
 
 private:
+    std::vector<AuraApplication*> _procAuras;
+    uint32 _procFlagsMask = 0;
+    uint32 _procAurasGeneration = 0;
+    bool _hasProcCooldownOnFailure = false;
+
+    void SyncProcAuras();
+    void RebuildProcAuras(uint32 generation);
+    void UpdateProcFlagsMask();
+    void GetProcAurasTriggeredOnEvent(AuraApplicationProcContainer& aurasTriggeringProc, std::list<AuraApplication*>* procAuras, ProcEventInfo eventInfo, TimePoint& cachedNow, bool& hasNow);
+
     // Legacy proc handlers removed - all procs now use AuraScripts and spell_proc table
     bool HandleAuraRaidProcFromChargeWithValue(AuraEffect* triggeredByAura);
     bool HandleAuraRaidProcFromCharge(AuraEffect* triggeredByAura);
@@ -2294,9 +2314,13 @@ private:
     [[nodiscard]] float GetCombatRatingReduction(CombatRating cr) const;
     [[nodiscard]] uint32 GetCombatRatingDamageReduction(CombatRating cr, float rate, float cap, uint32 damage) const;
 
-    void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target,
-        uint32 visibleFlag);
-    void InvalidateValuesUpdateCache() { _valuesUpdateCache.clear(); }
+    void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers const& posPointers, uint32 posOffset,
+        Player* target, uint32 visibleFlag);
+    void InvalidateValuesUpdateCache()
+    {
+        if (!_valuesUpdateCache.empty())
+            _valuesUpdateCache.clear();
+    }
 
     [[nodiscard]] float processDummyAuras(float TakenTotalMod) const;
 
@@ -2310,7 +2334,9 @@ private:
     //TimeTrackerSmall m_movesplineTimer;
     bool _flightSplineSyncDue = false;                  // set by Heartbeat(), sent after the spline update
     bool _disableGravity = false;                       // server-set gravity state for client-controlled units
+    bool _canFly = false;                               // server-set flight state for client-controlled units
     bool _spellHistoryNeedsUpdate = false;
+    mutable float _cachedCollisionHeight = -1.0f;
 
     Diminishing m_Diminishing;
 
@@ -2318,6 +2344,7 @@ private:
 
     Unit* m_comboTarget;
     int8 m_comboPoints;
+    mutable float _cachedCollisionWidth = -1.0f;
     std::unordered_set<Unit*> m_ComboPointHolders;
 
     bool m_cleanupDone; // lock made to not add stuff after cleanup before delete
@@ -2334,9 +2361,12 @@ private:
     ObjectGuid _endedDuelOpponentGuid; ///< set until the next update when a duel ends
     std::optional<float> _displayScale; ///< scale passed with the current display, empty = native scale
 
-    SpellHistory* _spellHistory;
+    SpellHistory* CreateSpellHistory();
+    [[nodiscard]] static SpellHistory const* GetEmptySpellHistory();
 
-    typedef std::unordered_map<uint64 /*visibleFlag(uint32) + updateType(uint8)*/, BuildValuesCachedBuffer>  ValuesUpdateCache;
+    std::unique_ptr<SpellHistory> _spellHistory;
+
+    typedef std::vector<std::pair<uint64 /*visibleFlag(uint32) + updateType(uint8)*/, BuildValuesCachedBuffer>> ValuesUpdateCache;
     ValuesUpdateCache _valuesUpdateCache;
 
     float _attackPowerModPos[2]{}; // 0 = melee, 1 = ranged

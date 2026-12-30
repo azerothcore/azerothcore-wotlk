@@ -17,6 +17,7 @@
 
 #include "AreaTriggerScript.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "MapReference.h"
 #include "PassiveAI.h"
 #include "Player.h"

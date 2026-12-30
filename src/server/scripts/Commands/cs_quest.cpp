@@ -15,15 +15,18 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
 #include "ConditionMgr.h"
+#include "DBCStores.h"
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "ReputationMgr.h"
+#include "WorldConfig.h"
 
 using namespace Acore::ChatCommands;
 
@@ -827,7 +830,7 @@ public:
                 {
                     handler->SendSysMessage(LANG_CMD_QUEST_STATUS_CONDITION);
 
-                    ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_AVAILABLE, entry);
+                    ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_AVAILABLE, entry);
                     ConditionSourceInfo srcInfo = ConditionSourceInfo(player);
                     for (Condition* cond : conditions)
                     {

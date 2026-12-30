@@ -25,9 +25,14 @@
 #include "WorldSocket.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/error.hpp>
+#include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/address_v4.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/read.hpp>
+#include <boost/asio/socket_base.hpp>
+#include <boost/system/error_code.hpp>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -339,4 +344,153 @@ TEST(SessionQueueLimitTest, WorldSocketSendQueueClosesWhenOverDefaultCap)
 
     EXPECT_FALSE(sock->IsOpen());
     EXPECT_TRUE(sock->IsClosed());
+}
+
+TEST(SessionQueueLimitTest, SocketWriteQueueAccountsAllocatedBufferCapacity)
+{
+    LoopbackPair pair;
+    auto sock = std::make_shared<LoopbackTestSocket>(std::move(pair.ServerSocket));
+    sock->SetMaxWriteQueueBytes(128 * 1024);
+
+    auto makeOversizedBuffer = []()
+    {
+        MessageBuffer buf(65536);
+        std::vector<uint8> payload(20, 0x33);
+        buf.Write(payload.data(), payload.size());
+        return buf;
+    };
+
+    // Two 64 KiB buffers fit within 128 KiB even though only 20 bytes are active in each.
+    sock->QueuePacket(makeOversizedBuffer());
+    sock->QueuePacket(makeOversizedBuffer());
+    EXPECT_TRUE(sock->IsOpen());
+    EXPECT_GE(sock->GetWriteQueueBytes(), 2u * 65536u);
+
+    // A third 64 KiB buffer pushes allocated queue memory to 192 KiB > 128 KiB and must close.
+    sock->QueuePacket(makeOversizedBuffer());
+    EXPECT_FALSE(sock->IsOpen());
+    EXPECT_TRUE(sock->IsClosed());
+}
+
+TEST(SessionQueueLimitTest, WorldSocketStalledSmallPacketsBoundAllocatedHeap)
+{
+    LoopbackPair pair;
+    boost::system::error_code optEc;
+    pair.ServerSocket.set_option(boost::asio::socket_base::send_buffer_size(4096), optEc);
+    pair.ClientSocket.set_option(boost::asio::socket_base::receive_buffer_size(4096), optEc);
+
+    auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
+    constexpr std::size_t maxQueueBytes = 256 * 1024;
+    sock->SetMaxSendQueueBytes(maxQueueBytes);
+
+    // Latch _sendBufferSize near 64 KiB with one large packet, draining concurrently so
+    // small kernel socket buffers on any platform cannot deadlock.
+    WorldPacket largePkt(SMSG_PONG, 60000);
+    std::vector<uint8> largePayload(60000, 0x5A);
+    largePkt.append(largePayload.data(), largePayload.size());
+    sock->SendPacket(largePkt);
+    ASSERT_TRUE(sock->Update());
+
+    pair.ClientSocket.non_blocking(true);
+    std::vector<uint8> scratch(65536);
+    std::size_t totalRead = 0;
+    auto& ctx = static_cast<boost::asio::io_context&>(pair.IoContext);
+    ctx.restart();
+    while ((totalRead < 60005u || sock->GetWriteQueueBytes() > 0) && sock->IsOpen())
+    {
+        ctx.poll();
+        boost::system::error_code readEc;
+        std::size_t const n = pair.ClientSocket.read_some(boost::asio::buffer(scratch), readEc);
+        if (n > 0)
+            totalRead += n;
+        else if (readEc && readEc != boost::asio::error::would_block && readEc != boost::asio::error::try_again)
+            break;
+    }
+
+    ASSERT_EQ(totalRead, 60005u);
+    ASSERT_EQ(sock->GetWriteQueueBytes(), 0u);
+
+    // Stall the peer (stop reading) and fill kernel loopback buffers until writes queue in userspace.
+    WorldPacket fillerPkt(SMSG_PONG, 4096);
+    std::vector<uint8> fillerPayload(4096, 0x77);
+    fillerPkt.append(fillerPayload.data(), fillerPayload.size());
+    for (int i = 0; i < 128 && sock->GetWriteQueueBytes() == 0 && sock->IsOpen(); ++i)
+    {
+        sock->SendPacket(fillerPkt);
+        sock->Update();
+    }
+
+    ASSERT_TRUE(sock->IsOpen());
+    ASSERT_GT(sock->GetWriteQueueBytes(), 0u);
+
+    // Send 1000 small 20-byte packets on separate Update() ticks (~24 KiB payload total).
+    // On unfixed code, each tick pushes a 60 KiB MessageBuffer (~60 MiB heap) while charging only 24 B.
+    WorldPacket smallPkt(SMSG_PONG, 20);
+    std::vector<uint8> smallPayload(20, 0x11);
+    smallPkt.append(smallPayload.data(), smallPayload.size());
+
+    std::size_t const beforeWriteQueue = sock->GetWriteQueueBytes();
+    std::size_t sentCount = 0;
+    for (; sentCount < 1000 && sock->IsOpen(); ++sentCount)
+    {
+        sock->SendPacket(smallPkt);
+        sock->Update();
+    }
+
+    // With properly sized buffers and capacity accounting, 1000 * 24 B fits well inside 256 KiB
+    // and GetWriteQueueBytes() reflects the true allocated bytes (never 60 MiB hidden heap).
+    EXPECT_TRUE(sock->IsOpen());
+    EXPECT_EQ(sentCount, 1000u);
+    EXPECT_LE(sock->GetWriteQueueBytes() - beforeWriteQueue, 40000u);
+}
+
+TEST(SessionQueueLimitTest, WorldSocketExactCapSinglePacketDoesNotClose)
+{
+    LoopbackPair pair;
+    auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
+    sock->SetMaxSendQueueBytes(256);
+
+    WorldPacket pkt(SMSG_PONG, 252);
+    std::vector<uint8> payload(252, 0x2B);
+    pkt.append(payload.data(), payload.size());
+
+    sock->SendPacket(pkt);
+    ASSERT_TRUE(sock->Update());
+    EXPECT_TRUE(sock->IsOpen());
+    DrainWriteQueue(pair.IoContext, *sock);
+
+    std::vector<uint8> received(256);
+    ASSERT_EQ(boost::asio::read(pair.ClientSocket, boost::asio::buffer(received)), 256u);
+    EXPECT_EQ(sock->GetWriteQueueBytes(), 0u);
+}
+
+TEST(SessionQueueLimitTest, WorldSocketSmallAndLargeFiveByteHeaderPacketsFitSingleBuffer)
+{
+    LoopbackPair pair;
+    auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
+    sock->SetSendBufferSize(65536);
+
+    // Exact wire total: (20 + 4) + (35000 + 5) = 35029 bytes.
+    constexpr std::size_t expectedTotal = 24u + 35005u;
+    sock->SetMaxSendQueueBytes(expectedTotal);
+
+    WorldPacket smallPkt(SMSG_PONG, 20);
+    std::vector<uint8> smallPayload(20, 0x11);
+    smallPkt.append(smallPayload.data(), smallPayload.size());
+
+    WorldPacket largePkt(SMSG_PONG, 35000);
+    std::vector<uint8> largePayload(35000, 0x22);
+    largePkt.append(largePayload.data(), largePayload.size());
+
+    sock->SendPacket(smallPkt);
+    sock->SendPacket(largePkt);
+    EXPECT_EQ(sock->GetBufferQueueBytes(), expectedTotal);
+
+    ASSERT_TRUE(sock->Update());
+    EXPECT_TRUE(sock->IsOpen());
+    DrainWriteQueue(pair.IoContext, *sock);
+
+    std::vector<uint8> received(expectedTotal);
+    ASSERT_EQ(boost::asio::read(pair.ClientSocket, boost::asio::buffer(received)), expectedTotal);
+    EXPECT_EQ(sock->GetWriteQueueBytes(), 0u);
 }

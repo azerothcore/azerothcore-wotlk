@@ -23,8 +23,13 @@
 #include "IteratorPair.h"
 #include "Log.h"
 #include "SharedDefines.h"
+#include "SpellAuraDefines.h"
 #include "Unit.h"
+#include <atomic>
 #include <bitset>
+#include <set>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 class SpellInfo;
@@ -703,6 +708,11 @@ public:
     void GetSetOfSpellsInSpellGroup(SpellGroup group_id, std::set<uint32>& foundSpells, std::set<SpellGroup>& usedGroups) const;
 
     // Spell Group Stack Rules table
+    [[nodiscard]] bool HasSameEffectStackRuleForAuraType(AuraType auraType) const
+    {
+        return static_cast<uint32>(auraType) < TOTAL_AURAS && _sameEffectStackAuraTypes.test(static_cast<uint32>(auraType));
+    }
+    [[nodiscard]] SpellGroup GetSameEffectStackRuleSpellGroup(SpellInfo const* spellInfo, uint32 auraType, int32 miscValue) const;
     bool AddSameEffectStackRuleSpellGroups(SpellInfo const* spellInfo, uint32 auraType, int32 miscValue,
         int32 amount, std::map<SpellGroup, int32>& groups) const;
     SpellGroupStackRule CheckSpellGroupStackRules(SpellInfo const* spellInfo1, SpellInfo const* spellInfo2) const;
@@ -710,6 +720,7 @@ public:
 
     // Spell proc table
     [[nodiscard]] SpellProcEntry const* GetSpellProcEntry(uint32 spellId) const;
+    [[nodiscard]] uint32 GetSpellProcGeneration() const { return _spellProcGeneration.load(std::memory_order_relaxed); }
     bool CanSpellTriggerProcOnEvent(SpellProcEntry const& procEntry, ProcEventInfo& eventInfo) const;
 
     // Spell bonus data table
@@ -787,6 +798,7 @@ private:
 public:
     // For unit testing - registers a SpellInfo entry without database; SpellMgr takes ownership and deletes any previous entry.
     void SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo);
+    void SetSpellProcEntryForTest(uint32 spellId, SpellProcEntry const* procEntry);
 
     // Loading data at server startup
     void UnloadSpellInfoChains();
@@ -798,7 +810,10 @@ public:
     void LoadSpellCones();
     void LoadSpellGroups();
     void LoadSpellGroupStackRules();
-    void LoadSpellProcs();
+    // For unit testing - populates spell group / stack rule tables without a database connection
+    void LoadSpellGroupsForTest(std::vector<std::pair<uint32, int32>> const& entries);
+    void LoadSpellGroupStackRulesForTest(std::vector<std::pair<uint32, uint8>> const& entries);
+    void LoadSpellProcs(bool loadFromDB = true);
     void LoadSpellBonuses();
     void LoadSpellThreats();
     void LoadSpellMixology();
@@ -823,6 +838,8 @@ public:
     void LoadSpellJumpDistances();
 
 private:
+    void GenerateDefaultSpellProcs();
+
     SpellDifficultySearcherMap mSpellDifficultySearcherMap;
     SpellChainMap              mSpellChains;
     SpellsRequiringSpellMap    mSpellsReqSpell;
@@ -830,12 +847,23 @@ private:
     SpellLearnSkillMap         mSpellLearnSkills;
     SpellTargetPositionMap     mSpellTargetPositions;
     SpellConeMap               mSpellCones;
+    struct SameEffectStackEntry
+    {
+        std::vector<uint32> AuraTypes;
+        std::vector<std::pair<uint32, int32>> SharedMisc;
+    };
+
+    uint32 FinalizeSpellGroups(std::set<uint32> const& groups);
+    uint32 FinalizeSpellGroupStackRules(std::vector<uint32> const& sameEffectGroups);
+    void RebuildSameEffectStackRules();
+
     SpellSpellGroupMap         mSpellSpellGroup;
     SpellGroupSpellMap         mSpellGroupSpell;
     SpellGroupStackMap         mSpellGroupStack;
-    SameEffectStackMap         mSpellSameEffectStack;
-    SameEffectStackSharedMiscMap mSpellSameEffectSharedMisc;
+    std::unordered_map<SpellGroup, SameEffectStackEntry> _sameEffectStackEntries;
+    std::bitset<TOTAL_AURAS>   _sameEffectStackAuraTypes;
     SpellProcMap               mSpellProcMap;
+    std::atomic<uint32>        _spellProcGeneration{0};
     CreatureImmunitiesMap      mCreatureImmunities;
     SpellBonusMap              mSpellBonusMap;
     SpellThreatMap             mSpellThreatMap;

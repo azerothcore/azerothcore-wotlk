@@ -18,6 +18,7 @@
 #include "AreaDefines.h"
 #include "CreatureScript.h"
 #include "GameEventMgr.h"
+#include "GameObject.h"
 #include "GameObjectScript.h"
 #include "GameTime.h"
 #include "Player.h"

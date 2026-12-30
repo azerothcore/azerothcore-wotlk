@@ -283,6 +283,7 @@ public:
     void SendQuestGiverQuestList(QEmote const& eEmote, std::string const& Title, ObjectGuid guid);
 
     void SendQuestQueryResponse(Quest const* quest) const;
+    void SendQuestQueryEmptyResponse(uint32 questId) const;
     void SendQuestGiverQuestDetails(Quest const* quest, ObjectGuid npcGUID, bool activateAccept,
         ObjectGuid sharerGUID = ObjectGuid::Empty) const;
 

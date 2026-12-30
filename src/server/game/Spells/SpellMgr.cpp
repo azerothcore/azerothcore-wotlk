@@ -32,7 +32,102 @@
 #include "SpellInfo.h"
 #include "Tokenize.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <map>
+#include <memory>
+#include <set>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace
+{
+class SmallSpellGroupList
+{
+public:
+    static constexpr std::size_t InlineCapacity = 8;
+
+    void PushBack(SpellGroup group)
+    {
+        if (_overflow)
+        {
+            _overflow->push_back(group);
+            return;
+        }
+
+        if (_count < InlineCapacity)
+        {
+            _inlineGroups[_count++] = group;
+            return;
+        }
+
+        _overflow = std::make_unique<std::vector<SpellGroup>>();
+        _overflow->reserve(InlineCapacity * 2);
+        _overflow->insert(_overflow->end(), _inlineGroups.begin(), _inlineGroups.begin() + _count);
+        _overflow->push_back(group);
+    }
+
+    void InsertSortedUnique(SpellGroup group)
+    {
+        if (_overflow)
+        {
+            auto pos = std::lower_bound(_overflow->begin(), _overflow->end(), group);
+            if (pos == _overflow->end() || *pos != group)
+                _overflow->insert(pos, group);
+
+            return;
+        }
+
+        std::size_t pos = 0;
+        while (pos < _count && _inlineGroups[pos] < group)
+            ++pos;
+
+        if (pos < _count && _inlineGroups[pos] == group)
+            return;
+
+        if (_count < InlineCapacity)
+        {
+            for (std::size_t i = _count; i > pos; --i)
+                _inlineGroups[i] = _inlineGroups[i - 1];
+
+            _inlineGroups[pos] = group;
+            ++_count;
+            return;
+        }
+
+        _overflow = std::make_unique<std::vector<SpellGroup>>();
+        _overflow->reserve(InlineCapacity * 2);
+        _overflow->insert(_overflow->end(), _inlineGroups.begin(), _inlineGroups.begin() + _count);
+        _overflow->insert(_overflow->begin() + static_cast<std::ptrdiff_t>(pos), group);
+    }
+
+    [[nodiscard]] bool Empty() const { return _overflow ? _overflow->empty() : (_count == 0); }
+
+    [[nodiscard]] bool Contains(SpellGroup group) const
+    {
+        if (_overflow)
+            return std::find(_overflow->begin(), _overflow->end(), group) != _overflow->end();
+
+        for (std::size_t i = 0; i < _count; ++i)
+            if (_inlineGroups[i] == group)
+                return true;
+
+        return false;
+    }
+
+    [[nodiscard]] SpellGroup const* begin() const { return _overflow ? _overflow->data() : _inlineGroups.data(); }
+    [[nodiscard]] SpellGroup const* end() const { return _overflow ? (_overflow->data() + _overflow->size()) : (_inlineGroups.data() + _count); }
+
+private:
+    std::array<SpellGroup, InlineCapacity> _inlineGroups{};
+    std::size_t _count = 0;
+    std::unique_ptr<std::vector<SpellGroup>> _overflow;
+};
+} // namespace
 
 bool IsPrimaryProfessionSkill(uint32 skill)
 {
@@ -726,7 +821,16 @@ SpellCone const* SpellMgr::GetSpellCone(uint32 spell_id) const
 
 SpellSpellGroupMapBounds SpellMgr::GetSpellSpellGroupMapBounds(uint32 spell_id) const
 {
-    spell_id = GetFirstSpellInChain(spell_id);
+    if (SpellInfo const* spellInfo = GetSpellInfo(spell_id))
+    {
+        if (!spellInfo->HasSpellGroup())
+            return { mSpellSpellGroup.end(), mSpellSpellGroup.end() };
+
+        spell_id = spellInfo->GetFirstRankSpell()->Id;
+    }
+    else
+        spell_id = GetFirstSpellInChain(spell_id);
+
     return mSpellSpellGroup.equal_range(spell_id);
 }
 
@@ -773,48 +877,54 @@ void SpellMgr::GetSetOfSpellsInSpellGroup(SpellGroup group_id, std::set<uint32>&
     }
 }
 
-bool SpellMgr::AddSameEffectStackRuleSpellGroups(SpellInfo const* spellInfo, uint32 auraType, int32 miscValue,
-    int32 amount, std::map<SpellGroup, int32>& groups) const
+SpellGroup SpellMgr::GetSameEffectStackRuleSpellGroup(SpellInfo const* spellInfo, uint32 auraType, int32 miscValue) const
 {
-    uint32 spellId = spellInfo->GetFirstRankSpell()->Id;
-    auto spellGroupBounds = GetSpellSpellGroupMapBounds(spellId);
+    if (!spellInfo->HasSpellGroup() || !HasSameEffectStackRuleForAuraType(static_cast<AuraType>(auraType)))
+        return SPELL_GROUP_NONE;
+
+    uint32 const spellId = spellInfo->GetFirstRankSpell()->Id;
+    auto const spellGroupBounds = mSpellSpellGroup.equal_range(spellId);
     // Find group with SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT if it belongs to one
     // A spell can be in several such groups for the same auraType (one per stat, e.g. K'iru's Song of Victory),
     // prefer the group where another spell has the same auraType and miscValue, else the first matching group
     SpellGroup group = SPELL_GROUP_NONE;
     for (auto itr = spellGroupBounds.first; itr != spellGroupBounds.second; ++itr)
     {
-        auto found = mSpellSameEffectStack.find(itr->second);
-        // check auraTypes
-        if (found == mSpellSameEffectStack.end() || !found->second.count(auraType))
+        auto found = _sameEffectStackEntries.find(itr->second);
+        if (found == _sameEffectStackEntries.end())
+            continue;
+
+        auto const& auraTypes = found->second.AuraTypes;
+        if (std::find(auraTypes.begin(), auraTypes.end(), auraType) == auraTypes.end())
             continue;
 
         if (group == SPELL_GROUP_NONE)
             group = itr->second;
 
-        auto shared = mSpellSameEffectSharedMisc.find(itr->second);
-        if (shared != mSpellSameEffectSharedMisc.end() && shared->second.count({ auraType, miscValue }))
+        auto const& sharedMisc = found->second.SharedMisc;
+        if (std::find(sharedMisc.begin(), sharedMisc.end(), std::pair<uint32, int32>{ auraType, miscValue }) != sharedMisc.end())
         {
             group = itr->second;
             break;
         }
     }
 
+    return group;
+}
+
+bool SpellMgr::AddSameEffectStackRuleSpellGroups(SpellInfo const* spellInfo, uint32 auraType, int32 miscValue,
+    int32 amount, std::map<SpellGroup, int32>& groups) const
+{
+    SpellGroup const group = GetSameEffectStackRuleSpellGroup(spellInfo, auraType, miscValue);
     // Not in a SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT group, so return false
     if (group == SPELL_GROUP_NONE)
         return false;
 
     // Put the highest amount in the map
-    auto groupItr = groups.find(group);
-    if (groupItr == groups.end())
-        groups.emplace(group, amount);
-    else
-    {
-        int32 curr_amount = groups[group];
-        // Take absolute value because this also counts for the highest negative aura
-        if (std::abs(curr_amount) < std::abs(amount))
-            groupItr->second = amount;
-    }
+    auto [groupItr, inserted] = groups.emplace(group, amount);
+    // Take absolute value because this also counts for the highest negative aura
+    if (!inserted && std::abs(static_cast<int64>(groupItr->second)) < std::abs(static_cast<int64>(amount)))
+        groupItr->second = amount;
 
     return true;
 }
@@ -824,45 +934,67 @@ SpellGroupStackRule SpellMgr::CheckSpellGroupStackRules(SpellInfo const* spellIn
     ASSERT(spellInfo1);
     ASSERT(spellInfo2);
 
-    uint32 spell_id1 = spellInfo1->GetFirstRankSpell()->Id;
-    uint32 spell_id2 = spellInfo2->GetFirstRankSpell()->Id;
+    if (!spellInfo1->HasSpellGroup() || !spellInfo2->HasSpellGroup())
+        return SPELL_GROUP_STACK_RULE_DEFAULT;
+
+    uint32 const spell_id1 = spellInfo1->GetFirstRankSpell()->Id;
+    uint32 const spell_id2 = spellInfo2->GetFirstRankSpell()->Id;
+
+    // Collect groups for both spells once instead of repeating GetFirstSpellInChain / equal_range per check
+    SmallSpellGroupList spellGroups1;
+    auto const bounds1 = mSpellSpellGroup.equal_range(spell_id1);
+    for (auto itr = bounds1.first; itr != bounds1.second; ++itr)
+        spellGroups1.PushBack(itr->second);
+
+    if (spellGroups1.Empty())
+        return SPELL_GROUP_STACK_RULE_DEFAULT;
+
+    SmallSpellGroupList spellGroups2;
+    auto const bounds2 = mSpellSpellGroup.equal_range(spell_id2);
+    for (auto itr = bounds2.first; itr != bounds2.second; ++itr)
+        spellGroups2.PushBack(itr->second);
+
+    if (spellGroups2.Empty())
+        return SPELL_GROUP_STACK_RULE_DEFAULT;
 
     // find SpellGroups which are common for both spells
-    SpellSpellGroupMapBounds spellGroup1 = GetSpellSpellGroupMapBounds(spell_id1);
-    std::set<SpellGroup> groups;
-    for (SpellSpellGroupMap::const_iterator itr = spellGroup1.first; itr != spellGroup1.second; ++itr)
+    SmallSpellGroupList groups;
+    for (SpellGroup group : spellGroups1)
     {
-        if (IsSpellMemberOfSpellGroup(spell_id2, itr->second))
+        if (!spellGroups2.Contains(group))
+            continue;
+
+        bool add = true;
+        SpellGroupSpellMapBounds const groupSpell = GetSpellGroupSpellMapBounds(group);
+        for (SpellGroupSpellMap::const_iterator itr2 = groupSpell.first; itr2 != groupSpell.second; ++itr2)
         {
-            bool add = true;
-            SpellGroupSpellMapBounds groupSpell = GetSpellGroupSpellMapBounds(itr->second);
-            for (SpellGroupSpellMap::const_iterator itr2 = groupSpell.first; itr2 != groupSpell.second; ++itr2)
+            if (itr2->second < 0)
             {
-                if (itr2->second < 0)
+                SpellGroup const currGroup = static_cast<SpellGroup>(std::abs(itr2->second));
+                if (spellGroups1.Contains(currGroup) && spellGroups2.Contains(currGroup))
                 {
-                    SpellGroup currGroup = (SpellGroup)abs(itr2->second);
-                    if (IsSpellMemberOfSpellGroup(spell_id1, currGroup) && IsSpellMemberOfSpellGroup(spell_id2, currGroup))
-                    {
-                        add = false;
-                        break;
-                    }
+                    add = false;
+                    break;
                 }
             }
-            if (add)
-                groups.insert(itr->second);
         }
+
+        if (add)
+            groups.InsertSortedUnique(group);
     }
 
     SpellGroupStackRule rule = SPELL_GROUP_STACK_RULE_DEFAULT;
 
-    for (std::set<SpellGroup>::iterator itr = groups.begin(); itr!= groups.end(); ++itr)
+    for (SpellGroup group : groups)
     {
-        SpellGroupStackMap::const_iterator found = mSpellGroupStack.find(*itr);
+        SpellGroupStackMap::const_iterator found = mSpellGroupStack.find(group);
         if (found != mSpellGroupStack.end())
             rule = found->second;
+
         if (rule)
             break;
     }
+
     return rule;
 }
 
@@ -877,9 +1009,13 @@ SpellGroupStackRule SpellMgr::GetSpellGroupStackRule(SpellGroup group) const
 
 SpellProcEntry const* SpellMgr::GetSpellProcEntry(uint32 spellId) const
 {
+    if (SpellInfo const* spellInfo = GetSpellInfo(spellId))
+        return spellInfo->GetProcEntry();
+
     SpellProcMap::const_iterator itr = mSpellProcMap.find(spellId);
     if (itr != mSpellProcMap.end())
         return &itr->second;
+
     return nullptr;
 }
 
@@ -891,7 +1027,7 @@ bool SpellMgr::CanSpellTriggerProcOnEvent(SpellProcEntry const& procEntry, ProcE
 
     // check XP or honor target requirement
     if (procEntry.AttributesMask & PROC_ATTR_REQ_EXP_OR_HONOR)
-        if (Player* actor = eventInfo.GetActor()->ToPlayer())
+        if (Player* actor = eventInfo.GetActor() ? eventInfo.GetActor()->ToPlayer() : nullptr)
             if (eventInfo.GetActionTarget() && !actor->isHonorOrXPTarget(eventInfo.GetActionTarget()))
                 return false;
 
@@ -1718,42 +1854,9 @@ void SpellMgr::LoadSpellCones()
     LOG_INFO("server.loading", " ");
 }
 
-void SpellMgr::LoadSpellGroups()
+uint32 SpellMgr::FinalizeSpellGroups(std::set<uint32> const& groups)
 {
-    uint32 oldMSTime = getMSTime();
-
-    mSpellSpellGroup.clear();                                  // need for reload case
-    mSpellGroupSpell.clear();
-
-    //                                                    0       1
-    QueryResult result = WorldDatabase.Query("SELECT id, spell_id FROM spell_group");
-    if (!result)
-    {
-        LOG_WARN("server.loading", ">> Loaded 0 spell group definitions. DB table `spell_group` is empty.");
-        LOG_INFO("server.loading", " ");
-        return;
-    }
-
-    std::set<uint32> groups;
-    uint32 count = 0;
-    do
-    {
-        Field* fields = result->Fetch();
-
-        uint32 group_id = fields[0].Get<uint32>();
-        if (group_id <= SPELL_GROUP_DB_RANGE_MIN && group_id >= SPELL_GROUP_CORE_RANGE_MAX)
-        {
-            LOG_ERROR("sql.sql", "SpellGroup id {} listed in `spell_group` is in core range, but is not defined in core!", group_id);
-            continue;
-        }
-        int32 spell_id = fields[1].Get<int32>();
-
-        groups.insert(group_id);
-        mSpellGroupSpell.emplace(SpellGroup(group_id), spell_id);
-
-    } while (result->NextRow());
-
-    for (auto itr = mSpellGroupSpell.begin(); itr!= mSpellGroupSpell.end();)
+    for (auto itr = mSpellGroupSpell.begin(); itr != mSpellGroupSpell.end();)
     {
         if (itr->second < 0)
         {
@@ -1783,75 +1886,121 @@ void SpellMgr::LoadSpellGroups()
         }
     }
 
-    for (auto groupItr = groups.begin(); groupItr != groups.end(); ++groupItr)
+    uint32 count = 0;
+    for (uint32 groupId : groups)
     {
         std::set<uint32> spells;
-        GetSetOfSpellsInSpellGroup(SpellGroup(*groupItr), spells);
+        GetSetOfSpellsInSpellGroup(SpellGroup(groupId), spells);
 
-        for (auto spellItr = spells.begin(); spellItr != spells.end(); ++spellItr)
+        for (uint32 spellId : spells)
         {
             ++count;
-            mSpellSpellGroup.emplace(*spellItr, SpellGroup(*groupItr));
+            mSpellSpellGroup.emplace(spellId, SpellGroup(groupId));
+
+            // Mark every rank in the chain so higher-rank SpellInfo::HasSpellGroup() matches GetFirstRankSpell()
+            for (SpellInfo const* rank = GetSpellInfo(spellId); rank; rank = rank->GetNextRankSpell())
+                if (SpellInfo* rankInfo = _GetSpellInfo(rank->Id))
+                    rankInfo->_hasSpellGroup = true;
         }
     }
 
-    LOG_INFO("server.loading", ">> Loaded {} spell group Definitions in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
-    LOG_INFO("server.loading", " ");
+    return count;
 }
 
-void SpellMgr::LoadSpellGroupStackRules()
+void SpellMgr::LoadSpellGroups()
 {
     uint32 oldMSTime = getMSTime();
 
-    mSpellGroupStack.clear();                                  // need for reload case
-    mSpellSameEffectStack.clear();
-    mSpellSameEffectSharedMisc.clear();
+    mSpellSpellGroup.clear();                                  // need for reload case
+    mSpellGroupSpell.clear();
 
-    std::vector<uint32> sameEffectGroups;
+    for (SpellInfo* spellInfo : mSpellInfoMap)
+        if (spellInfo)
+            spellInfo->_hasSpellGroup = false;
 
-    //                                                       0         1
-    QueryResult result = WorldDatabase.Query("SELECT group_id, stack_rule FROM spell_group_stack_rules");
+    //                                                    0       1
+    QueryResult result = WorldDatabase.Query("SELECT id, spell_id FROM spell_group");
     if (!result)
     {
-        LOG_WARN("server.loading", ">> Loaded 0 spell group stack rules. DB table `spell_group_stack_rules` is empty.");
+        RebuildSameEffectStackRules();
+        LOG_WARN("server.loading", ">> Loaded 0 spell group definitions. DB table `spell_group` is empty.");
         LOG_INFO("server.loading", " ");
         return;
     }
 
-    uint32 count = 0;
+    std::set<uint32> groups;
     do
     {
         Field* fields = result->Fetch();
 
         uint32 group_id = fields[0].Get<uint32>();
-        uint8 stack_rule = fields[1].Get<int8>();
-        if (stack_rule >= SPELL_GROUP_STACK_RULE_MAX)
+        if (group_id <= SPELL_GROUP_DB_RANGE_MIN && group_id >= SPELL_GROUP_CORE_RANGE_MAX)
         {
-            LOG_ERROR("sql.sql", "SpellGroupStackRule {} listed in `spell_group_stack_rules` does not exist.", stack_rule);
+            LOG_ERROR("sql.sql", "SpellGroup id {} listed in `spell_group` is in core range, but is not defined in core!", group_id);
             continue;
         }
+        int32 spell_id = fields[1].Get<int32>();
 
-        auto bounds = GetSpellGroupSpellMapBounds((SpellGroup)group_id);
-        if (bounds.first == bounds.second)
-        {
-            LOG_ERROR("sql.sql", "SpellGroup id {} listed in `spell_group_stack_rules` does not exist.", group_id);
-            continue;
-        }
+        groups.insert(group_id);
+        mSpellGroupSpell.emplace(SpellGroup(group_id), spell_id);
 
-        mSpellGroupStack.emplace(SpellGroup(group_id), SpellGroupStackRule(stack_rule));
-
-        // different container for same effect stack rules, need to check effect types
-        if (stack_rule == SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT)
-            sameEffectGroups.push_back(group_id);
-
-        ++count;
     } while (result->NextRow());
 
-    LOG_INFO("server.loading", ">> Loaded {} spell group stack rules in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
-    LOG_INFO("server.loading", " ");
+    uint32 const count = FinalizeSpellGroups(groups);
+    RebuildSameEffectStackRules();
 
-    count = 0;
-    oldMSTime = getMSTime();
+    LOG_INFO("server.loading", ">> Loaded {} spell group Definitions in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    LOG_INFO("server.loading", " ");
+}
+
+void SpellMgr::LoadSpellGroupsForTest(std::vector<std::pair<uint32, int32>> const& entries)
+{
+    mSpellSpellGroup.clear();
+    mSpellGroupSpell.clear();
+
+    for (SpellInfo* spellInfo : mSpellInfoMap)
+        if (spellInfo)
+            spellInfo->_hasSpellGroup = false;
+
+    std::set<uint32> groups;
+    for (auto const& [groupId, spellId] : entries)
+    {
+        if (groupId <= SPELL_GROUP_DB_RANGE_MIN && groupId >= SPELL_GROUP_CORE_RANGE_MAX)
+            continue;
+
+        groups.insert(groupId);
+        mSpellGroupSpell.emplace(SpellGroup(groupId), spellId);
+    }
+
+    FinalizeSpellGroups(groups);
+    RebuildSameEffectStackRules();
+}
+
+void SpellMgr::RebuildSameEffectStackRules()
+{
+    _sameEffectStackEntries.clear();
+    _sameEffectStackAuraTypes.reset();
+
+    if (mSpellGroupStack.empty())
+        return;
+
+    std::vector<uint32> sameEffectGroups;
+    for (auto const& [groupId, stackRule] : mSpellGroupStack)
+    {
+        if (stackRule != SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT)
+            continue;
+
+        auto bounds = GetSpellGroupSpellMapBounds(groupId);
+        if (bounds.first != bounds.second)
+            sameEffectGroups.push_back(static_cast<uint32>(groupId));
+    }
+
+    FinalizeSpellGroupStackRules(sameEffectGroups);
+}
+
+uint32 SpellMgr::FinalizeSpellGroupStackRules(std::vector<uint32> const& sameEffectGroups)
+{
+    uint32 count = 0;
 
     for (uint32 group_id : sameEffectGroups)
     {
@@ -1946,6 +2095,12 @@ void SpellMgr::LoadSpellGroupStackRules()
                 LOG_ERROR("sql.sql", "SpellId {} listed in `spell_group` with stack rule 3 does not share aura assigned for group {}", spellId, group_id);
         }
 
+        SameEffectStackEntry entry;
+        entry.AuraTypes.assign(auraTypes.begin(), auraTypes.end());
+        for (uint32 auraType : entry.AuraTypes)
+            if (auraType < TOTAL_AURAS)
+                _sameEffectStackAuraTypes.set(auraType);
+
         // a spell can be in several groups for the same aura type (one per stat, e.g. K'iru's Song of Victory),
         // keep the (auraType, miscValue) pairs carried by at least two spells to tell which group an effect is in
         {
@@ -1971,15 +2126,96 @@ void SpellMgr::LoadSpellGroupStackRules()
 
             for (auto const& [spellPair, spellCount] : miscCount)
                 if (spellCount >= 2)
-                    mSpellSameEffectSharedMisc[SpellGroup(group_id)].insert(spellPair);
+                    entry.SharedMisc.push_back(spellPair);
         }
 
-        mSpellSameEffectStack[SpellGroup(group_id)] = auraTypes;
+        _sameEffectStackEntries.insert_or_assign(SpellGroup(group_id), std::move(entry));
         ++count;
     }
 
+    return count;
+}
+
+void SpellMgr::LoadSpellGroupStackRules()
+{
+    uint32 oldMSTime = getMSTime();
+
+    mSpellGroupStack.clear();                                  // need for reload case
+    _sameEffectStackEntries.clear();
+    _sameEffectStackAuraTypes.reset();
+
+    std::vector<uint32> sameEffectGroups;
+
+    //                                                       0         1
+    QueryResult result = WorldDatabase.Query("SELECT group_id, stack_rule FROM spell_group_stack_rules");
+    if (!result)
+    {
+        LOG_WARN("server.loading", ">> Loaded 0 spell group stack rules. DB table `spell_group_stack_rules` is empty.");
+        LOG_INFO("server.loading", " ");
+        return;
+    }
+
+    uint32 count = 0;
+    do
+    {
+        Field* fields = result->Fetch();
+
+        uint32 group_id = fields[0].Get<uint32>();
+        uint8 stack_rule = fields[1].Get<int8>();
+        if (stack_rule >= SPELL_GROUP_STACK_RULE_MAX)
+        {
+            LOG_ERROR("sql.sql", "SpellGroupStackRule {} listed in `spell_group_stack_rules` does not exist.", stack_rule);
+            continue;
+        }
+
+        auto bounds = GetSpellGroupSpellMapBounds((SpellGroup)group_id);
+        if (bounds.first == bounds.second)
+        {
+            LOG_ERROR("sql.sql", "SpellGroup id {} listed in `spell_group_stack_rules` does not exist.", group_id);
+            continue;
+        }
+
+        mSpellGroupStack.emplace(SpellGroup(group_id), SpellGroupStackRule(stack_rule));
+
+        // different container for same effect stack rules, need to check effect types
+        if (stack_rule == SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT)
+            sameEffectGroups.push_back(group_id);
+
+        ++count;
+    } while (result->NextRow());
+
+    LOG_INFO("server.loading", ">> Loaded {} spell group stack rules in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    LOG_INFO("server.loading", " ");
+
+    oldMSTime = getMSTime();
+    count = FinalizeSpellGroupStackRules(sameEffectGroups);
+
     LOG_INFO("server.loading", ">> Loaded {} SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT stack rules in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
+}
+
+void SpellMgr::LoadSpellGroupStackRulesForTest(std::vector<std::pair<uint32, uint8>> const& entries)
+{
+    mSpellGroupStack.clear();
+    _sameEffectStackEntries.clear();
+    _sameEffectStackAuraTypes.reset();
+
+    std::vector<uint32> sameEffectGroups;
+    for (auto const& [groupId, stackRule] : entries)
+    {
+        if (stackRule >= SPELL_GROUP_STACK_RULE_MAX)
+            continue;
+
+        auto bounds = GetSpellGroupSpellMapBounds(SpellGroup(groupId));
+        if (bounds.first == bounds.second)
+            continue;
+
+        mSpellGroupStack.emplace(SpellGroup(groupId), SpellGroupStackRule(stackRule));
+        if (stackRule == SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT)
+            sameEffectGroups.push_back(groupId);
+    }
+
+    FinalizeSpellGroupStackRules(sameEffectGroups);
 }
 
 static bool InitTriggerAuraData();
@@ -2016,11 +2252,14 @@ bool InitTriggerAuraData()
     isTriggerAura[SPELL_AURA_PROC_TRIGGER_SPELL] = true;
     isTriggerAura[SPELL_AURA_PROC_TRIGGER_DAMAGE] = true;
     isTriggerAura[SPELL_AURA_MOD_CASTING_SPEED_NOT_STACK] = true;
+    isTriggerAura[SPELL_AURA_MOD_BLOCK_PERCENT] = true;
     isTriggerAura[SPELL_AURA_MOD_POWER_COST_SCHOOL_PCT] = true;
     isTriggerAura[SPELL_AURA_MOD_POWER_COST_SCHOOL] = true;
     isTriggerAura[SPELL_AURA_REFLECT_SPELLS_SCHOOL] = true;
+    isTriggerAura[SPELL_AURA_MOD_DAMAGE_PERCENT_DONE] = true;
     isTriggerAura[SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN] = true;
     isTriggerAura[SPELL_AURA_MOD_ATTACK_POWER] = true;
+    isTriggerAura[SPELL_AURA_MOD_ATTACK_POWER_PCT] = true;
     isTriggerAura[SPELL_AURA_ADD_CASTER_HIT_TRIGGER] = true;
     isTriggerAura[SPELL_AURA_OVERRIDE_CLASS_SCRIPTS] = true;
     isTriggerAura[SPELL_AURA_MOD_MELEE_HASTE] = true;
@@ -2053,16 +2292,27 @@ bool InitTriggerAuraData()
     return true;
 }
 
-void SpellMgr::LoadSpellProcs()
+void SpellMgr::LoadSpellProcs(bool loadFromDB)
 {
     uint32 oldMSTime = getMSTime();
 
+    for (SpellInfo* spellInfo : mSpellInfoMap)
+        if (spellInfo)
+            spellInfo->_procEntry = nullptr;
+
     mSpellProcMap.clear();                             // need for reload case
+
+    if (!loadFromDB)
+    {
+        GenerateDefaultSpellProcs();
+        return;
+    }
 
     //                                                 0        1           2                3                 4                 5                 6          7              8              9         10              11                  12             13      14        15
     QueryResult result = WorldDatabase.Query("SELECT SpellId, SchoolMask, SpellFamilyName, SpellFamilyMask0, SpellFamilyMask1, SpellFamilyMask2, ProcFlags, SpellTypeMask, SpellPhaseMask, HitMask, AttributesMask, DisableEffectsMask, ProcsPerMinute, Chance, Cooldown, Charges FROM spell_proc");
     if (!result)
     {
+        _spellProcGeneration.fetch_add(1, std::memory_order_relaxed);
         LOG_WARN("server.loading", ">> Loaded 0 Spell Proc Conditions And Data. DB table `spell_proc` Is Empty.");
         LOG_INFO("server.loading", " ");
         return;
@@ -2206,11 +2456,16 @@ void SpellMgr::LoadSpellProcs()
     LOG_INFO("server.loading", ">> Loaded {} spell proc conditions and data in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
 
+    GenerateDefaultSpellProcs();
+}
+
+void SpellMgr::GenerateDefaultSpellProcs()
+{
     // Generate default procs for spells with proc flags but no explicit spell_proc entry
     // This ensures backward compatibility and covers spells that rely on DBC data
     LOG_INFO("server.loading", "Generating spell proc data from SpellMap...");
-    count = 0;
-    oldMSTime = getMSTime();
+    uint32 count = 0;
+    uint32 oldMSTime = getMSTime();
 
     for (SpellInfo const* spellInfo : mSpellInfoMap)
     {
@@ -2288,12 +2543,18 @@ void SpellMgr::LoadSpellProcs()
         procEntry.SpellPhaseMask  = PROC_SPELL_PHASE_HIT;
         procEntry.HitMask         = PROC_HIT_NONE; // uses default proc @see SpellMgr::CanSpellTriggerProcOnEvent
 
-        // Reflect auras should only proc off reflects
+        // Reflect and block-chance auras should only proc off their matching combat outcome
         for (uint32 i = 0; i < MAX_SPELL_EFFECTS; ++i)
         {
             if (spellInfo->Effects[i].IsAura(SPELL_AURA_REFLECT_SPELLS) || spellInfo->Effects[i].IsAura(SPELL_AURA_REFLECT_SPELLS_SCHOOL))
             {
                 procEntry.HitMask = PROC_HIT_REFLECT;
+                break;
+            }
+
+            if (spellInfo->Effects[i].IsAura(SPELL_AURA_MOD_BLOCK_PERCENT))
+            {
+                procEntry.HitMask = PROC_HIT_BLOCK;
                 break;
             }
         }
@@ -2337,6 +2598,14 @@ void SpellMgr::LoadSpellProcs()
         mSpellProcMap[spellInfo->Id] = procEntry;
         ++count;
     }
+
+    for (auto const& [id, entry] : mSpellProcMap)
+    {
+        if (id < mSpellInfoMap.size() && mSpellInfoMap[id])
+            mSpellInfoMap[id]->_procEntry = &entry;
+    }
+
+    _spellProcGeneration.fetch_add(1, std::memory_order_relaxed);
 
     LOG_INFO("server.loading", ">> Generated spell proc data for {} spells in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
@@ -3173,6 +3442,33 @@ void SpellMgr::SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo)
 
     delete mSpellInfoMap[spellId];
     mSpellInfoMap[spellId] = spellInfo;
+
+    if (spellInfo)
+    {
+        SpellProcMap::const_iterator itr = mSpellProcMap.find(spellId);
+        spellInfo->_procEntry = itr != mSpellProcMap.end() ? &itr->second : nullptr;
+        spellInfo->_hasSpellGroup = mSpellSpellGroup.find(spellInfo->GetFirstRankSpell()->Id) != mSpellSpellGroup.end();
+    }
+}
+
+void SpellMgr::SetSpellProcEntryForTest(uint32 spellId, SpellProcEntry const* procEntry)
+{
+    SpellInfo* spellInfo = spellId < mSpellInfoMap.size() ? mSpellInfoMap[spellId] : nullptr;
+    if (procEntry)
+    {
+        auto [itr, inserted] = mSpellProcMap.insert_or_assign(spellId, *procEntry);
+        if (spellInfo)
+            spellInfo->_procEntry = &itr->second;
+    }
+    else
+    {
+        if (spellInfo)
+            spellInfo->_procEntry = nullptr;
+
+        mSpellProcMap.erase(spellId);
+    }
+
+    _spellProcGeneration.fetch_add(1, std::memory_order_relaxed);
 }
 
 void SpellMgr::UnloadSpellInfoStore()

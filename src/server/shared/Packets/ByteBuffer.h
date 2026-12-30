@@ -442,6 +442,7 @@ public:
     }
 
     [[nodiscard]] std::size_t size() const { return _storage.size(); }
+    [[nodiscard]] std::size_t capacity() const { return _storage.capacity(); }
     [[nodiscard]] bool empty() const { return _storage.empty(); }
 
     void resize(std::size_t newsize)

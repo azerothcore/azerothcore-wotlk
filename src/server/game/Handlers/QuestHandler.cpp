@@ -30,6 +30,7 @@
 #include "QuestPackets.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -237,7 +238,7 @@ void WorldSession::HandleQuestgiverQueryQuestOpcode(WorldPacket& recvData)
             _player->AddQuestAndCheckCompletion(quest, object);
 
         if (quest->IsAutoComplete() || !quest->GetQuestMethod())
-            _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, object->GetGUID(), _player->CanCompleteQuest(quest->GetQuestId()), true);
+            _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, object->GetGUID(), _player->CanCompleteRepeatableQuest(quest), true);
         else
             _player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, object->GetGUID(), true);
     }
@@ -254,6 +255,8 @@ void WorldSession::HandleQuestQueryOpcode(WorldPacket& recvData)
 
     if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
         _player->PlayerTalkClass->SendQuestQueryResponse(quest);
+    else
+        _player->PlayerTalkClass->SendQuestQueryEmptyResponse(questId);
 }
 
 void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
@@ -345,10 +348,11 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                             // Send next quest
                             if (Quest const* nextQuest = _player->GetNextQuest(guid, quest))
                             {
-                                if (_player->CanAddQuest(nextQuest, false) && _player->CanTakeQuest(nextQuest, false))
+                                if (_player->CanTakeQuest(nextQuest, false))
                                 {
-                                    if (nextQuest->IsAutoAccept())
+                                    if (nextQuest->IsAutoAccept() && _player->CanAddQuest(nextQuest, true))
                                         _player->AddQuestAndCheckCompletion(nextQuest, object);
+
                                     _player->PlayerTalkClass->SendQuestGiverQuestDetails(nextQuest, guid, true);
                                 }
                             }
@@ -382,14 +386,32 @@ void WorldSession::HandleQuestgiverRequestRewardOpcode(WorldPacket& recvData)
     if (!_player->CanInteractWithQuestGiver(object))
         return;
 
+    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+    if (!quest)
+        return;
+
+    // these quests are never in the quest log, so the player can still cancel here
+    if (_player->GetQuestStatus(questId) == QUEST_STATUS_NONE &&
+        (quest->IsAutoComplete() || !quest->GetQuestMethod()))
+    {
+        if (!_player->CanCompleteRepeatableQuest(quest))
+            return;
+
+        // scripts can still refuse the quest here, like in Player::CompleteQuest
+        if (!sScriptMgr->OnPlayerBeforeQuestComplete(_player, questId))
+            return;
+
+        _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
+        return;
+    }
+
     if (_player->CanCompleteQuest(questId))
         _player->CompleteQuest(questId);
 
     if (_player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE)
         return;
 
-    if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
-        _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
+    _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
 }
 
 void WorldSession::HandleQuestgiverCancel(WorldPacket& /*recvData*/)
@@ -418,6 +440,8 @@ void WorldSession::HandleQuestLogRemoveQuest(WorldPackets::Quest::QuestLogRemove
             if (!_player->TakeQuestSourceItem(questId, true))
                 return;                                     // can't un-equip some items, reject quest cancel
 
+            _player->SetQuestSlot(packet.Slot, 0);
+
             if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
             {
                 if (quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED))
@@ -430,7 +454,6 @@ void WorldSession::HandleQuestLogRemoveQuest(WorldPackets::Quest::QuestLogRemove
                 }
             }
 
-            _player->TakeQuestSourceItem(questId, true); // remove quest src item from player
             _player->AbandonQuest(questId); // remove all quest items player received before abandoning quest.
             _player->RemoveActiveQuest(questId);
             _player->RemoveTimedAchievement(ACHIEVEMENT_TIMED_TYPE_QUEST, questId);
@@ -450,8 +473,8 @@ void WorldSession::HandleQuestLogRemoveQuest(WorldPackets::Quest::QuestLogRemove
                 CharacterDatabase.Execute(stmt);
             }
         }
-
-        _player->SetQuestSlot(packet.Slot, 0);
+        else
+            _player->SetQuestSlot(packet.Slot, 0);
 
         _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_QUEST_ABANDONED, 1);
     }

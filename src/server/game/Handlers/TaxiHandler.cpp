@@ -256,6 +256,9 @@ void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
     if (rooted) // a rooted unit doesn't move: no moving flags with the root, as in Unit::SendMoveRoot
         movementInfo.RemoveMovementFlag(MOVEMENTFLAG_MASK_MOVING | MOVEMENTFLAG_MASK_MOVING_FLY);
 
+    if (!mover->HasBroadcastRecipients(_player))
+        return;
+
     WorldPacket data(rooted ? MSG_MOVE_ROOT : MSG_MOVE_UNROOT, recvData.size());
     WriteMovementInfo(&data, &movementInfo);
     mover->SendMessageToSet(&data, _player);

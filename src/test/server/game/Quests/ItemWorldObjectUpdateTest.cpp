@@ -25,6 +25,9 @@
 #include "Opcodes.h"
 #include "QuestDef.h"
 #include "ScriptDefines/ServerScript.h"
+#include "UpdateData.h"
+#include "UpdateFields.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
@@ -104,6 +107,51 @@ public:
     inline static Creature* Vendor = nullptr;
     inline static std::vector<SentUpdate> Updates;
 };
+
+uint32 ReadNpcFlagsFromValuesUpdate(Unit* source, Player* viewer)
+{
+    UpdateData data;
+    source->BuildValuesUpdateBlockForPlayer(&data, viewer);
+
+    WorldPacket packet;
+    EXPECT_TRUE(data.BuildPacket(packet));
+
+    uint32 blockCount = 0;
+    uint8 updateType = 0;
+    ObjectGuid guid;
+    uint8 maskBlocks = 0;
+
+    packet >> blockCount >> updateType;
+    EXPECT_EQ(blockCount, 1u);
+    EXPECT_EQ(updateType, static_cast<uint8>(UPDATETYPE_VALUES));
+
+    packet >> guid.ReadAsPacked() >> maskBlocks;
+    EXPECT_EQ(guid, source->GetGUID());
+
+    std::vector<uint32> mask(maskBlocks, 0);
+    for (uint8 i = 0; i < maskBlocks; ++i)
+        packet >> mask[i];
+
+    bool found = false;
+    uint32 npcFlags = 0;
+    for (uint16 index = 0; index < static_cast<uint16>(maskBlocks) * 32; ++index)
+    {
+        if (mask[index >> 5] & (1u << (index & 31)))
+        {
+            uint32 value = 0;
+            packet >> value;
+            if (index == UNIT_NPC_FLAGS)
+            {
+                found = true;
+                npcFlags = value;
+            }
+        }
+    }
+
+    EXPECT_TRUE(found);
+    EXPECT_EQ(packet.rpos(), packet.wpos());
+    return npcFlags;
+}
 }
 
 class ItemWorldObjectUpdateTest : public IntegrationTestFixture
@@ -418,4 +466,18 @@ TEST_F(ItemWorldObjectUpdateTest, SeveralItemsInOneUpdateSendObjectsOnce)
 
     EXPECT_EQ(NextUpdate().size(), 1u);
     EXPECT_TRUE(NextUpdate().empty());
+}
+
+TEST_F(ItemWorldObjectUpdateTest, UnavailableFoodVendorClearsFoodTrackingFlag)
+{
+    RequireItemForVendor();
+    Vendor->ReplaceAllNpcFlags(UNIT_NPC_FLAG_VENDOR | UNIT_NPC_FLAG_VENDOR_FOOD);
+
+    ASSERT_FALSE(Tester->CanSeeVendor(Vendor));
+    EXPECT_EQ(ReadNpcFlagsFromValuesUpdate(Vendor, Tester), 0u);
+
+    Store(CONDITION_ITEM_ID);
+    ASSERT_TRUE(Tester->CanSeeVendor(Vendor));
+    EXPECT_EQ(ReadNpcFlagsFromValuesUpdate(Vendor, Tester),
+        static_cast<uint32>(UNIT_NPC_FLAG_VENDOR | UNIT_NPC_FLAG_VENDOR_FOOD));
 }

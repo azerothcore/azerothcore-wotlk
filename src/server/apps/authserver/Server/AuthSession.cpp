@@ -33,6 +33,7 @@
 #include <boost/lexical_cast.hpp>
 #include <cctype>
 #include <chrono>
+#include <memory>
 #include <string_view>
 
 using boost::asio::ip::tcp;
@@ -794,7 +795,8 @@ void AuthSession::RealmListCallback(PreparedQueryResult result)
     ByteBuffer pkt;
 
     std::size_t RealmListSize = 0;
-    for (auto const& [realmHandle, realm] : sRealmList->GetRealms())
+    std::shared_ptr<RealmList::RealmMap const> const realms = sRealmList->GetRealms();
+    for (auto const& [realmHandle, realm] : *realms)
     {
         // don't work with realms which not compatible with the client
         bool okBuild = ((_expversion & POST_BC_EXP_FLAG) && realm.Build == _build) || ((_expversion & PRE_BC_EXP_FLAG) && !AuthHelper::IsPreBCAcceptedClientBuild(realm.Build));

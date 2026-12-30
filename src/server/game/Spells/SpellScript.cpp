@@ -21,6 +21,12 @@
 #include "SpellMgr.h"
 #include <string>
 
+_SpellScript::_SpellScript() : m_currentScriptState(SPELL_SCRIPT_STATE_NONE), m_scriptName(nullptr), m_scriptSpellId(0)
+{
+}
+
+_SpellScript::~_SpellScript() = default;
+
 bool _SpellScript::_Validate(SpellInfo const* entry)
 {
     if (!Validate(entry))
@@ -312,6 +318,13 @@ void SpellScript::DestinationTargetSelectHandler::Call(SpellScript* spellScript,
 {
     (spellScript->*DestinationTargetSelectHandlerScript)(target);
 }
+
+SpellScript::SpellScript() : _SpellScript(), m_spell(nullptr), m_hitPreventEffectMask(0),
+    m_hitPreventDefaultEffectMask(0)
+{
+}
+
+SpellScript::~SpellScript() = default;
 
 bool SpellScript::_Validate(SpellInfo const* entry)
 {
@@ -704,6 +717,12 @@ SpellValue const* SpellScript::GetSpellValue()
 {
     return m_spell->m_spellValue;
 }
+
+AuraScript::AuraScript() : _SpellScript(), m_aura(nullptr), m_auraApplication(nullptr), m_defaultActionPrevented(false)
+{
+}
+
+AuraScript::~AuraScript() = default;
 
 bool AuraScript::_Validate(SpellInfo const* entry)
 {

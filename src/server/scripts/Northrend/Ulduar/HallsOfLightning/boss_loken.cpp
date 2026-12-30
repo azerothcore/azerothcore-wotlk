@@ -15,11 +15,21 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Creature.h"
 #include "CreatureScript.h"
-#include "Player.h"
+#include "DBCEnums.h"
+#include "Define.h"
+#include "Duration.h"
+#include "InstanceScript.h"
+#include "MotionMaster.h"
 #include "ScriptedCreature.h"
+#include "SharedDefines.h"
+#include "SpellAuraDefines.h"
+#include "SpellAuras.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
+#include "Unit.h"
+#include "UnitDefines.h"
 #include "halls_of_lightning.h"
 
 enum LokenSpells
@@ -30,13 +40,15 @@ enum LokenSpells
     SPELL_LIGHTNING_NOVA_THUNDERS   = 52663,
 
     SPELL_PULSING_SHOCKWAVE         = 52961,
-    SPELL_PULSING_SHOCKWAVE_AURA    = 59414,
-
-    // Achievement
-    ACHIEVEMENT_TIMELY_DEATH        = 20384
+    SPELL_PULSING_SHOCKWAVE_AURA    = 59414
 };
 
-enum Yells
+enum LokenAchievements
+{
+    ACHIEV_TIMELY_DEATH_START_EVENT = 20384
+};
+
+enum LokenTexts
 {
     SAY_INTRO_1                     = 0,
     SAY_INTRO_2                     = 1,
@@ -57,7 +69,7 @@ struct boss_loken : public BossAI
     void Reset() override
     {
         _Reset();
-        instance->DoStopTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEVEMENT_TIMELY_DEATH);
+        instance->DoStopTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_TIMELY_DEATH_START_EVENT);
 
         me->RemoveAllAuras();
 
@@ -120,7 +132,7 @@ struct boss_loken : public BossAI
                 DoCastRandomTarget(SPELL_ARC_LIGHTNING, 0, 100.0f, false);
             }, 12s);
 
-            instance->DoStartTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEVEMENT_TIMELY_DEATH);
+            instance->DoStartTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_TIMELY_DEATH_START_EVENT);
         }
     }
 
@@ -131,7 +143,7 @@ struct boss_loken : public BossAI
         Talk(SAY_AGGRO);
     }
 
-    void JustDied(Unit*) override
+    void JustDied(Unit* /*killer*/) override
     {
         _JustDied();
         Talk(SAY_DEATH);
@@ -145,8 +157,8 @@ struct boss_loken : public BossAI
         Talk(SAY_SLAY);
     }
 
-    private:
-        bool _introDone;
+private:
+    bool _introDone;
 };
 
 class spell_loken_pulsing_shockwave : public SpellScript

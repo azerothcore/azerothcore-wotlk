@@ -25,10 +25,14 @@
 #include "QuestDef.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SpellAuraDefines.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
+#include "SpellInfoTestHelper.h"
 #include "gtest/gtest.h"
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -80,6 +84,8 @@ public:
         RewardKillHonor = killHonor;
     }
 
+    void SetReputationMask(uint32 mask) { RewardReputationMask = mask; }
+
 private:
     static std::vector<::Field>& EmptyFields()
     {
@@ -93,6 +99,7 @@ struct ShownReward
     int32 Money = 0;
     uint32 XP = 0;
     uint32 Honor = 0;
+    uint32 ReputationMask = 0;
 };
 
 WorldPacket Captured(uint16 opcode)
@@ -159,6 +166,20 @@ protected:
         }
 
         IntegrationTestFixture::TearDown();
+        _spells.clear();
+    }
+
+    void AddQuestXPBonus(Player* player, uint32 spellId, int32 pct)
+    {
+        SpellInfoBuilder builder;
+        builder.WithId(spellId)
+            .WithAttributes(SPELL_ATTR0_PASSIVE)
+            .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_XP_QUEST_PCT)
+            .WithEffectBasePoints(EFFECT_0, pct - 1)
+            .WithEffectDieSides(EFFECT_0, 1);
+
+        _spells.push_back(builder.BuildUnique());
+        ASSERT_NE(player->AddAura(_spells.back().get(), 1, player), nullptr);
     }
 
     TestPlayer* CreatePlayer(uint8 level)
@@ -190,6 +211,8 @@ protected:
         packet.read_skip(1 + 4 + 4 + 1);                    // activate accept, flags, suggested players, finished
         ShownReward reward;
         ReadReward(packet, reward);
+        packet.read_skip(6 * 4);                            // honor multiplier to arena points
+        packet >> reward.ReputationMask;
         return reward;
     }
 
@@ -204,6 +227,8 @@ protected:
         packet.read_skip(1 + 4 + 4 + 4);                    // auto finish, flags, suggested players, emote count (0)
         ShownReward reward;
         ReadReward(packet, reward);
+        packet.read_skip(7 * 4);                            // honor multiplier to arena points
+        packet >> reward.ReputationMask;
         return reward;
     }
 
@@ -221,6 +246,7 @@ protected:
 private:
     DBCStorage<QuestXPEntry> _questXP{ QuestXPfmt };
     DBCStorage<TeamContributionPointsEntry> _honor{ TeamContributionPointsfmt };
+    std::vector<std::unique_ptr<SpellInfo>> _spells;
 };
 }
 
@@ -240,6 +266,16 @@ TEST_F(QuestRewardDisplayTest, CompletionShowsHonorOfPlayerLevel)
 {
     RewardQuest quest(70, 0, 0, 5.0f);
     EXPECT_EQ(ShownAtCompletion(CreatePlayer(80), quest).Honor, 10 * quest.CalculateHonorGain(80));
+}
+
+TEST_F(QuestRewardDisplayTest, WindowsSendReputationMask)
+{
+    RewardQuest quest(70, 0, 0);
+    quest.SetReputationMask(0b101);
+
+    TestPlayer* player = CreatePlayer(80);
+    EXPECT_EQ(ShownInDetails(player, quest).ReputationMask, 0b101u);
+    EXPECT_EQ(ShownInRewardWindow(player, quest).ReputationMask, 0b101u);
 }
 
 // The client shows a negative value as required money
@@ -358,4 +394,56 @@ TEST_F(QuestRewardDisplayTest, CompletionShowsXPAndMoneyPaidWhenReachingMaxLevel
     ASSERT_EQ(player->GetLevel(), MAX_LEVEL_CONFIG);
     EXPECT_EQ(shown.XP, 1000 + player->GetUInt32Value(PLAYER_XP));
     EXPECT_EQ(shown.Money, int32(player->GetMoney()));
+}
+
+TEST_F(QuestRewardDisplayTest, QuestXPBonusAurasStackAdditively)
+{
+    TestPlayer* player = CreatePlayer(65);
+    player->SetUInt32Value(PLAYER_NEXT_LEVEL_XP, 1000000);
+    AddQuestXPBonus(player, 90901, 10);
+    AddQuestXPBonus(player, 90902, 10);
+
+    RewardQuest quest(65, 0, 5);
+    ASSERT_EQ(quest.XPValue(65), 11000u);
+
+    EXPECT_EQ(player->CalculateQuestRewardXP(&quest), 13200u);
+    EXPECT_EQ(ShownInDetails(player, quest).XP, 13200u);
+    EXPECT_EQ(ShownInRewardWindow(player, quest).XP, 13200u);
+    EXPECT_EQ(ShownAtCompletion(player, quest).XP, 13200u);
+}
+
+TEST_F(QuestRewardDisplayTest, ThreeQuestXPBonusAurasStackAdditively)
+{
+    TestPlayer* player = CreatePlayer(65);
+    AddQuestXPBonus(player, 90901, 10);
+    AddQuestXPBonus(player, 90902, 10);
+    AddQuestXPBonus(player, 90903, 5);
+
+    RewardQuest quest(65, 0, 5);
+    ASSERT_EQ(quest.XPValue(65), 11000u);
+
+    EXPECT_EQ(player->CalculateQuestRewardXP(&quest), 13750u);
+}
+
+TEST_F(QuestRewardDisplayTest, SingleQuestXPBonusRoundsToNearest)
+{
+    TestPlayer* player = CreatePlayer(1);
+    AddQuestXPBonus(player, 90903, 5);
+
+    RewardQuest quest(1, 0, 6);
+    ASSERT_EQ(quest.XPValue(1), 100u);
+
+    EXPECT_EQ(player->CalculateQuestRewardXP(&quest), 105u);
+}
+
+TEST_F(QuestRewardDisplayTest, NegativeQuestXPBonusAurasClampToZero)
+{
+    TestPlayer* player = CreatePlayer(65);
+    AddQuestXPBonus(player, 90904, -60);
+    AddQuestXPBonus(player, 90905, -60);
+
+    RewardQuest quest(65, 0, 5);
+    ASSERT_EQ(quest.XPValue(65), 11000u);
+
+    EXPECT_EQ(player->CalculateQuestRewardXP(&quest), 0u);
 }

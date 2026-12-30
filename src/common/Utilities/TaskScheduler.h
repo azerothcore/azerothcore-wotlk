@@ -182,8 +182,8 @@ class TaskScheduler
     }
 
 public:
-    TaskScheduler()
-        : self_reference(this, [](TaskScheduler const*) { }), _now(clock_t::now()), _predicate(EmptyValidator) { }
+    TaskScheduler();
+    ~TaskScheduler();
 
     template<typename P> TaskScheduler(P&& predicate)
         : self_reference(this, [](TaskScheduler const*) { }), _now(clock_t::now()), _predicate(std::forward<P>(predicate)) { }

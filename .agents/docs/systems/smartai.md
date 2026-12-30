@@ -91,6 +91,9 @@ the `SMART_EVENT_`/`SMART_ACTION_`/`SMART_TARGET_` prefix; numbers are their ids
   on new rows: it's legacy (unrelated to `event_flags` 1 = not repeatable). On a rewritten row that inherited it, drop
   it unless the script really must cut the caster's current cast. Without it, only `CAST`/`CUSTOM_CAST` on timed
   events (`UPDATE`, `HEALTH_PCT`, actionlist steps, …) wait for a cast in progress.
+- A failed `CAST` on a timed event (not an actionlist step) is retried after 1.2s, whatever the repeat timer. The retry
+  waits for a cast in progress, even with cast flag 1, except for channels that allow actions
+  (`SPELL_ATTR5_ALLOW_ACTION_DURING_CHANNEL`).
 - Caster combat movement is cast flag 64 (`SMARTCAST_COMBAT_MOVE`) on the main spell's cast rows: a successful cast
   stops combat movement and only a failed attempt (range, OOM, LOS) restarts it, so give that row a short repeat
   timer. When rewriting a block, replace hand-scripted combat movement (`ALLOW_COMBAT_MOVEMENT` (21) with phase rows

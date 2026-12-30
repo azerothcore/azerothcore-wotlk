@@ -20,6 +20,7 @@
 #include "CreatureAI.h"
 #include "CreatureScript.h"
 #include "DataMap.h"
+#include "GameObject.h"
 #include "Object.h"
 #include "PassiveAI.h"
 #include "Player.h"

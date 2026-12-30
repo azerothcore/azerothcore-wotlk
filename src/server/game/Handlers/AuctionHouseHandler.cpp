@@ -19,6 +19,7 @@
 #include "AuctionHouseSearcher.h"
 #include "Chat.h"
 #include "GameTime.h"
+#include "Item.h"
 #include "Language.h"
 #include "Log.h"
 #include "ObjectMgr.h"
@@ -27,8 +28,21 @@
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+
+namespace
+{
+    void SendEmptyAuctionListResult(WorldSession* session)
+    {
+        WorldPacket data(SMSG_AUCTION_LIST_RESULT, 4 + 4 + 4);
+        data << uint32(0);
+        data << uint32(0);
+        data << uint32(AUCTION_SEARCH_DELAY);
+        session->SendPacket(&data);
+    }
+}
 
 //void called when player click on auctioneer npc
 void WorldSession::HandleAuctionHelloOpcode(WorldPacket& recvData)
@@ -103,7 +117,8 @@ void WorldSession::SendAuctionCommandResult(AuctionEntry const* auction, uint32 
 }
 
 //this function sends notification, if bidder is online
-void WorldSession::SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff, uint32 item_template)
+void WorldSession::SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum,
+    uint32 diff, uint32 item_template, int32 randomPropertyId /*= 0*/)
 {
     WorldPacket data(SMSG_AUCTION_BIDDER_NOTIFICATION, (8 * 4));
     data << uint32(location);
@@ -112,21 +127,29 @@ void WorldSession::SendAuctionBidderNotification(uint32 location, uint32 auction
     data << uint32(bidSum);
     data << uint32(diff);
     data << uint32(item_template);
-    data << uint32(0);
+    data << int32(randomPropertyId);
     SendPacket(&data);
 }
 
-//this void causes on client to display: "Your auction sold"
-void WorldSession::SendAuctionOwnerNotification(AuctionEntry* auction)
+// Without a bidder the client says that the auction was sold or has expired, with one it updates the Auctions tab
+void WorldSession::SendAuctionOwnerNotification(AuctionEntry* auction, bool isLiveBid /*= false*/)
 {
+    Item const* item = sAuctionMgr->GetAItem(auction->item_guid);
+    int32 const randomPropertyId = item ? item->GetItemRandomPropertyId() : 0;
+    uint32 const minIncrement = isLiveBid ? auction->GetAuctionOutBid() : 0;
+    ObjectGuid const bidder = isLiveBid ? auction->bidder : ObjectGuid::Empty;
+    float const mailDelay = (!isLiveBid && auction->bid)
+        ? float(sWorld->getIntConfig(CONFIG_MAIL_DELIVERY_DELAY))
+        : 0.0f;
+
     WorldPacket data(SMSG_AUCTION_OWNER_NOTIFICATION, (8 * 4));
     data << uint32(auction->Id);
     data << uint32(auction->bid);
-    data << uint32(0);                                      //unk
-    data << uint64(0);                                      //unk (bidder guid?)
+    data << uint32(minIncrement);
+    data << bidder;
     data << uint32(auction->item_template);
-    data << uint32(0);                                      //unk
-    data << float(0);                                       //unk (time?)
+    data << int32(randomPropertyId);
+    data << float(mailDelay);
     SendPacket(&data);
 }
 
@@ -567,6 +590,9 @@ void WorldSession::HandleAuctionPlaceBid(WorldPacket& recvData)
 
         sAuctionMgr->GetAuctionHouseSearcher()->UpdateBid(auction);
 
+        if (auction_owner)
+            auction_owner->GetSession()->SendAuctionOwnerNotification(auction, true);
+
         GetPlayer()->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_AUCTION_BID, price);
 
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_AUCTION_BID);
@@ -747,6 +773,14 @@ void WorldSession::HandleAuctionListBidderItems(WorldPacket& recvData)
     if (!ahEntry)
         return;
 
+    AuctionHouseSearcher* searcher = sAuctionMgr->GetAuctionHouseSearcher();
+    ObjectGuid const playerGuid = GetPlayer()->GetGUID();
+    if (!searcher->HasInFlightCapacity(playerGuid, AuctionSearcherRequest::Type::BIDDER_LIST))
+    {
+        recvData.rfinish();
+        return;
+    }
+
     AuctionHouseFaction auctionHouseFaction = AuctionHouseMgr::GetAuctionHouseFactionFromHouseId(AuctionHouseId(ahEntry->houseId));
 
     // Client sends this list, which I'm honestly not entirely sure why?
@@ -760,7 +794,7 @@ void WorldSession::HandleAuctionListBidderItems(WorldPacket& recvData)
         auctionIds.push_back(outbiddedAuctionId);
     }
 
-    sAuctionMgr->GetAuctionHouseSearcher()->QueueSearchRequest(new AuctionSearchBidderListRequest(auctionHouseFaction, std::move(auctionIds), GetPlayer()->GetGUID()));
+    searcher->QueueSearchRequest(new AuctionSearchBidderListRequest(auctionHouseFaction, std::move(auctionIds), playerGuid));
 }
 
 //this void sends player info about his auctions
@@ -784,9 +818,14 @@ void WorldSession::HandleAuctionListOwnerItems(WorldPacket& recvData)
     if (!ahEntry)
         return;
 
+    AuctionHouseSearcher* searcher = sAuctionMgr->GetAuctionHouseSearcher();
+    ObjectGuid const playerGuid = GetPlayer()->GetGUID();
+    if (!searcher->HasInFlightCapacity(playerGuid, AuctionSearcherRequest::Type::OWNER_LIST))
+        return;
+
     AuctionHouseFaction auctionHouseFaction = AuctionHouseMgr::GetAuctionHouseFactionFromHouseId(AuctionHouseId(ahEntry->houseId));
 
-    sAuctionMgr->GetAuctionHouseSearcher()->QueueSearchRequest(new AuctionSearchOwnerListRequest(auctionHouseFaction, GetPlayer()->GetGUID()));
+    searcher->QueueSearchRequest(new AuctionSearchOwnerListRequest(auctionHouseFaction, playerGuid));
 }
 
 //this void is called when player clicks on search button
@@ -847,6 +886,17 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
     if (!ahEntry)
         return;
 
+    AuctionHouseSearcher* searcher = sAuctionMgr->GetAuctionHouseSearcher();
+    ObjectGuid const playerGuid = GetPlayer()->GetGUID();
+    if (!searcher->HasInFlightCapacity(playerGuid, AuctionSearcherRequest::Type::LIST))
+        return;
+
+    if (getAll && !searcher->TryBeginGetAllQuery(playerGuid))
+    {
+        SendEmptyAuctionListResult(this);
+        return;
+    }
+
     AuctionHouseFaction auctionHouseFaction = AuctionHouseMgr::GetAuctionHouseFactionFromHouseId(AuctionHouseId(ahEntry->houseId));
 
     AuctionHouseSearchInfo ahSearchInfo;
@@ -863,7 +913,7 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
     ahSearchInfo.sorting = std::move(sortOrder);
 
     AuctionHousePlayerInfo ahPlayerInfo;
-    ahPlayerInfo.playerGuid = GetPlayer()->GetGUID();
+    ahPlayerInfo.playerGuid = playerGuid;
     ahPlayerInfo.faction = GetPlayer()->GetFaction();
     ahPlayerInfo.loc_idx = GetPlayer()->GetSession()->GetSessionDbLocaleIndex();
     ahPlayerInfo.locdbc_idx = GetPlayer()->GetSession()->GetSessionDbcLocale();
@@ -887,7 +937,7 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
         ahPlayerInfo.usablePlayerInfo = std::move(usablePlayerInfo);
     }
 
-    sAuctionMgr->GetAuctionHouseSearcher()->QueueSearchRequest(new AuctionSearchListRequest(auctionHouseFaction, std::move(ahSearchInfo), std::move(ahPlayerInfo)));
+    searcher->QueueSearchRequest(new AuctionSearchListRequest(auctionHouseFaction, std::move(ahSearchInfo), std::move(ahPlayerInfo)));
 }
 
 void WorldSession::HandleAuctionListPendingSales(WorldPacket& recvData)

@@ -20,6 +20,7 @@
 #include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
 #include "ThreatManager.h"
+#include "WorldConfig.h"
 #include "gtest/gtest.h"
 
 namespace

@@ -23,6 +23,7 @@
 #include "ScriptedCreature.h"
 #include "SpellAuras.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "vault_of_archavon.h"
 
 /* Vault of Archavon encounters:

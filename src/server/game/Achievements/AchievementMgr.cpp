@@ -25,8 +25,8 @@
 #include "Chat.h"
 #include "ChatTextBuilder.h"
 #include "Common.h"
-#include "DBCEnums.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
 #include "DisableMgr.h"
 #include "Duration.h"
 #include "GameEventMgr.h"
@@ -40,19 +40,31 @@
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Player.h"
-#include "RBAC.h"
 #include "RaceMgr.h"
+#include "RBAC.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSessionMgr.h"
+#include <algorithm>
+#include <limits>
 
 namespace
 {
+    uint64 ClampCriteriaCounter(AchievementCriteriaEntry const* criteria, uint64 value)
+    {
+        // The client shows a higher amount of money as a negative one
+        if (criteria->flags & ACHIEVEMENT_CRITERIA_FLAG_MONEY_COUNTER)
+            return std::min<uint64>(value, std::numeric_limits<int32>::max());
+
+        return value;
+    }
+
     // lower ranks that a higher rank replaced are inactive and don't count
     uint32 CountLearnedSkillLineSpells(Player const* player, uint32 skillLine, bool recipesOnly)
     {
@@ -538,15 +550,22 @@ void AchievementMgr::Reset()
         _player->SendDirectMessage(&data);
     }
 
-    for (CriteriaProgressMap::const_iterator iter = _criteriaProgress.begin(); iter != _criteriaProgress.end(); ++iter)
+    while (!_criteriaProgress.empty())
     {
-        WorldPacket data(SMSG_CRITERIA_DELETED, 4);
-        data << uint32(iter->first);
-        _player->SendDirectMessage(&data);
+        uint32 const criteriaId = _criteriaProgress.begin()->first;
+        if (AchievementCriteriaEntry const* entry = sAchievementCriteriaStore.LookupEntry(criteriaId))
+            RemoveCriteriaProgress(entry);
+        else
+        {
+            WorldPacket data(SMSG_CRITERIA_DELETED, 4);
+            data << criteriaId;
+            _player->SendDirectMessage(&data);
+            _criteriaProgress.erase(_criteriaProgress.begin());
+        }
     }
 
     _completedAchievements.clear();
-    _criteriaProgress.clear();
+    _timedAchievements.clear();
     DeleteFromDB(_player->GetGUID().GetCounter());
 
     // re-fill data
@@ -579,6 +598,8 @@ void AchievementMgr::ResetAchievementCriteria(AchievementCriteriaCondition condi
             continue;
 
         RemoveCriteriaProgress(achievementCriteria);
+        if (achievementCriteria->timeLimit)
+            _timedAchievements.erase(achievementCriteria->ID);
     }
 }
 
@@ -690,7 +711,7 @@ void AchievementMgr::LoadFromDB(PreparedQueryResult achievementResult, PreparedQ
         {
             Field* fields = criteriaResult->Fetch();
             uint32 id      = fields[0].Get<uint16>();
-            uint32 counter = fields[1].Get<uint32>();
+            uint64 counter = fields[1].Get<uint64>();
             time_t date    = time_t(fields[2].Get<uint32>());
 
             AchievementCriteriaEntry const* criteria = sAchievementCriteriaStore.LookupEntry(id);
@@ -713,7 +734,7 @@ void AchievementMgr::LoadFromDB(PreparedQueryResult achievementResult, PreparedQ
                 continue;
 
             CriteriaProgress& progress = _criteriaProgress[id];
-            progress.counter = counter;
+            progress.counter = ClampCriteriaCounter(criteria, counter);
             progress.date    = date;
             progress.changed = false;
         } while (criteriaResult->NextRow());
@@ -2065,7 +2086,8 @@ bool AchievementMgr::IsCompletedAchievement(AchievementEntry const* entry)
     AchievementCriteriaEntryList const* cList = sAchievementMgr->GetAchievementCriteriaByAchievement(achievmentForTestId);
     if (!cList)
         return false;
-    uint32 count = 0;
+
+    uint64 count = 0;
 
     // For SUMM achievements, we have to count the progress of each criteria of the achievement.
     // Oddly, the target count is NOT countained in the achievement, but in each individual criteria
@@ -2124,7 +2146,7 @@ CriteriaProgress* AchievementMgr::GetCriteriaProgress(AchievementCriteriaEntry c
     return &(iter->second);
 }
 
-void AchievementMgr::SetCriteriaProgress(AchievementCriteriaEntry const* entry, uint32 changeValue, ProgressType ptype)
+void AchievementMgr::SetCriteriaProgress(AchievementCriteriaEntry const* entry, uint64 changeValue, ProgressType ptype)
 {
     // Don't allow to cheat - doing timed achievements without timer active
     TimedAchievementMap::iterator timedIter = _timedAchievements.find(entry->ID);
@@ -2147,11 +2169,11 @@ void AchievementMgr::SetCriteriaProgress(AchievementCriteriaEntry const* entry, 
             return;
 
         progress = &_criteriaProgress[entry->ID];
-        progress->counter = changeValue;
+        progress->counter = ClampCriteriaCounter(entry, changeValue);
     }
     else
     {
-        uint32 newValue = 0;
+        uint64 newValue = 0;
         switch (ptype)
         {
             case PROGRESS_SET:
@@ -2161,14 +2183,16 @@ void AchievementMgr::SetCriteriaProgress(AchievementCriteriaEntry const* entry, 
             case PROGRESS_ACCUMULATE:
                 {
                     // avoid overflow
-                    uint32 max_value = std::numeric_limits<uint32>::max();
-                    newValue = max_value - progress->counter > changeValue ? progress->counter + changeValue : max_value;
+                    uint64 const maxValue = std::numeric_limits<uint64>::max();
+                    newValue = maxValue - progress->counter > changeValue ? progress->counter + changeValue : maxValue;
                     break;
                 }
             case PROGRESS_HIGHEST:
                 newValue = progress->counter < changeValue ? changeValue : progress->counter;
                 break;
         }
+
+        newValue = ClampCriteriaCounter(entry, newValue);
 
         // not update (not mark as changed) if counter will have same value
         if (ptype != PROGRESS_RESET && progress->counter == newValue && !entry->timeLimit)
@@ -2206,9 +2230,18 @@ void AchievementMgr::RemoveCriteriaProgress(AchievementCriteriaEntry const* entr
     if (criteriaProgress == _criteriaProgress.end())
         return;
 
-    WorldPacket data(SMSG_CRITERIA_DELETED, 4);
-    data << uint32(entry->ID);
-    _player->SendDirectMessage(&data);
+    if (entry->timeLimit)
+    {
+        criteriaProgress->second.counter = 0;
+        criteriaProgress->second.date = GameTime::GetGameTime().count();
+        SendCriteriaUpdate(entry, &criteriaProgress->second, entry->timeLimit, false);
+    }
+    else
+    {
+        WorldPacket data(SMSG_CRITERIA_DELETED, 4);
+        data << uint32(entry->ID);
+        _player->SendDirectMessage(&data);
+    }
 
     _criteriaProgress.erase(criteriaProgress);
 }
@@ -2636,6 +2669,21 @@ void AchievementGlobalMgr::SetRealmCompleted(AchievementEntry const* achievement
 void AchievementGlobalMgr::LoadAchievementCriteriaList()
 {
     uint32 oldMSTime = getMSTime();
+
+    // need for reload case
+    for (AchievementCriteriaEntryList& criteriaList : _achievementCriteriasByType)
+        criteriaList.clear();
+
+    for (AchievementCriteriaEntryList& criteriaList : _achievementCriteriasByTimedType)
+        criteriaList.clear();
+
+    for (std::map<uint32, AchievementCriteriaEntryList>& criteriaMap : _specialList)
+        criteriaMap.clear();
+
+    for (std::map<uint32, AchievementCriteriaEntryList>& criteriaMap : _achievementCriteriasByCondition)
+        criteriaMap.clear();
+
+    _achievementCriteriaListByAchievement.clear();
 
     if (sAchievementCriteriaStore.GetNumRows() == 0)
     {

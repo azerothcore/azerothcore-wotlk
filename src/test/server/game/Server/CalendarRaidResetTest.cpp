@@ -25,6 +25,7 @@
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "TestPlayer.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <ctime>

@@ -1,3 +1,4 @@
+-- DB update 2026_12_30_02 -> 2026_12_30_03
 -- Alterac Valley: patrols of the Stormpike and Frostwolf guards
 DELETE FROM `waypoint_data` WHERE `id` IN (1205101, 1212701, 1212702, 1212703, 1428401);
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES

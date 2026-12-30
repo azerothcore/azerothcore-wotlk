@@ -48,6 +48,7 @@
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldState.h"
 #include "WorldStateDefines.h"
@@ -799,6 +800,44 @@ void BattlegroundMgr::SetHolidayWeekends(uint32 mask)
             continue;
         if (Battleground* bgt = GetBattlegroundTemplate(BattlegroundTypeId(bgtype)))
             bgt->SetHoliday(mask & (1 << bgtype));
+    }
+}
+
+void BattlegroundMgr::RemovePlayerFromAllQueues(Player* player, PvPQueueRemovalReason reason)
+{
+    if (!player)
+        return;
+
+    bool removed = false;
+    for (uint8 i = 0; i < PLAYER_MAX_BATTLEGROUND_QUEUES; ++i)
+    {
+        BattlegroundQueueTypeId bgQueueTypeId = player->GetBattlegroundQueueTypeId(i);
+        if (bgQueueTypeId == BATTLEGROUND_QUEUE_NONE)
+            continue;
+
+        BattlegroundQueue& bgQueue = GetBattlegroundQueue(bgQueueTypeId);
+        GroupQueueInfo ginfo;
+        if (!bgQueue.GetPlayerGroupInfoData(player->GetGUID(), &ginfo))
+            continue;
+
+        bgQueue.RemovePlayer(player->GetGUID(), true);
+        player->RemoveBattlegroundQueueId(bgQueueTypeId);
+
+        WorldPacket data;
+        BuildBattlegroundStatusPacket(&data, nullptr, i, STATUS_NONE, 0, 0, 0, TEAM_NEUTRAL);
+        player->SendDirectMessage(&data);
+
+        if (!ginfo.ArenaType)
+            ScheduleQueueUpdate(ginfo.ArenaMatchmakerRating, ginfo.ArenaType, bgQueueTypeId, ginfo.BgTypeId,
+                BattlegroundBracketId(ginfo.BracketId));
+
+        removed = true;
+    }
+
+    if (removed)
+    {
+        WorldPackets::Misc::RemovedFromPvPQueue packet(reason);
+        player->SendDirectMessage(packet.Write());
     }
 }
 
