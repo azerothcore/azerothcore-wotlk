@@ -8398,8 +8398,9 @@ void Player::SendQuestGiverStatusMultiple()
         {
             // need also pet quests case support
             Creature* questgiver = worldObject->ToCreature();
-            if (!questgiver || questgiver->IsHostileTo(this))
+            if (!questgiver || questgiver->GetReactionTo(this) <= REP_UNFRIENDLY)
                 return;
+
             if (!questgiver->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER))
                 return;
 
