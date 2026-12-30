@@ -106,7 +106,7 @@ void WorldSession::HandleLfgSetCommentOpcode(WorldPacket&  recvData)
     LOG_DEBUG("network", "CMSG_LFG_SET_COMMENT [{}] comment: {}", guid.ToString(), comment);
 
     sLFGMgr->SetComment(GetPlayer()->GetGUID(), comment);
-    sLFGMgr->LfrSetComment(GetPlayer(), comment);
+    sLFGMgr->LfrSetComment(GetPlayer(), sLFGMgr->GetComment(GetPlayer()->GetGUID()));
 }
 
 void WorldSession::HandleLfgSetBootVoteOpcode(WorldPacket& recvData)

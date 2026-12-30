@@ -262,18 +262,12 @@ void utf8truncate(std::string& utf8str, std::size_t len)
 {
     try
     {
-        std::size_t wlen = utf8::distance(utf8str.c_str(), utf8str.c_str() + utf8str.size());
-        if (wlen <= len)
-        {
+        if (std::size_t(utf8::distance(utf8str.begin(), utf8str.end())) <= len)
             return;
-        }
 
-        std::wstring wstr;
-        wstr.resize(wlen);
-        utf8::utf8to16(utf8str.c_str(), utf8str.c_str() + utf8str.size(), &wstr[0]);
-        wstr.resize(len);
-        char* oend = utf8::utf16to8(wstr.c_str(), wstr.c_str() + wstr.size(), &utf8str[0]);
-        utf8str.resize(oend - (&utf8str[0]));               // remove unused tail
+        std::string::iterator end = utf8str.begin();
+        utf8::advance(end, len, utf8str.end());
+        utf8str.erase(end, utf8str.end());
     }
     catch (std::exception const&)
     {
