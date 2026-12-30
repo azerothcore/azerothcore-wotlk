@@ -896,6 +896,8 @@ public:
             return &itr->second;
         return nullptr;
     }
+    void AddAreaTriggerTeleportForTest(uint32 id, AreaTrigger const& trigger, AreaTriggerTeleport const& teleport);
+    void RemoveAreaTriggerTeleportForTest(uint32 id);
 
     [[nodiscard]] DungeonProgressionRequirements const* GetAccessRequirement(uint32 mapid, Difficulty difficulty) const
     {

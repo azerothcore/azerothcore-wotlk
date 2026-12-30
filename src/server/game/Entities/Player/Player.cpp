@@ -8442,6 +8442,13 @@ void Player::RemovedInsignia(Player* looterPlr)
     playerSkinned.FreeSpirit = releasedSpirit;
     SendDirectMessage(playerSkinned.Write());
 
+    if (!releasedSpirit)
+    {
+        WorldPacket data(MSG_CORPSE_QUERY, 1);
+        data << uint8(0);
+        SendDirectMessage(&data);
+    }
+
     // Now we must make bones lootable, and send player loot
     bones->SetFlag(CORPSE_FIELD_DYNAMIC_FLAGS, CORPSE_DYNFLAG_LOOTABLE);
 

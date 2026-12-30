@@ -7655,6 +7655,19 @@ AreaTriggerTeleport const* ObjectMgr::GetMapEntranceTrigger(uint32 Map) const
     return nullptr;
 }
 
+void ObjectMgr::AddAreaTriggerTeleportForTest(uint32 id, AreaTrigger const& trigger,
+    AreaTriggerTeleport const& teleport)
+{
+    _areaTriggerStore[id] = trigger;
+    _areaTriggerTeleportStore[id] = teleport;
+}
+
+void ObjectMgr::RemoveAreaTriggerTeleportForTest(uint32 id)
+{
+    _areaTriggerTeleportStore.erase(id);
+    _areaTriggerStore.erase(id);
+}
+
 void ObjectMgr::SetHighestGuids()
 {
     // Refuse to start once the next guid would already trip ObjectGuidGenerator's overflow check. At the cap,

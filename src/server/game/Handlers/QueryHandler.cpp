@@ -24,6 +24,7 @@
 #include "NPCHandler.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Optional.h"
 #include "Pet.h"
 #include "Player.h"
 #include "QueryPackets.h"
@@ -225,6 +226,58 @@ void WorldSession::HandleGameObjectQueryOpcode(WorldPacket& recvData)
     }
 }
 
+namespace
+{
+// Map.dbc has no height for the entrance. Take it from the place where the exit of the dungeon leads to, or from the
+// trigger in front of the entrance; the ground can be far above or below the entrance.
+Optional<float> GetDungeonEntranceHeight(uint32 corpseMapId, uint32 entranceMapId, float x, float y)
+{
+    constexpr float MAX_ENTRANCE_DIST_SQ = 100.0f * 100.0f;
+
+    float bestExitDistSq = MAX_ENTRANCE_DIST_SQ;
+    Optional<float> bestExitZ;
+    float bestEntranceDistSq = MAX_ENTRANCE_DIST_SQ;
+    Optional<float> bestEntranceZ;
+
+    for (auto const& [triggerId, teleport] : sObjectMgr->GetAllAreaTriggerTeleports())
+    {
+        bool const isExit = teleport.target_mapId == entranceMapId;
+        bool const isEntrance = !bestExitZ && teleport.target_mapId == corpseMapId;
+        if (!isExit && !isEntrance)
+            continue;
+
+        AreaTrigger const* at = sObjectMgr->GetAreaTrigger(triggerId);
+        if (!at)
+            continue;
+
+        if (isExit && at->map == corpseMapId)
+        {
+            float const dx = teleport.target_X - x;
+            float const dy = teleport.target_Y - y;
+            float const distSq = dx * dx + dy * dy;
+            if (distSq < bestExitDistSq)
+            {
+                bestExitDistSq = distSq;
+                bestExitZ = teleport.target_Z;
+            }
+        }
+        else if (isEntrance && at->map == entranceMapId)
+        {
+            float const dx = at->x - x;
+            float const dy = at->y - y;
+            float const distSq = dx * dx + dy * dy;
+            if (distSq < bestEntranceDistSq)
+            {
+                bestEntranceDistSq = distSq;
+                bestEntranceZ = at->z;
+            }
+        }
+    }
+
+    return bestExitZ ? bestExitZ : bestEntranceZ;
+}
+}
+
 void WorldSession::HandleCorpseQueryOpcode(WorldPacket& /*recvData*/)
 {
     if (!_player->HasCorpse())
@@ -256,7 +309,10 @@ void WorldSession::HandleCorpseQueryOpcode(WorldPacket& /*recvData*/)
                     mapID = corpseMapEntry->entrance_map;
                     x = corpseMapEntry->entrance_x;
                     y = corpseMapEntry->entrance_y;
-                    z = entranceMap->GetHeight(GetPlayer()->GetPhaseMask(), x, y, MAX_HEIGHT);
+                    if (Optional<float> entranceZ = GetDungeonEntranceHeight(corpseMapID, mapID, x, y))
+                        z = *entranceZ;
+                    else
+                        z = entranceMap->GetHeight(GetPlayer()->GetPhaseMask(), x, y, MAX_HEIGHT);
                 }
             }
         }
