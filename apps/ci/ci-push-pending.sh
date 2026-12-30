@@ -13,48 +13,48 @@ set -euo pipefail
 ATTEMPTS=5
 
 function push() {
-    # git asks the helper for the login, so it is never part of the URL or the config
-    # shellcheck disable=SC2016
-    GIT_TERMINAL_PROMPT=0 git \
-        -c credential.helper= \
-        -c credential.helper='!f() { echo username=x-access-token; echo "password=$PUSH_TOKEN"; }; f' \
-        push origin "HEAD:refs/heads/$BRANCH"
+  # git asks the helper for the login, so it is never part of the URL or the config
+  # shellcheck disable=SC2016
+  GIT_TERMINAL_PROMPT=0 git \
+    -c credential.helper= \
+    -c credential.helper='!f() { echo username=x-access-token; echo "password=$PUSH_TOKEN"; }; f' \
+    push origin "HEAD:refs/heads/$BRANCH"
 }
 
 function is_pushed() {
-    [[ "$(git rev-list --count "origin/$BRANCH..HEAD")" -eq 0 ]]
+  [[ "$(git rev-list --count "origin/$BRANCH..HEAD")" -eq 0 ]]
 }
 
 if is_pushed; then
-    echo "Nothing to push"
-    exit 0
+  echo "Nothing to push"
+  exit 0
 fi
 
 # Without renames, so that both the old and the new path of a file are listed
 mapfile -d '' -t FILES < <(git diff -z --name-only --no-renames "origin/$BRANCH" HEAD)
 
 for ((attempt = 1; attempt <= ATTEMPTS; attempt++)); do
-    if push; then
-        exit 0
-    fi
+  if push; then
+    exit 0
+  fi
 
-    echo "Push $attempt of $ATTEMPTS failed"
-    sleep "${RETRY_DELAY:-5}"
+  echo "Push $attempt of $ATTEMPTS failed"
+  sleep "${RETRY_DELAY:-5}"
 
-    BASE="$(git merge-base "origin/$BRANCH" HEAD)"
-    git fetch origin "$BRANCH"
+  BASE="$(git merge-base "origin/$BRANCH" HEAD)"
+  git fetch origin "$BRANCH" || continue
 
-    # The push can arrive although its answer got lost
-    if is_pushed; then
-        exit 0
-    fi
+  # The push can arrive although its answer got lost
+  if is_pushed; then
+    exit 0
+  fi
 
-    if ! git --literal-pathspecs diff --quiet --no-renames "$BASE" "origin/$BRANCH" -- "${FILES[@]}"; then
-        echo "Newer commits change the same files, the run they start imports what is left"
-        exit 1
-    fi
+  if ! git --literal-pathspecs diff --quiet --no-renames "$BASE" "origin/$BRANCH" -- "${FILES[@]}"; then
+    echo "Newer commits change the same files, the run they start imports what is left"
+    exit 1
+  fi
 
-    git -c merge.renames=false rebase "origin/$BRANCH"
+  git -c merge.renames=false rebase "origin/$BRANCH"
 done
 
 echo "Could not push the import commit"
