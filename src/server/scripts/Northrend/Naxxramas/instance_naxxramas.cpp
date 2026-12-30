@@ -63,28 +63,22 @@ BossBoundaryData const boundaries =
     { BOSS_KELTHUZAD, new CircleBoundary(Position(3716.0f, -5107.0f), 85.0f) }
 };
 
-static constexpr std::size_t LivingPoisonWaveCount = 5;
-
 struct LivingPoisonData
 {
     Position Start {};
     Position End {};
     Milliseconds DespawnTime {};
-    std::array<Milliseconds, LivingPoisonWaveCount> WaitTime {}; // before it moves, per wave
 };
 
 static LivingPoisonData const LivingPoisonDataList[]
 {
-    { Position { 3128.606f, -3118.985f, 293.429f, 4.73702f }, Position { 3129.536f, -3156.747f, 293.324f }, 16200ms,
-        { 6470ms, 6470ms, 6470ms, 6470ms, 6470ms } },
-    { Position { 3154.534f, -3125.403f, 293.415f, 4.4585f },  Position { 3145.917f, -3158.671f, 293.324f }, 14600ms,
-        { 6470ms, 6470ms, 4850ms, 4850ms, 6470ms } },
-    { Position { 3175.463f, -3134.274f, 293.366f, 4.18755f }, Position { 3158.178f, -3163.788f, 293.312f }, 14600ms,
-        { 6470ms, 6470ms, 4850ms, 6470ms, 6470ms } }
+    { Position { 3128.606f, -3118.985f, 293.429f, 4.73702f }, Position { 3129.536f, -3156.747f, 293.324f }, 16200ms },
+    { Position { 3154.534f, -3125.403f, 293.415f, 4.4585f },  Position { 3145.917f, -3158.671f, 293.324f }, 14600ms },
+    { Position { 3175.463f, -3134.274f, 293.366f, 4.18755f }, Position { 3158.178f, -3163.788f, 293.312f }, 14600ms }
 };
 
 // Time from each wave to the next one, 34 s in all
-static std::array<Milliseconds, LivingPoisonWaveCount> const LivingPoisonWaveInterval
+static std::array<Milliseconds, 5> const LivingPoisonWaveInterval
 {
     6470ms, 8080ms, 6480ms, 6470ms, 6500ms
 };
@@ -855,20 +849,12 @@ public:
                     if (!poison)
                         continue;
 
-                    // It waits, then reaches the end of its lane when its time is up
-                    Milliseconds const waitTime = entry.WaitTime[_wave];
-                    float const speed = entry.Start.GetExactDist(entry.End) * IN_MILLISECONDS
-                        / (entry.DespawnTime - waitTime).count();
                     poison->AddUnitMovementFlag(MOVEMENTFLAG_WALKING);
-                    poison->m_Events.AddEventAtOffset([poison, speed, end = entry.End]()
-                    {
-                        if (poison->IsAlive())
-                            poison->GetMotionMaster()->MovePoint(0, end, FORCED_MOVEMENT_NONE, speed, false);
-                    }, waitTime);
+                    poison->GetMotionMaster()->MovePoint(0, entry.End, FORCED_MOVEMENT_NONE, 0.0f, false);
                 }
 
                 _events.Repeat(LivingPoisonWaveInterval[_wave]);
-                _wave = (_wave + 1) % LivingPoisonWaveCount;
+                _wave = (_wave + 1) % LivingPoisonWaveInterval.size();
                 break;
             }
             default:
