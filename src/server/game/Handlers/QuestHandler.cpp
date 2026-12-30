@@ -19,6 +19,7 @@
 #include "BattlegroundAV.h"
 #include "Chat.h"
 #include "GameObjectAI.h"
+#include "GossipDef.h"
 #include "Group.h"
 #include "Language.h"
 #include "Log.h"
@@ -33,6 +34,18 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+
+namespace
+{
+void SendQuestGiverQuestWindow(Player* player, Quest const* quest, ObjectGuid guid)
+{
+    if (quest->IsAutoComplete() || !quest->GetQuestMethod())
+        player->PlayerTalkClass->SendQuestGiverRequestItems(
+            quest, guid, player->CanCompleteRepeatableQuest(quest), true);
+    else
+        player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, guid, true);
+}
+}
 
 void WorldSession::HandleQuestgiverStatusQueryOpcode(WorldPacket& recvData)
 {
@@ -237,10 +250,7 @@ void WorldSession::HandleQuestgiverQueryQuestOpcode(WorldPacket& recvData)
         if (quest->IsAutoAccept() && object->hasQuest(questId) && _player->CanAddQuest(quest, true))
             _player->AddQuestAndCheckCompletion(quest, object);
 
-        if (quest->IsAutoComplete() || !quest->GetQuestMethod())
-            _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, object->GetGUID(), _player->CanCompleteRepeatableQuest(quest), true);
-        else
-            _player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, object->GetGUID(), true);
+        SendQuestGiverQuestWindow(_player, quest, object->GetGUID());
     }
 }
 
@@ -332,7 +342,7 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                                             break;
                                         }
                                     }
-                                    _player->PlayerTalkClass->SendQuestGiverQuestDetails(nextQuest, guid, true);
+                                    SendQuestGiverQuestWindow(_player, nextQuest, guid);
                                 }
                             }
 
@@ -353,7 +363,7 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                                     if (nextQuest->IsAutoAccept() && _player->CanAddQuest(nextQuest, true))
                                         _player->AddQuestAndCheckCompletion(nextQuest, object);
 
-                                    _player->PlayerTalkClass->SendQuestGiverQuestDetails(nextQuest, guid, true);
+                                    SendQuestGiverQuestWindow(_player, nextQuest, guid);
                                 }
                             }
 

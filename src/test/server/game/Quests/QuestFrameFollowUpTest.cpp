@@ -53,6 +53,10 @@ constexpr uint32 ITEM_TURNIN_QUEST_ID = 99205;
 constexpr uint32 REPEATABLE_TURNIN_QUEST_ID = 99206;
 constexpr uint32 FILLER_QUEST_ID = 99207;
 constexpr uint32 PAID_TURNIN_QUEST_ID = 99208;
+constexpr uint32 INSTANT_CHAIN_START_ID = 99209;
+constexpr uint32 INSTANT_FOLLOWUP_ID = 99210;
+constexpr uint32 GO_INSTANT_CHAIN_START_ID = 99211;
+constexpr uint32 GO_INSTANT_FOLLOWUP_ID = 99212;
 constexpr uint32 TURNIN_NPC_ENTRY = 900922;
 constexpr uint32 REPEATABLE_NPC_ENTRY = 900923;
 constexpr uint32 CHAIN_GO_ENTRY = 900924;
@@ -214,6 +218,11 @@ protected:
         AddItemTurnIn(PAID_TURNIN_QUEST_ID)->SetRequiredMoney(100);
 
         AddItemTurnIn(REPEATABLE_TURNIN_QUEST_ID, QUEST_SPECIAL_FLAGS_REPEATABLE);
+
+        AddQuest(INSTANT_FOLLOWUP_ID, 0);
+        AddQuest(INSTANT_CHAIN_START_ID, 0, QUEST_FLAGS_AUTOCOMPLETE, 0, 1, INSTANT_FOLLOWUP_ID);
+        AddItemTurnIn(GO_INSTANT_FOLLOWUP_ID);
+        AddQuest(GO_INSTANT_CHAIN_START_ID, 0, QUEST_FLAGS_AUTOCOMPLETE, 0, 1, GO_INSTANT_FOLLOWUP_ID);
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         OldTemplateSize = templates->size();
@@ -435,4 +444,46 @@ TEST_F(QuestFrameFollowUpTest, ItemTurnInWithoutMoneyIsNotCompletable)
 
     RequestReward(player, npc->GetGUID(), PAID_TURNIN_QUEST_ID);
     EXPECT_EQ(SentTo(player, SMSG_QUESTGIVER_OFFER_REWARD).size(), 1u);
+}
+
+TEST_F(QuestFrameFollowUpTest, InstantFollowUpOpensOfferRewardDirectly)
+{
+    TestCreature* npc = MakeNpc(9207, TURNIN_NPC_ENTRY);
+    sObjectMgr->GetCreatureQuestInvolvedRelationMap()->insert({ TURNIN_NPC_ENTRY, INSTANT_CHAIN_START_ID });
+    sObjectMgr->GetCreatureQuestRelationMap()->insert({ TURNIN_NPC_ENTRY, INSTANT_FOLLOWUP_ID });
+
+    TestPlayer* player = MakePlayer(9221, "InstantChain", 60);
+
+    ChooseReward(player, npc->GetGUID(), INSTANT_CHAIN_START_ID);
+    EXPECT_TRUE(player->IsQuestRewarded(INSTANT_CHAIN_START_ID));
+    EXPECT_TRUE(SentTo(player, SMSG_QUESTGIVER_QUEST_DETAILS).empty());
+
+    std::vector<WorldPacket> offers = SentTo(player, SMSG_QUESTGIVER_OFFER_REWARD);
+    ASSERT_EQ(offers.size(), 1u);
+    ObjectGuid senderGuid;
+    uint32 offeredQuestId = 0;
+    offers[0] >> senderGuid >> offeredQuestId;
+    EXPECT_EQ(senderGuid, npc->GetGUID());
+    EXPECT_EQ(offeredQuestId, INSTANT_FOLLOWUP_ID);
+}
+
+TEST_F(QuestFrameFollowUpTest, ObjectInstantFollowUpWithItemsOpensRequestItems)
+{
+    QuestGo = new TestQuestGameObject(9208, CHAIN_GO_ENTRY, GetTestMap());
+    sObjectMgr->GetGOQuestInvolvedRelationMap()->insert({ CHAIN_GO_ENTRY, GO_INSTANT_CHAIN_START_ID });
+    sObjectMgr->GetGOQuestRelationMap()->insert({ CHAIN_GO_ENTRY, GO_INSTANT_FOLLOWUP_ID });
+
+    TestPlayer* player = MakePlayer(9222, "GoInstantChain", 60);
+
+    ChooseReward(player, QuestGo->GetGUID(), GO_INSTANT_CHAIN_START_ID);
+    EXPECT_TRUE(player->IsQuestRewarded(GO_INSTANT_CHAIN_START_ID));
+    EXPECT_TRUE(SentTo(player, SMSG_QUESTGIVER_QUEST_DETAILS).empty());
+
+    std::vector<WorldPacket> requests = SentTo(player, SMSG_QUESTGIVER_REQUEST_ITEMS);
+    ASSERT_EQ(requests.size(), 1u);
+    ObjectGuid senderGuid;
+    uint32 requestedQuestId = 0;
+    requests[0] >> senderGuid >> requestedQuestId;
+    EXPECT_EQ(senderGuid, QuestGo->GetGUID());
+    EXPECT_EQ(requestedQuestId, GO_INSTANT_FOLLOWUP_ID);
 }
