@@ -869,7 +869,7 @@ void WorldSession::SendMailList(bool keepShownOrder)
             // stack count
             data << uint32((item ? item->GetCount() : 0));
             // charges
-            data << uint32((item ? item->GetSpellCharges() : 0));
+            data << uint32((item ? item->GetOnUseSpellCharges() : 0));
             // durability
             data << uint32((item ? item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) : 0));
             // durability

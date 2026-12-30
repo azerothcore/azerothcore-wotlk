@@ -663,7 +663,7 @@ void AuctionHouseSearcher::AddAuction(AuctionEntry const* auctionEntry)
     searchableAuctionEntry->item.randomPropertyId = item->GetItemRandomPropertyId();
     searchableAuctionEntry->item.suffixFactor = item->GetItemSuffixFactor();
     searchableAuctionEntry->item.count = item->GetCount();
-    searchableAuctionEntry->item.spellCharges = item->GetSpellCharges();
+    searchableAuctionEntry->item.spellCharges = item->GetOnUseSpellCharges();
     searchableAuctionEntry->item.itemTemplate = item->GetTemplate();
 
     searchableAuctionEntry->SetItemNames();
