@@ -56,7 +56,7 @@ bool BattlefieldWG::SetupBattlefield()
     BattleId = BATTLEFIELD_BATTLEID_WG;
     ZoneId = AREA_WINTERGRASP;
     MapId = MAP_NORTHREND;
-    BfMap = sMapMgr->FindMap(MapId, 0);
+    BfMap = sMapMgr->CreateBaseMap(MapId);
 
     // init stalker AFTER setting map id... we spawn it at map=random memory value?...
     InitStalker(BATTLEFIELD_WG_NPC_STALKER, WintergraspStalkerPos[0], WintergraspStalkerPos[1], WintergraspStalkerPos[2], WintergraspStalkerPos[3]);
@@ -265,9 +265,10 @@ bool BattlefieldWG::Update(uint32 diff)
 
 void BattlefieldWG::SaveBattleState(uint32 clock) const
 {
-    sWorldState->setWorldState(WORLD_STATE_BATTLEFIELD_WG_ACTIVE, Active);
     sWorldState->setWorldState(WORLD_STATE_BATTLEFIELD_WG_DEFENDER, DefenderTeam);
     sWorldState->setWorldState(ClockWorldState[0], clock);
+    // Last: if the server dies halfway through the end of a battle, it still restarts as a crash during one
+    sWorldState->setWorldState(WORLD_STATE_BATTLEFIELD_WG_ACTIVE, Active);
 }
 
 void BattlefieldWG::UpdateDalaranPortals() const
