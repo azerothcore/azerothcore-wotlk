@@ -16,6 +16,7 @@
  */
 
 #include "AreaDefines.h"
+#include "BattlegroundMgr.h"
 #include "CellImpl.h"
 #include "Chat.h"
 #include "CombatAI.h"
@@ -1949,6 +1950,7 @@ public:
                 break;
         }
 
+        sBattlegroundMgr->RemovePlayerFromAllQueues(player, PVP_QUEUE_REMOVAL_XP_GAIN);
         player->PlayerTalkClass->SendCloseGossip();
         return true;
     }
