@@ -6532,10 +6532,10 @@ void Player::_LoadQuestStatus(PreparedQueryResult result)
                 {
                     SetQuestSlot(slot, quest_id, uint32(quest_time)); // cast can't be helped
 
-                    if (questStatusData.Status == QUEST_STATUS_COMPLETE)
-                        SetQuestSlotState(slot, QUEST_STATE_COMPLETE);
-                    else if (questStatusData.Status == QUEST_STATUS_FAILED)
+                    if (questStatusData.Status == QUEST_STATUS_FAILED)
                         SetQuestSlotState(slot, QUEST_STATE_FAIL);
+                    else if (questStatusData.Status == QUEST_STATUS_COMPLETE || questStatusData.Explored)
+                        SetQuestSlotState(slot, QUEST_STATE_COMPLETE);
 
                     for (uint8 idx = 0; idx < QUEST_OBJECTIVES_COUNT; ++idx)
                         if (questStatusData.CreatureOrGOCount[idx])
