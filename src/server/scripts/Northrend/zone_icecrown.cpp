@@ -3212,7 +3212,8 @@ struct npc_bansheesrevenge_overthane : public BansheesParticipantAI
         if (_phaseInterlude)
             return;
 
-        if (RepullNearbyPlayers())
+        // Pulling a target he can't reach again would leave him evading for good
+        if (why != EVADE_REASON_NO_PATH && RepullNearbyPlayers())
             return;
 
         ScriptedAI::EnterEvadeMode(why);
@@ -3409,6 +3410,13 @@ private:
 struct npc_bansheesrevenge_safirdrang : public BansheesParticipantAI
 {
     npc_bansheesrevenge_safirdrang(Creature* creature) : BansheesParticipantAI(creature) { }
+
+    void InitializeAI() override
+    {
+        // The free seat brings the spellclick flag back once Overthane has jumped off: players must not board
+        me->SetUnitFlag2(UNIT_FLAG2_PREVENT_SPELL_CLICK);
+        BansheesParticipantAI::InitializeAI();
+    }
 
     // Overthane rides in as this vehicle's accessory; whichever of the two arrives last files him with the horn.
     void PassengerBoarded(Unit* passenger, int8 /*seatId*/, bool apply) override
