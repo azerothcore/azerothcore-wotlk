@@ -29,7 +29,7 @@
 #include "GameEventMgr.h"
 #include "Group.h"
 #include "InstanceScript.h"
-#include "LFGMgr.h"
+#include "LFG.h"
 #include "Log.h"
 #include "PetDefines.h"
 #include "SharedDefines.h"
