@@ -18,14 +18,12 @@
 #include "AreaTriggerScript.h"
 #include "CreatureScript.h"
 #include "MoveSplineInit.h"
-#include "MovementTypedefs.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "naxxramas.h"
-#include <cmath>
 
 enum Says
 {
@@ -59,6 +57,7 @@ enum Says
 enum Spells
 {
     SPELL_MAGNETIC_PULL                 = 54517,
+    SPELL_MAGNETIC_PULL_JUMP            = 54485,
     SPELL_TESLA_SHOCK                   = 28099,
     SPELL_SHOCK_VISUAL                  = 28159,
 
@@ -459,30 +458,6 @@ public:
             add->GetThreatMgr().AddThreat(newTank, threat, nullptr, true, true);
         }
 
-        // Moved by script instead of by a spell, so an immune tank can't be left behind
-        static void ThrowTank(Unit* tank, Creature* add)
-        {
-            constexpr float speedXY = 50.0f;
-            constexpr float height = 2.5f;
-
-            Player* player = tank->ToPlayer();
-            if (!player)
-            {
-                float const speedZ = std::sqrt(2.0f * float(Movement::gravity) * height);
-                tank->GetMotionMaster()->MoveJump(add->GetPosition(), speedXY, speedZ);
-                return;
-            }
-
-            // MoveJump is limited to 28 yards per second for players, only a smooth spline reaches the sniffed 50
-            Movement::MoveSplineInit init(player);
-            init.MoveTo(add->GetPositionX(), add->GetPositionY(), add->GetPositionZ());
-            init.SetParabolic(height, 0.0f);
-            init.SetSmooth();
-            init.SetVelocity(speedXY);
-            init.Launch();
-            sScriptMgr->AnticheatSetUnderACKmount(player);
-        }
-
         void DoAction(int32 param) override
         {
             if (param == ACTION_RESTORE)
@@ -606,14 +581,15 @@ public:
                         // one player tanking both can only go to one of them
                         if (tankFeugen == tankStalagg)
                         {
-                            ThrowTank(tankFeugen, feugen);
+                            tankFeugen->CastSpell(feugen, SPELL_MAGNETIC_PULL_JUMP, true);
                             break;
                         }
 
                         MoveThreat(feugen, tankFeugen, tankStalagg);
                         MoveThreat(me, tankStalagg, tankFeugen);
-                        ThrowTank(tankStalagg, feugen);
-                        ThrowTank(tankFeugen, me);
+                        // cast by the tanks, so their own immunities can't stop it
+                        tankStalagg->CastSpell(feugen, SPELL_MAGNETIC_PULL_JUMP, true);
+                        tankFeugen->CastSpell(me, SPELL_MAGNETIC_PULL_JUMP, true);
                     }
                     break;
                 case EVENT_MINION_CHECK_DISTANCE:
@@ -648,6 +624,36 @@ public:
             DoMeleeAttackIfReady();
         }
     };
+};
+
+// 54485 - Magnetic Pull Alt
+class spell_thaddius_magnetic_pull_jump : public SpellScript
+{
+    PrepareSpellScript(spell_thaddius_magnetic_pull_jump);
+
+    void HandleJump(SpellEffIndex effIndex)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Unit* add = GetHitUnit();
+        if (!player || !add)
+            return;
+
+        PreventHitDefaultEffect(effIndex);
+
+        // Sniffed speed and height. The normal jump is limited to 28 yards per second, a smooth spline is not
+        Movement::MoveSplineInit init(player);
+        init.MoveTo(add->GetPositionX(), add->GetPositionY(), add->GetPositionZ());
+        init.SetParabolic(2.5f, 0.0f);
+        init.SetSmooth();
+        init.SetVelocity(50.0f);
+        init.Launch();
+        sScriptMgr->AnticheatSetUnderACKmount(player);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget += SpellEffectFn(spell_thaddius_magnetic_pull_jump::HandleJump, EFFECT_0, SPELL_EFFECT_JUMP);
+    }
 };
 
 class spell_thaddius_pos_neg_charge : public SpellScript
@@ -792,6 +798,7 @@ void AddSC_boss_thaddius()
     new boss_thaddius();
     new boss_thaddius_summon();
     new npc_tesla();
+    RegisterSpellScript(spell_thaddius_magnetic_pull_jump);
     RegisterSpellScript(spell_thaddius_pos_neg_charge);
     RegisterSpellScript(spell_thaddius_polarity_shift);
     new at_thaddius_entrance();

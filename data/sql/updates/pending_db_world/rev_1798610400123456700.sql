@@ -636,8 +636,11 @@ INSERT INTO `linked_respawn` (`guid`, `linkedGuid`, `linkType`) VALUES
 (174023, 128135, 0),
 (174048, 127781, 0);
 
--- Magnetic Pull (54517): Feugen casts it on both adds, the script moves the tanks
+-- Magnetic Pull: Feugen casts 54517 on both adds, each tank casts 54485 on the add they fly to
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 13 AND `SourceGroup` = 3 AND `SourceEntry` = 54517 AND `SourceId` = 0;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (13, 3, 54517, 0, 0, 31, 0, 3, 15929, 0, 0, 0, 0, '', 'Magnetic Pull - Target Stalagg'),
 (13, 3, 54517, 0, 1, 31, 0, 3, 15930, 0, 0, 0, 0, '', 'Magnetic Pull - Target Feugen');
+DELETE FROM `spell_script_names` WHERE `spell_id` = 54485 AND `ScriptName` = 'spell_thaddius_magnetic_pull_jump';
+INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
+(54485, 'spell_thaddius_magnetic_pull_jump');
