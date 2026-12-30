@@ -145,8 +145,6 @@ func TestKarazhan_AranDrinkPhase(t *testing.T) {
 	mage.GM(t, ".cheat casttime on")
 	mage.GM(t, ".cheat cooldown on")
 	mage.FlushWorld(t)
-	// Aran can kill the warrior before his mana is low enough, and then he evades.
-	tank.GM(t, ".cheat god on")
 
 	var (
 		mu    sync.Mutex
