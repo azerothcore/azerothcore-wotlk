@@ -109,7 +109,6 @@ public:
         {}
 
         GuidList wraps;
-        bool frenzied = false;
 
         bool IsInRoom()
         {
@@ -125,7 +124,7 @@ public:
         {
             BossAI::Reset();
             wraps.clear();
-            frenzied = false;
+            _frenzied = false;
         }
 
         void JustDied(Unit* killer) override
@@ -170,7 +169,7 @@ public:
         // because that would turn them into the 25-man versions for the whole fight
         bool UsesSpellsFor25() const
         {
-            return Is25ManRaid() && !frenzied;
+            return Is25ManRaid() && !_frenzied;
         }
 
         void DoCastWebWrap()
@@ -237,7 +236,7 @@ public:
                     if (me->GetHealthPct() < 30)
                     {
                         me->CastSpell(me, SPELL_FRENZY, true);
-                        frenzied = true;
+                        _frenzied = true;
                         break;
                     }
                     events.Repeat(1s);
@@ -263,6 +262,9 @@ public:
             }
             DoMeleeAttackIfReady();
         }
+
+    private:
+        bool _frenzied = false;
     };
 };
 

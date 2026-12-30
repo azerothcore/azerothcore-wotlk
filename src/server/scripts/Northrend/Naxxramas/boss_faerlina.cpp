@@ -23,6 +23,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "naxxramas.h"
+#include <list>
 
 enum Yells
 {
