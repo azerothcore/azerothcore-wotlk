@@ -4714,7 +4714,10 @@ void Player::ResurrectPlayer(float restore_percent, bool applySickness)
     RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE);
 
     setDeathState(DeathState::Alive);
-    SendMoveRoot(false);
+
+    if (!IsImmobilizedState())
+        SendMoveRoot(false);
+
     SetWaterWalking(false);
     m_deathTimer = 0;
 

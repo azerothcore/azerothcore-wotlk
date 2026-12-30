@@ -1360,7 +1360,9 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
     if (pCurrChar->HasUnitState(UNIT_STATE_LOGOUT_TIMER))
     {
         pCurrChar->SetRooted(false, true, true);
-        pCurrChar->RemoveUnitFlag(UNIT_FLAG_STUNNED);
+
+        if (!pCurrChar->HasUnitState(UNIT_STATE_STUNNED))
+            pCurrChar->RemoveUnitFlag(UNIT_FLAG_STUNNED);
     }
 
     if (pCurrChar->GetPendingFlightChange() <= pCurrChar->GetMapChangeOrderCounter())
