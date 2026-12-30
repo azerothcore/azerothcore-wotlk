@@ -892,6 +892,10 @@ public:
     }
 
     [[nodiscard]] GossipText const* GetGossipText(uint32 Text_ID) const;
+    [[nodiscard]] static std::array<QEmote, MAX_GOSSIP_TEXT_EMOTES> GetGossipTextEmotes(
+        GossipTextOption const& option, BroadcastText const* bct);
+    void AddGossipTextForTest(uint32 id, GossipText const& gossipText);
+    void RemoveGossipTextForTest(uint32 id);
 
     [[nodiscard]] AreaTrigger const* GetAreaTrigger(uint32 trigger) const
     {
@@ -1272,6 +1276,8 @@ public:
             return &itr->second;
         return nullptr;
     }
+    void AddBroadcastTextForTest(uint32 id, BroadcastText const& broadcastText);
+    void RemoveBroadcastTextForTest(uint32 id);
     [[nodiscard]] CreatureDataContainer const& GetAllCreatureData() const { return _creatureDataStore; }
     [[nodiscard]] CreatureData const* GetCreatureData(ObjectGuid::LowType spawnId) const
     {

@@ -23,6 +23,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptDefines/MovementHandlerScript.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
@@ -429,9 +430,9 @@ TEST_F(ControlledUnitSpeedFearTest, MindControlledPlayerSpeedAckRelaysServerSpee
     uint32 const counter = Controller->GetSession()->GetOrderCounter();
     Victim->SetSpeed(MOVE_RUN, 1.5f, true);
     float const serverSpeed = Victim->GetSpeed(MOVE_RUN);
-    ASSERT_TRUE(Victim->TeleportTo(Victim->GetMapId(), MovedPos.GetPositionX(), MovedPos.GetPositionY(),
+    ASSERT_TRUE(Victim->GetMovementMgr().TeleportTo(Victim->GetMapId(), MovedPos.GetPositionX(), MovedPos.GetPositionY(),
         MovedPos.GetPositionZ(), MovedPos.GetOrientation(), TELE_TO_NOT_UNSUMMON_PET));
-    ASSERT_TRUE(Victim->IsBeingTeleportedNear());
+    ASSERT_TRUE(Victim->GetMovementMgr().IsBeingTeleportedNear());
     ASSERT_EQ(Controller->m_mover, Victim);
     ControlledUnitPacketCapture::Clear();
 

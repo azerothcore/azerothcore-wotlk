@@ -749,7 +749,8 @@ bool Guild::MoveItemData::CanStore(Item* pItem, bool swap, bool sendError)
     m_vec.clear();
     InventoryResult msg = CanStore(pItem, swap);
     if (sendError && msg != EQUIP_ERR_OK)
-        m_pPlayer->SendEquipError(msg, pItem);
+        m_pPlayer->SendEquipError(msg, pItem, nullptr, 0, 0, IsBank() ? INVENTORY_SLOT_BAG_0 : m_container);
+
     return (msg == EQUIP_ERR_OK);
 }
 

@@ -20,6 +20,7 @@
 #include "BattlegroundMgr.h"
 #include "MovementGenerator.h"
 #include "Opcodes.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptDefines/AllBattlegroundScript.h"
 #include "ScriptDefines/MovementHandlerScript.h"
 #include "ScriptMgr.h"
@@ -209,7 +210,7 @@ TEST_F(ControlledMoverValidationTest, ControlledPlayerUnderMapHeartbeatRejected)
 // cppcheck-suppress syntaxError
 TEST_F(ControlledMoverValidationTest, ControlledPlayerUnderMapFallLandDealsNoFallDamage)
 {
-    Victim->SetFallInformation(0, StartPos.GetPositionZ());
+    Victim->GetMovementMgr().SetFallInformation(0, StartPos.GetPositionZ());
     WorldPacket packet = BuildMovePacket(MSG_MOVE_FALL_LAND, Victim, UnderMapPos, 10000);
 
     Controller->GetSession()->HandleMovementOpcodes(packet);
@@ -289,11 +290,11 @@ TEST_F(ControlledMoverValidationTest, StepDownAfterWalkingDownhillDealsNoFallDam
     Position bottom = StartPos;
     bottom.m_positionZ = 70.0f;
 
-    Victim->UpdateFallInformationIfNeed(MakeMovementInfo(Victim, top, 16), MSG_MOVE_HEARTBEAT);
+    Victim->GetMovementMgr().UpdateFallInformationIfNeed(MakeMovementInfo(Victim, top, 16), MSG_MOVE_HEARTBEAT);
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));   // the walk, long enough for a fall that hurts
-    Victim->UpdateFallInformationIfNeed(MakeMovementInfo(Victim, slope, 33), MSG_MOVE_HEARTBEAT);
+    Victim->GetMovementMgr().UpdateFallInformationIfNeed(MakeMovementInfo(Victim, slope, 33), MSG_MOVE_HEARTBEAT);
 
-    Victim->HandleFall(MakeMovementInfo(Victim, bottom, 300));
+    Victim->GetMovementMgr().HandleFall(MakeMovementInfo(Victim, bottom, 300));
 
     EXPECT_EQ(Victim->GetHealth(), VICTIM_MAX_HEALTH);
 }
