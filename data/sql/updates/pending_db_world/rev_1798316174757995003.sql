@@ -1350,3 +1350,42 @@ UPDATE `creature` SET `position_x` = -1.76868, `position_y` = -7.85742, `positio
 UPDATE `creature` SET `position_x` = -9.46934, `position_y` = -7.71674, `position_z` = -17.1416, `orientation` = 3.1765 WHERE `guid` = 142767 AND `id` = 25105;
 UPDATE `creature` SET `position_x` = -4.80464, `position_y` = -4.50394, `position_z` = -17.6285, `orientation` = 1.65806 WHERE `guid` = 142768 AND `id` = 25106;
 UPDATE `creature` SET `position_x` = -4.71195, `position_y` = -11.5803, `position_z` = -17.6473, `orientation` = 4.50295 WHERE `guid` = 142769 AND `id` = 25107;
+
+-- Ship docking events start the ported crew paths. These events keep their original docking
+-- sound and now run from smart_scripts instead of event_scripts.
+DELETE FROM `event_scripts` WHERE `id` IN (10301,10302,16395,16396,16397,16399,16400);
+DELETE FROM `event_script_names` WHERE `Id` IN (10301,10302,16395,16396,16397,16399,16400);
+INSERT INTO `event_script_names` (`Id`, `ScriptName`) VALUES
+(10301, 'SmartEventTrigger'),
+(10302, 'SmartEventTrigger'),
+(16395, 'SmartEventTrigger'),
+(16396, 'SmartEventTrigger'),
+(16397, 'SmartEventTrigger'),
+(16399, 'SmartEventTrigger'),
+(16400, 'SmartEventTrigger');
+DELETE FROM `smart_scripts` WHERE `source_type` = 3 AND `entryorguid` IN (10301,10302,16395,16396,16397,16399,16400);
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(10301, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 5495, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Transport Event 10301 - Play Sound 5495 (Docking)'),
+(10301, 3, 1, 0, 87, 0, 100, 0, 2000, 0, 0, 0, 0, 0, 232, 702483901, 0, 0, 0, 0, 0, 19, 24839, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 10301 - 24839 - Path 1'),
+(10302, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 5495, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Transport Event 10302 - Play Sound 5495 (Docking)'),
+(10302, 3, 1, 0, 87, 0, 100, 0, 2000, 0, 0, 0, 0, 0, 232, 702483902, 0, 0, 0, 0, 0, 19, 24839, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 10302 - 24839 - Path 2'),
+(16395, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 5495, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Transport Event 16395 - Play Sound 5495 (Docking)'),
+(16395, 3, 1, 0, 87, 0, 100, 0, 2, 0, 0, 0, 0, 0, 232, 702499601, 0, 0, 0, 0, 0, 19, 24996, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16395 - 24996 - Path 1'),
+(16395, 3, 2, 0, 87, 0, 100, 0, 3, 0, 0, 0, 0, 0, 232, 702499701, 0, 0, 0, 0, 0, 19, 24997, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16395 - 24997 - Path 1'),
+(16395, 3, 3, 0, 87, 0, 100, 0, 4, 0, 0, 0, 0, 0, 232, 702500701, 0, 0, 0, 0, 0, 19, 25007, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16395 - 25007 - Path 1'),
+(16396, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 5495, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Transport Event 16396 - Play Sound 5495 (Docking)'),
+(16396, 3, 1, 0, 87, 0, 100, 0, 2, 0, 0, 0, 0, 0, 232, 702499602, 0, 0, 0, 0, 0, 19, 24996, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16396 - 24996 - Path 2'),
+(16396, 3, 2, 0, 87, 0, 100, 0, 3, 0, 0, 0, 0, 0, 232, 702499702, 0, 0, 0, 0, 0, 19, 24997, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16396 - 24997 - Path 2'),
+(16396, 3, 3, 0, 87, 0, 100, 0, 4, 0, 0, 0, 0, 0, 232, 702500702, 0, 0, 0, 0, 0, 19, 25007, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16396 - 25007 - Path 2'),
+(16397, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 5495, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Transport Event 16397 - Play Sound 5495 (Docking)'),
+(16397, 3, 1, 0, 87, 0, 100, 0, 500, 0, 0, 0, 0, 0, 232, 702507801, 0, 0, 0, 0, 0, 19, 25078, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16397 - 25078 - Path 1'),
+(16399, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 5495, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Transport Event 16399 - Play Sound 5495 (Docking)'),
+(16399, 3, 1, 0, 87, 0, 100, 0, 2000, 0, 0, 0, 0, 0, 232, 702502101, 0, 0, 0, 0, 0, 19, 25021, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16399 - 25021 - Path 1'),
+(16399, 3, 2, 0, 87, 0, 100, 0, 2001, 0, 0, 0, 0, 0, 232, 702502401, 0, 0, 0, 0, 0, 19, 25024, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16399 - 25024 - Path 1'),
+(16399, 3, 3, 0, 87, 0, 100, 0, 2002, 0, 0, 0, 0, 0, 232, 702502501, 0, 0, 0, 0, 0, 19, 25025, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16399 - 25025 - Path 1'),
+(16399, 3, 4, 0, 87, 0, 100, 0, 2003, 0, 0, 0, 0, 0, 232, 702502201, 0, 0, 0, 0, 0, 19, 25022, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16399 - 25022 - Path 1'),
+(16400, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 5495, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Transport Event 16400 - Play Sound 5495 (Docking)'),
+(16400, 3, 1, 0, 87, 0, 100, 0, 2000, 0, 0, 0, 0, 0, 232, 702502102, 0, 0, 0, 0, 0, 19, 25021, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16400 - 25021 - Path 2'),
+(16400, 3, 2, 0, 87, 0, 100, 0, 2001, 0, 0, 0, 0, 0, 232, 702502402, 0, 0, 0, 0, 0, 19, 25024, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16400 - 25024 - Path 2'),
+(16400, 3, 3, 0, 87, 0, 100, 0, 2002, 0, 0, 0, 0, 0, 232, 702502502, 0, 0, 0, 0, 0, 19, 25025, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16400 - 25025 - Path 2'),
+(16400, 3, 4, 0, 87, 0, 100, 0, 2003, 0, 0, 0, 0, 0, 232, 702502202, 0, 0, 0, 0, 0, 19, 25022, 200, 0, 0, 0, 0, 0, 0, 'Transport Event 16400 - 25022 - Path 2');
