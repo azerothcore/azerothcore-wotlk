@@ -127,6 +127,13 @@ public:
             _frenzied = false;
         }
 
+        void JustDied(Unit* killer) override
+        {
+            // Spiderlings keep fighting after her death
+            summons.clear();
+            BossAI::JustDied(killer);
+        }
+
         void JustEngagedWith(Unit* who) override
         {
             BossAI::JustEngagedWith(who);
