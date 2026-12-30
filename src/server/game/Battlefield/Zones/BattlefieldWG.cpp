@@ -23,6 +23,7 @@
 #include "AreaDefines.h"
 #include "Battleground.h"
 #include "Chat.h"
+#include "Define.h"
 #include "GameGraveyard.h"
 #include "GameObject.h"
 #include "GameTime.h"
@@ -104,7 +105,7 @@ bool BattlefieldWG::SetupBattlefield()
     {
         Active = false;
         Timer = RestartAfterCrash;
-        SaveControlWorldStates();
+        SaveBattleState(Timer);
     }
 
     for (uint8 i = 0; i < BATTLEFIELD_WG_GRAVEYARD_MAX; i++)
@@ -250,8 +251,7 @@ bool BattlefieldWG::SetupBattlefield()
 
     _scheduler.Schedule(60s, BATTLEFIELD_TIMER_GROUP_SAVE, [this](TaskContext context)
     {
-        SaveControlWorldStates();
-        sWorldState->setWorldState(ClockWorldState[0], Timer);
+        SaveBattleState(Timer);
         context.Repeat();
     });
 
@@ -263,10 +263,11 @@ bool BattlefieldWG::Update(uint32 diff)
     return Battlefield::Update(diff);
 }
 
-void BattlefieldWG::SaveControlWorldStates() const
+void BattlefieldWG::SaveBattleState(uint32 clock) const
 {
     sWorldState->setWorldState(WORLD_STATE_BATTLEFIELD_WG_ACTIVE, Active);
     sWorldState->setWorldState(WORLD_STATE_BATTLEFIELD_WG_DEFENDER, DefenderTeam);
+    sWorldState->setWorldState(ClockWorldState[0], clock);
 }
 
 void BattlefieldWG::UpdateDalaranPortals() const
@@ -278,7 +279,7 @@ void BattlefieldWG::UpdateDalaranPortals() const
 
 void BattlefieldWG::OnBattleStart()
 {
-    SaveControlWorldStates();
+    SaveBattleState(Timer);
     UpdateDalaranPortals();
 
     // Spawn titan relic
@@ -401,7 +402,8 @@ void BattlefieldWG::CapturePointTaken(uint32 areaId)
 
 void BattlefieldWG::OnBattleEnd(bool endByTimer)
 {
-    SaveControlWorldStates();
+    // EndBattle resets Timer after this call
+    SaveBattleState(NoWarBattleTime);
     UpdateDalaranPortals();
 
     // Must be set before SPELL_VICTORY_REWARD so the 1755 criterion can gate on it.

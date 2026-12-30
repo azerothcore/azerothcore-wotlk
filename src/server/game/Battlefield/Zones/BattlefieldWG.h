@@ -19,6 +19,7 @@
 #define BATTLEFIELD_WG_
 
 #include "Battlefield.h"
+#include "Define.h"
 #include "Log.h"
 #include "World.h"
 #include "WorldState.h"
@@ -439,8 +440,8 @@ public:
         return false;
     }
 protected:
-    /// Store the war status and the owner, which the conditions on world states read
-    void SaveControlWorldStates() const;
+    /// Store the war status, the owner and the clock. Conditions on world states read the first two
+    void SaveBattleState(uint32 clock) const;
 
     /// Show or hide the portals in Dalaran for the players who are already next to them
     void UpdateDalaranPortals() const;
