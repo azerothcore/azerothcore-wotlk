@@ -2727,6 +2727,8 @@ struct go_war_horn_of_jotunheim : public GameObjectAI
 
         _inProgress = true;
         me->SetGameObjectFlag(GO_FLAG_NOT_SELECTABLE);
+        // The core only updates the horn while a player is near, but the watchdog has to count once they are all gone.
+        me->setActive(true);
 
         // The horn blast plays from the bunny standing beside the horn.
         _scheduler.Schedule(400ms, [this](TaskContext /*context*/)
@@ -2868,6 +2870,7 @@ private:
 
         me->RemoveGameObjectFlag(GO_FLAG_NOT_SELECTABLE);
         me->ResetDoorOrButton();
+        me->setActive(false);
         _inProgress = false;
     }
 
