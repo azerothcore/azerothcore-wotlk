@@ -1638,7 +1638,9 @@ namespace lfg
 
             if (itRoles == roleCheck.roles.end())
             {
-                roleCheck.state = CheckGroupRoles(roleCheck.roles) ? LFG_ROLECHECK_FINISHED : LFG_ROLECHECK_WRONG_ROLES;
+                // CheckGroupRoles takes roles away, check a copy
+                LfgRolesMap checkRoles = roleCheck.roles;
+                roleCheck.state = CheckGroupRoles(checkRoles) ? LFG_ROLECHECK_FINISHED : LFG_ROLECHECK_WRONG_ROLES;
             }
         }
 
