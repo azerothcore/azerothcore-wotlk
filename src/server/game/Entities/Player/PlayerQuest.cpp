@@ -29,6 +29,7 @@
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "PoolMgr.h"
 #include "QuestPackets.h"
 #include "ReputationMgr.h"
@@ -725,7 +726,7 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
 {
     //this THING should be here to protect code from quest, which cast on player far teleport as a reward
     //should work fine, cause far teleport will be executed in Player::Update()
-    SetMustDelayTeleport(true);
+    _movementMgr->SetMustDelayTeleport(true);
 
     uint32 quest_id = quest->GetQuestId();
 
@@ -944,7 +945,7 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     SendQuestGiverStatusMultiple();
 
     //lets remove flag for delayed teleports
-    SetMustDelayTeleport(false);
+    _movementMgr->SetMustDelayTeleport(false);
 
     // Xinef: area auras may change on quest completion!
     UpdateZoneDependentAuras(GetZoneId());
