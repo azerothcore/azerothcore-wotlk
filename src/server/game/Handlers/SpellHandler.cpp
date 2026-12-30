@@ -706,11 +706,11 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
     if (oldSpellId != spellId)
         spellInfo = sSpellMgr->GetSpellInfo(spellId);
 
-    // Client is resending autoshot cast opcode when other spell is casted during shoot rotation
-    // Skip it to prevent "interrupt" message
+    // Resending the active auto-repeat spell keeps it running and ends the pending cast quietly
     if (spellInfo->IsAutoRepeatRangedSpell() && _player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)
             && _player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_spellInfo == spellInfo)
     {
+        SendUnreportedCastFailure(_player, oldSpellId, castCount);
         recvPacket.rfinish();
         return;
     }

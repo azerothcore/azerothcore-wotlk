@@ -4115,6 +4115,7 @@ void Spell::cancel(bool bySelf)
         return;
 
     uint32 oldState = m_spellState;
+    bool const autoRepeat = m_autoRepeat;
     m_spellState = SPELL_STATE_FINISHED;
 
     m_autoRepeat = false;
@@ -4122,7 +4123,8 @@ void Spell::cancel(bool bySelf)
     {
         case SPELL_STATE_PREPARING:
             CancelGlobalCooldown();
-            SendCastResult(SPELL_FAILED_INTERRUPTED);
+            if (!autoRepeat)
+                SendCastResult(SPELL_FAILED_INTERRUPTED);
 
             if (unitCaster && unitCaster->IsPlayer())
             {
@@ -4131,7 +4133,9 @@ void Spell::cancel(bool bySelf)
             }
             [[fallthrough]];
         case SPELL_STATE_DELAYED:
-            SendInterrupted(SPELL_FAILED_INTERRUPTED);
+            if (!autoRepeat)
+                SendInterrupted(SPELL_FAILED_INTERRUPTED);
+
             break;
         case SPELL_STATE_CASTING:
             if (!bySelf)
@@ -4386,12 +4390,8 @@ void Spell::_cast(bool skipCheck)
         if (Player* player = unitCaster->ToPlayer())
             player->SendAttackSwingCancelAttack();
 
-        // Depending on its settings, the client keeps Auto Shot on. Finished first, so that no error text shows
-        if (unitCaster->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
-        {
-            unitCaster->FinishSpell(CURRENT_AUTOREPEAT_SPELL, false);
-            unitCaster->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
-        }
+        // Depending on its settings, the client keeps Auto Shot on
+        unitCaster->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
 
         unitCaster->AttackStop();
     }
@@ -4849,6 +4849,9 @@ void Spell::update(uint32 difftime)
     if (m_targets.GetUnitTargetGUID() && !m_targets.GetUnitTarget())
     {
         LOG_DEBUG("spells.aura", "Spell {} is cancelled due to removal of target.", m_spellInfo->Id);
+        if (unitCaster && unitCaster->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) == this)
+            unitCaster->SendAutoRepeatCancel(unitCaster);
+
         cancel();
         return;
     }
