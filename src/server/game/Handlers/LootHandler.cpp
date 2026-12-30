@@ -157,6 +157,15 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
     InventoryResult msg;
     CharacterDatabaseTransaction trans = lguid.IsItem() ? CharacterDatabase.BeginTransaction() : nullptr;
     LootItem* lootItem = player->StoreLootItem(lootSlot, loot, msg, trans);
+    if (!lootItem)
+    {
+        // The player can't have the item (anymore). The release may destroy the item that holds the loot
+        if (msg != EQUIP_ERR_ALREADY_LOOTED)
+            DoLootRelease(lguid);
+
+        return;
+    }
+
     if (msg != EQUIP_ERR_OK && lguid.IsItem() && loot->loot_type != LOOT_CORPSE)
     {
         lootItem->is_looted = true;
@@ -645,10 +654,14 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
 
     recvData >> lootguid >> slotid >> target_playerguid;
 
+    if (!lootguid || _player->GetLootGUID() != lootguid)
+        return;
+
     Group* group = _player->GetGroup();
     if (!group || group->GetMasterLooterGuid() != _player->GetGUID() || group->GetLootMethod() != MASTER_LOOT)
     {
-        _player->SendLootError(lootguid, LOOT_ERROR_DIDNT_KILL);
+        // LOOT_ERROR_DIDNT_KILL is for a corpse that doesn't open, an open window would stay on the screen
+        _player->SendLootError(lootguid, LOOT_ERROR_MASTER_OTHER);
         return;
     }
 
@@ -660,12 +673,6 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
     }
 
     LOG_DEBUG("network", "WorldSession::HandleLootMasterGiveOpcode (CMSG_LOOT_MASTER_GIVE, 0x02A3) Target = [{}].", target->GetName());
-
-    if (_player->GetLootGUID() != lootguid)
-    {
-        _player->SendLootError(lootguid, LOOT_ERROR_DIDNT_KILL);
-        return;
-    }
 
     if (!_player->IsInRaidWith(target) || target->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
     {
