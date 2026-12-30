@@ -24,6 +24,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 using namespace Acore::Hyperlinks;
 

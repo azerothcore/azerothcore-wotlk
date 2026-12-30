@@ -27,6 +27,7 @@
 #include "ScriptMgr.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -86,20 +87,15 @@ void WorldSession::HandleSwapInvItemOpcode(WorldPackets::Item::SwapInventoryItem
         return;
     }
 
-    if (_player->IsBankPos(INVENTORY_SLOT_BAG_0, packet.SourceSlot) && !CanUseBank())
-    {
-        //LOG_DEBUG("network", "WORLD: HandleSwapInvItemOpcode - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
-        return;
-    }
-
-    if (_player->IsBankPos(INVENTORY_SLOT_BAG_0, packet.DestinationSlot) && !CanUseBank())
-    {
-        //LOG_DEBUG("network", "WORLD: HandleSwapInvItemOpcode - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
-        return;
-    }
-
     uint16 src = ((INVENTORY_SLOT_BAG_0 << 8) | packet.SourceSlot);
     uint16 dst = ((INVENTORY_SLOT_BAG_0 << 8) | packet.DestinationSlot);
+
+    if ((_player->IsBankPos(src) || _player->IsBankPos(dst)) && !CanUseBank())
+    {
+        _player->SendEquipError(EQUIP_ERR_TOO_FAR_AWAY_FROM_BANK,
+                                _player->GetItemByPos(src), _player->GetItemByPos(dst));
+        return;
+    }
 
     _player->SwapItem(src, dst);
 }
@@ -148,15 +144,10 @@ void WorldSession::HandleSwapItem(WorldPackets::Item::SwapItem& packet)
         return;
     }
 
-    if (_player->IsBankPos(packet.SourceBag, packet.SourceSlot) && !CanUseBank())
+    if ((_player->IsBankPos(src) || _player->IsBankPos(dst)) && !CanUseBank())
     {
-        //LOG_DEBUG("network", "WORLD: HandleSwapItem - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
-        return;
-    }
-
-    if (_player->IsBankPos(packet.DestinationBag, packet.DestinationSlot) && !CanUseBank())
-    {
-        //LOG_DEBUG("network", "WORLD: HandleSwapItem - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
+        _player->SendEquipError(EQUIP_ERR_TOO_FAR_AWAY_FROM_BANK,
+                                _player->GetItemByPos(src), _player->GetItemByPos(dst));
         return;
     }
 
@@ -201,23 +192,10 @@ void WorldSession::HandleAutoEquipItemOpcode(WorldPackets::Item::AutoEquipItem& 
 
     Item* pDstItem = _player->GetItemByPos(dest);
 
-    // Remove item enchantments for now and restore it later
-    // Needed for swap sanity checks
-    if (pDstItem)
-    {
-        _player->ApplyEnchantment(pDstItem, false);
-    }
-
     uint32 limitCategory = 0;
     InventoryResult msg = _player->CanEquipItem(NULL_SLOT, dest, pSrcItem, !pSrcItem->IsBag(), true, &limitCategory);
     if (msg != EQUIP_ERR_OK)
     {
-        // Restore enchantments
-        if (pDstItem)
-        {
-            _player->ApplyEnchantment(pDstItem, true);
-        }
-
         _player->SendEquipError(msg, pSrcItem, nullptr, 0, limitCategory);
         return;
     }
@@ -230,9 +208,6 @@ void WorldSession::HandleAutoEquipItemOpcode(WorldPackets::Item::AutoEquipItem& 
     }
     else                                                    // have currently equipped item, not simple case
     {
-        // Restore enchantments
-        _player->ApplyEnchantment(pDstItem, true);
-
         uint8 dstbag = pDstItem->GetBagSlot();
         uint8 dstslot = pDstItem->GetSlot();
 
@@ -949,7 +924,7 @@ void WorldSession::SendListInventory(ObjectGuid vendorGuid, uint32 vendorEntry)
                     continue;
                 }
 
-                ConditionList conditions = sConditionMgr->GetConditionsForNpcVendorEvent(vendor->GetEntry(), item->item);
+                ConditionList const& conditions = sConditionMgr->GetConditionsForNpcVendorEvent(vendor->GetEntry(), item->item);
                 if (!sConditionMgr->IsObjectMeetToConditions(_player, vendor, conditions))
                 {
                     LOG_DEBUG("network", "SendListInventory: conditions not met for creature entry {} item {}", vendor->GetEntry(), item->item);

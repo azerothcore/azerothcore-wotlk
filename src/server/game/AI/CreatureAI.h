@@ -242,9 +242,6 @@ public:
     /// == Fields =======================================
     virtual void PassengerBoarded(Unit* /*passenger*/, int8 /*seatId*/, bool /*apply*/) {}
 
-    // The player driving this vehicle may use items (CMSG_USE_ITEM is refused while a player controls another unit)
-    virtual bool CanDriverUseItems(Player const* /*driver*/) const { return false; }
-
     virtual bool BeforeSpellClick(Unit* /*clicker*/) { return true; }
 
     virtual void OnSpellClick(Unit* /*clicker*/, bool& /*result*/) { }

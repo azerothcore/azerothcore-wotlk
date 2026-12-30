@@ -44,6 +44,7 @@
 #include "SpellHistory.h"
 #include "Transport.h"
 #include "Warden.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <fstream>
 #include <map>
@@ -840,7 +841,7 @@ public:
         player->GetSpellHistory()->AddCooldown(spell_id, *item_id, std::chrono::milliseconds(end_time));
 
         WorldPacket data;
-        player->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_NONE, spell_id, end_time);
+        player->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_INCLUDE_EVENT_COOLDOWNS, spell_id, end_time);
         player->SendDirectMessage(&data);
 
         return true;

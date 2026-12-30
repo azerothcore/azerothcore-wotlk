@@ -21,6 +21,7 @@
 #include "ObjectMgr.h"                                      // for normalizePlayerName
 #include "Opcodes.h"
 #include "Player.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include <cctype>
 #include <cstring>

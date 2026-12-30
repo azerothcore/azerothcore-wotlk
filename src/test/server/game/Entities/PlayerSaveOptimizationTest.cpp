@@ -26,6 +26,7 @@
 #include "PreparedStatement.h"
 #include "SpellHistory.h"
 #include "Transaction.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "TestPlayer.h"

@@ -76,11 +76,11 @@ struct npc_love_in_air_supply_sentry : public ScriptedAI
 
             if (who->ToPlayer()->GetTeamId() == TEAM_ALLIANCE)
             {
-                who->ToPlayer()->CompleteQuest(QUEST_PILGRIM_ALLIANCE);
+                who->ToPlayer()->AreaExploredOrEventHappens(QUEST_PILGRIM_ALLIANCE);
             }
             else
             {
-                who->ToPlayer()->CompleteQuest(QUEST_PILGRIM_HORDE);
+                who->ToPlayer()->AreaExploredOrEventHappens(QUEST_PILGRIM_HORDE);
             }
 
             me->CastSpell(who, SPELL_GOBLIN_CARRY_CRATE, true);

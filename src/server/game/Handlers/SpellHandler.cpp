@@ -16,7 +16,6 @@
  */
 
 #include "Common.h"
-#include "CreatureAI.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "GameObjectAI.h"
@@ -205,17 +204,6 @@ void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlag
     }
 }
 
-// The vehicle the player drives lets them use items; Spell::CheckCast still applies the seat rules
-static bool CanDriverUseItems(Player* player)
-{
-    Unit* mover = player->m_mover;
-    if (mover != player->GetVehicleBase())
-        return false;
-
-    Creature* vehicle = mover->ToCreature();
-    return vehicle && vehicle->IsAIEnabled && vehicle->AI()->CanDriverUseItems(player);
-}
-
 void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
 {
     /// @todo: add targets.read() check
@@ -229,12 +217,18 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
 
     recvPacket >> bagIndex >> slot >> castCount >> spellId >> itemGUID >> glyphIndex >> castFlags;
 
-    // ignore for remote control state, unless the vehicle the player drives allows items
-    if (pUser->m_mover != pUser && !CanDriverUseItems(pUser))
+    // ignore for remote control state, except when driving a vehicle whose seat allows the spell
+    if (pUser->m_mover != pUser)
     {
-        SendUnreportedCastFailure(pUser, spellId, castCount);
-        recvPacket.rfinish(); // prevent spam at ignore packet
-        return;
+        Vehicle* vehicle = !pUser->m_mover->IsPlayer() ? pUser->m_mover->GetVehicleKit() : nullptr;
+        VehicleSeatEntry const* seat = vehicle ? vehicle->GetSeatForPassenger(pUser) : nullptr;
+        SpellInfo const* seatSpellInfo = sSpellMgr->GetSpellInfo(spellId);
+        if (!seat || pUser->isPossessing() || !seatSpellInfo || !seatSpellInfo->IsAllowedInVehicleSeat(seat))
+        {
+            SendUnreportedCastFailure(pUser, spellId, castCount);
+            recvPacket.rfinish(); // prevent spam at ignore packet
+            return;
+        }
     }
 
     if (glyphIndex >= MAX_GLYPH_SLOT_INDEX)
@@ -330,27 +324,6 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
                 if (!spellInfo->CanBeUsedInCombat())
                 {
                     pUser->SendEquipError(EQUIP_ERR_NOT_IN_COMBAT, pItem, nullptr);
-                    return;
-                }
-            }
-        }
-    }
-
-    // A driver's seat may not allow the item's spells (Spell::CheckCast): refuse before the item is bound
-    if (pUser->m_mover != pUser)
-    {
-        Vehicle* vehicle = pUser->GetVehicle();
-        VehicleSeatEntry const* seat = vehicle ? vehicle->GetSeatForPassenger(pUser) : nullptr;
-        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
-        {
-            if (proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
-                continue;
-
-            if (SpellInfo const* itemSpell = sSpellMgr->GetSpellInfo(proto->Spells[i].SpellId))
-            {
-                if (!itemSpell->IsAllowedInVehicleSeat(seat))
-                {
-                    SendUnreportedCastFailure(pUser, spellId, castCount);
                     return;
                 }
             }
@@ -739,11 +712,11 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
     if (oldSpellId != spellId)
         spellInfo = sSpellMgr->GetSpellInfo(spellId);
 
-    // Client is resending autoshot cast opcode when other spell is casted during shoot rotation
-    // Skip it to prevent "interrupt" message
+    // Resending the active auto-repeat spell keeps it running and ends the pending cast quietly
     if (spellInfo->IsAutoRepeatRangedSpell() && _player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)
             && _player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_spellInfo == spellInfo)
     {
+        SendUnreportedCastFailure(_player, oldSpellId, castCount);
         recvPacket.rfinish();
         return;
     }
@@ -793,7 +766,8 @@ void WorldSession::HandleCancelCastOpcode(WorldPacket& recvPacket)
 
     _player->CancelSpellCastRequests();
 
-    _player->InterruptSpell(CURRENT_MELEE_SPELL);
+    // a melee spell that already swung lands with its spell batch
+    _player->InterruptSpell(CURRENT_MELEE_SPELL, true, true, false, false);
     if (_player->IsNonMeleeSpellCast(false))
         _player->InterruptNonMeleeSpells(false, spellId, false, true);
 }

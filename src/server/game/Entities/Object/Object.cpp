@@ -42,6 +42,7 @@
 #include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
+#include "SpellBatching.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
@@ -59,7 +60,12 @@
 #include "Vehicle.h"
 #include "VehicleDefines.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <vector>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -532,26 +538,71 @@ void Object::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* targe
     if (!target)
         return;
 
-    ByteBuffer fieldBuffer;
-    UpdateMask updateMask;
-    updateMask.SetCount(m_valuesCount);
-
     uint32* flags = nullptr;
-    uint32 visibleFlag = GetUpdateFieldData(target, flags);
+    uint32 const visibleFlag = GetUpdateFieldData(target, flags);
 
-    for (uint16 index = 0; index < m_valuesCount; ++index)
+    uint32 const blockCount = m_valuesCount ? ((m_valuesCount - 1) / UpdateMask::CLIENT_UPDATE_MASK_BITS) + 1 : 0;
+    std::array<UpdateMask::ClientUpdateMaskType, ((CONTAINER_END - 1) / UpdateMask::CLIENT_UPDATE_MASK_BITS) + 1> inlineMaskBlocks{};
+    std::vector<UpdateMask::ClientUpdateMaskType> heapMaskBlocks;
+    UpdateMask::ClientUpdateMaskType* maskBlocks = inlineMaskBlocks.data();
+    if (blockCount > inlineMaskBlocks.size())
     {
-        if (_fieldNotifyFlags & flags[index] ||
-                ((updateType == UPDATETYPE_VALUES ? _changesMask.GetBit(index) : m_uint32Values[index]) && (flags[index] & visibleFlag)))
+        heapMaskBlocks.assign(blockCount, 0);
+        maskBlocks = heapMaskBlocks.data();
+    }
+
+    *data << uint8(blockCount);
+    std::size_t const maskBlocksPos = data->wpos();
+    if (blockCount)
+        data->append(maskBlocks, blockCount);
+
+    bool const noDynamicFlags = (flags == ItemUpdateFieldFlags || flags == DynamicObjectUpdateFieldFlags);
+    if (updateType == UPDATETYPE_VALUES && (_fieldNotifyFlags & ~UF_FLAG_DYNAMIC) == 0 && noDynamicFlags)
+    {
+        UpdateMask::ClientUpdateMaskType const* changesBlocks = _changesMask.GetBlocks();
+        for (uint32 block = 0; block < blockCount; ++block)
         {
-            updateMask.SetBit(index);
-            fieldBuffer << m_uint32Values[index];
+            UpdateMask::ClientUpdateMaskType word = changesBlocks[block];
+            uint32 const baseIndex = block << 5;
+            while (word)
+            {
+                uint32 const bit = static_cast<uint32>(std::countr_zero(word));
+                word &= word - 1;
+
+                uint16 const index = static_cast<uint16>(baseIndex + bit);
+                if (index >= m_valuesCount)
+                    break;
+
+                if (flags[index] & visibleFlag)
+                {
+                    maskBlocks[block] |= (UpdateMask::ClientUpdateMaskType(1) << bit);
+                    *data << m_uint32Values[index];
+                }
+            }
+        }
+    }
+    else
+    {
+        for (uint16 index = 0; index < m_valuesCount; ++index)
+        {
+            if (_fieldNotifyFlags & flags[index] ||
+                ((updateType == UPDATETYPE_VALUES ? _changesMask.GetBit(index) : m_uint32Values[index]) && (flags[index] & visibleFlag)))
+            {
+                maskBlocks[index >> 5] |= (UpdateMask::ClientUpdateMaskType(1) << (index & 31));
+                *data << m_uint32Values[index];
+            }
         }
     }
 
-    *data << uint8(updateMask.GetBlockCount());
-    updateMask.AppendToPacket(data);
-    data->append(fieldBuffer);
+    if (blockCount)
+    {
+#if ACORE_ENDIAN == ACORE_BIGENDIAN
+        for (uint32 i = 0; i < blockCount; ++i)
+            data->put<UpdateMask::ClientUpdateMaskType>(maskBlocksPos + i * sizeof(UpdateMask::ClientUpdateMaskType), maskBlocks[i]);
+#else
+        data->put(maskBlocksPos, reinterpret_cast<uint8 const*>(maskBlocks), blockCount * sizeof(UpdateMask::ClientUpdateMaskType));
+#endif
+    }
 }
 
 void Object::AddToObjectUpdateIfNeeded()
@@ -606,7 +657,7 @@ uint32 Object::GetUpdateFieldData(Player const* target, uint32*& flags) const
             {
                 Player* plr = ToUnit()->GetCharmerOrOwnerPlayerOrPlayerItself();
                 flags = UnitUpdateFieldFlags;
-                if (ToUnit()->GetOwnerGUID() == target->GetGUID())
+                if (ToUnit()->GetOwnerGUID() == target->GetGUID() || ToUnit()->GetCharmerGUID() == target->GetGUID())
                     visibleFlag |= UF_FLAG_OWNER;
 
                 if (HasDynamicFlag(UNIT_DYNFLAG_SPECIALINFO))
@@ -1290,7 +1341,11 @@ void WorldObject::RemoveFromWorld()
 
     RemoveFromMapVisibilityOverrideContainers();
 
-    DestroyForVisiblePlayers();
+    bool onDeath = false;
+    if (Creature const* creature = ToCreature())
+        onDeath = creature->IsRemovedAsDead();
+
+    DestroyForVisiblePlayers(onDeath);
 
     GetObjectVisibilityContainer().CleanVisibilityReferences();
 
@@ -3134,7 +3189,7 @@ void WorldObject::PlayRadiusMusic(uint32 music_id, float radius)
 }
 
 // Removes us from visibility for all players who are currently able to see us
-void WorldObject::DestroyForVisiblePlayers()
+void WorldObject::DestroyForVisiblePlayers(bool onDeath)
 {
     if (!IsInWorld())
         return;
@@ -3144,7 +3199,7 @@ void WorldObject::DestroyForVisiblePlayers()
     {
         Player* player = itr->second;
 
-        DestroyForPlayer(player);
+        DestroyForPlayer(player, onDeath);
 
         // Clean up visibility references now
         itr = GetObjectVisibilityContainer().UnlinkVisibilityFromWorldObject(player, itr);
@@ -4175,12 +4230,12 @@ Unit* WorldObject::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spel
                     && IsValidAttackTarget(magnet, spellInfo))
             {
                 // Flight time is unavailable during target selection, so use a short queue delay for the charge drop.
-                magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), auraEffect),
-                    magnet->m_Events.CalculateQueueTime(100));
+                // With spell batching it drops on the batch boundary: every spell redirected in that batch is grounded.
+                uint64 queueTime = SpellBatching::CalculateEventTime(magnet->m_Events, 100);
+                magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), auraEffect), queueTime);
 
                 if (magnet->IsTotem())
                 {
-                    uint64 queueTime = magnet->m_Events.CalculateQueueTime(100);
                     if (spellInfo->Speed > 0.0f) // a bit later than the hit, the missile doesn't hit a dead totem
                         queueTime = magnet->m_Events.CalculateTime(
                             Spell::CalculateMissileFlightTime(GetExactDist(magnet), spellInfo->Speed) + 100);

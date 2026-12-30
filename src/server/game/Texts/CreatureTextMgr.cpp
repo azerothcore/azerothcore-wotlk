@@ -27,6 +27,7 @@
 #include "MiscPackets.h"
 #include "ObjectMgr.h"
 #include "Random.h"
+#include "WorldConfig.h"
 
 class CreatureTextBuilder
 {

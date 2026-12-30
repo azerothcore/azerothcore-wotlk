@@ -18,6 +18,7 @@
 #include "DBCStores.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
+#include "gmock/gmock.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "IntegrationTestFixture.h"
@@ -28,6 +29,7 @@
 #include "Opcodes.h"
 #include "ScriptDefines/AllGameObjectScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <utility>
@@ -50,6 +52,21 @@ struct LootErrorEvent
     uint8 Error;
 };
 
+struct MasterLootListEvent
+{
+    WorldSession* Session;
+    std::vector<ObjectGuid> Candidates;
+};
+
+struct ScopedGroupRegistration
+{
+    explicit ScopedGroupRegistration(Group* group) : _group(group) { sGroupMgr->AddGroup(_group); }
+    ~ScopedGroupRegistration() { sGroupMgr->RemoveGroup(_group); }
+
+private:
+    Group* _group;
+};
+
 class MasterLootPacketCapture : public ServerScript
 {
 public:
@@ -57,7 +74,31 @@ public:
 
     void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
     {
-        if (!Capturing || session != Session)
+        if (!Capturing)
+            return;
+
+        if (packet.GetOpcode() == SMSG_LOOT_MASTER_LIST)
+        {
+            WorldPacket copy(packet);
+            uint8 count = 0;
+            copy >> count;
+            std::vector<ObjectGuid> candidates;
+            candidates.reserve(count);
+            for (uint8 i = 0; i < count; ++i)
+            {
+                ObjectGuid guid;
+                copy >> guid;
+                candidates.push_back(guid);
+            }
+
+            MasterLists.push_back({ session, std::move(candidates) });
+            if (session == Session)
+                LootOpcodes.push_back(SMSG_LOOT_MASTER_LIST);
+
+            return;
+        }
+
+        if (session != Session)
             return;
 
         if (packet.GetOpcode() == SMSG_LOOT_RESPONSE)
@@ -71,6 +112,7 @@ public:
                 copy >> error;
 
             Errors.push_back({ guid, lootType, error });
+            LootOpcodes.push_back(SMSG_LOOT_RESPONSE);
         }
         else if (packet.GetOpcode() == SMSG_LOOT_REMOVED)
         {
@@ -79,6 +121,24 @@ public:
             copy >> slot;
             RemovedSlots.push_back(slot);
         }
+    }
+
+    static std::vector<std::vector<ObjectGuid>> MasterListsFor(WorldSession const* session)
+    {
+        std::vector<std::vector<ObjectGuid>> result;
+        for (MasterLootListEvent const& event : MasterLists)
+            if (event.Session == session)
+                result.push_back(event.Candidates);
+
+        return result;
+    }
+
+    static void ClearCaptured()
+    {
+        Errors.clear();
+        RemovedSlots.clear();
+        MasterLists.clear();
+        LootOpcodes.clear();
     }
 
     static void EnsureRegistered()
@@ -92,6 +152,8 @@ public:
     inline static bool Capturing = false;
     inline static std::vector<LootErrorEvent> Errors;
     inline static std::vector<uint8> RemovedSlots;
+    inline static std::vector<MasterLootListEvent> MasterLists;
+    inline static std::vector<uint16> LootOpcodes;
 };
 
 class MasterLootTestGroup : public Group
@@ -186,6 +248,9 @@ public:
         Object::RemoveFromWorld();
     }
 
+    void SetGroupLootRulesForTest(bool enabled) { _template.chest.groupLootRules = enabled ? 1 : 0; }
+    void SetLootStateForTest(LootState state) { m_lootState = state; }
+
 private:
     GameObjectTemplate _template{};
 };
@@ -270,8 +335,7 @@ protected:
         Corpse->loot.AddLooter(Master->GetGUID());
 
         MasterLootPacketCapture::Session = Master->GetSession();
-        MasterLootPacketCapture::Errors.clear();
-        MasterLootPacketCapture::RemovedSlots.clear();
+        MasterLootPacketCapture::ClearCaptured();
         MasterLootPacketCapture::Capturing = true;
     }
 
@@ -279,8 +343,7 @@ protected:
     {
         MasterLootPacketCapture::Capturing = false;
         MasterLootPacketCapture::Session = nullptr;
-        MasterLootPacketCapture::Errors.clear();
-        MasterLootPacketCapture::RemovedSlots.clear();
+        MasterLootPacketCapture::ClearCaptured();
 
         if (GroupObj)
             GroupObj->ClearRollsForTest();
@@ -340,10 +403,11 @@ protected:
 
     // Item list of the loot window sent to viewer (the SMSG_LOOT_RESPONSE part after GUID and loot type),
     // as (item id, slot type) pairs.
-    std::vector<std::pair<uint32, uint8>> LootWindowItems(Player* viewer, PermissionTypes permission)
+    std::vector<std::pair<uint32, uint8>> LootWindowItems(Player* viewer, PermissionTypes permission,
+                                                          Loot* loot = nullptr)
     {
         ByteBuffer data;
-        data << LootView(Corpse->loot, viewer, permission);
+        data << LootView(loot ? *loot : Corpse->loot, viewer, permission);
 
         uint32 gold = 0;
         uint8 itemCount = 0;
@@ -719,12 +783,21 @@ TEST_F(MasterLootGiveTest, OnlyLootersTakeItemsAndMoney)
         Member->GetSession()->HandleLootMoneyOpcode(moneyPacket);
     };
 
-    takeAll();
+    WorldPacket itemPacket(CMSG_AUTOSTORE_LOOT_ITEM, 1);
+    itemPacket << uint8(0);
+    Member->GetSession()->HandleAutostoreLootItemOpcode(itemPacket);
     EXPECT_FALSE(item.is_looted);
     EXPECT_EQ(Member->GetItemCount(TEST_LOOT_ITEM_ID), 0u);
+    EXPECT_TRUE(Member->GetLootGUID().IsEmpty());
+
+    Member->SetLootGUID(Corpse->GetGUID());
+    WorldPacket moneyPacket(CMSG_LOOT_MONEY, 0);
+    Member->GetSession()->HandleLootMoneyOpcode(moneyPacket);
     EXPECT_EQ(Corpse->loot.gold, 100u);
     EXPECT_EQ(Member->GetMoney(), 0u);
+    EXPECT_TRUE(Member->GetLootGUID().IsEmpty());
 
+    Member->SetLootGUID(Corpse->GetGUID());
     Corpse->loot.AddLooter(Member->GetGUID());
     takeAll();
     EXPECT_TRUE(item.is_looted);
@@ -1385,4 +1458,205 @@ TEST_F(MasterLootGiveTest, ChestLootFollowsTheGroupItBelongsTo)
     Master->SetLootGUID(chest.GetGUID());
     Master->SetGroup(nullptr);
     EXPECT_NE(Master->StoreLootItem(0, &chest.loot, msg), nullptr);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, ReopeningMasterLootCorpseResendsCandidateList)
+{
+    ScopedGroupRegistration registeredGroup(GroupObj.get());
+    Master->SetLootGUID(ObjectGuid::Empty);
+    Corpse->loot.RemoveLooter(Master->GetGUID());
+    Corpse->SetLootRecipient(Master, true);
+    Corpse->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+    AddNormalLootItem(TEST_LOOT_ITEM_ID, false).is_underthreshold = false;
+
+    TestCreature* secondCorpse = CreateTestCreature(9202, 15209, TEST_FACTION_HOSTILE_TO_ALL);
+    secondCorpse->SetAlive(false);
+    secondCorpse->Relocate(150.0f, 0.0f, 0.0f, 0.0f);
+    secondCorpse->SetLootRecipient(Master, true);
+    secondCorpse->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+    GetTestMap()->GetObjectsStore().Insert<Creature>(secondCorpse->GetGUID(), secondCorpse);
+    struct ScopedCorpseCleanup
+    {
+        Map* TestMap;
+        TestCreature* Second;
+        ~ScopedCorpseCleanup()
+        {
+            Second->loot.clear();
+            TestMap->GetObjectsStore().Remove<Creature>(Second->GetGUID());
+        }
+    } cleanup{ GetTestMap(), secondCorpse };
+
+    // First open of the first corpse sends the candidate list once to every candidate.
+    Master->SendLoot(Corpse->GetGUID(), LOOT_CORPSE);
+    auto firstOpenLists = MasterLootPacketCapture::MasterListsFor(Master->GetSession());
+    ASSERT_EQ(firstOpenLists.size(), 1u);
+    EXPECT_THAT(firstOpenLists[0], UnorderedElementsAre(Master->GetGUID(), Member->GetGUID()));
+    EXPECT_EQ(MasterLootPacketCapture::MasterListsFor(Member->GetSession()).size(), 1u);
+
+    // Opening a second corpse near FarMember replaces the client's list with that corpse's candidates.
+    Master->SetLootGUID(ObjectGuid::Empty);
+    Corpse->loot.RemoveLooter(Master->GetGUID());
+    Master->Relocate(150.0f, 0.0f, 0.0f, 0.0f);
+    MasterLootPacketCapture::ClearCaptured();
+    Master->SendLoot(secondCorpse->GetGUID(), LOOT_CORPSE);
+    auto secondCorpseLists = MasterLootPacketCapture::MasterListsFor(Master->GetSession());
+    ASSERT_EQ(secondCorpseLists.size(), 1u);
+    EXPECT_THAT(secondCorpseLists[0], UnorderedElementsAre(Master->GetGUID(), FarMember->GetGUID()));
+
+    // Reopening the first corpse resends its own candidate list before the loot window response.
+    Master->SetLootGUID(ObjectGuid::Empty);
+    secondCorpse->loot.RemoveLooter(Master->GetGUID());
+    Master->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+    MasterLootPacketCapture::ClearCaptured();
+    Master->SendLoot(Corpse->GetGUID(), LOOT_CORPSE);
+    auto reopenLists = MasterLootPacketCapture::MasterListsFor(Master->GetSession());
+    ASSERT_EQ(reopenLists.size(), 1u);
+    EXPECT_THAT(reopenLists[0], UnorderedElementsAre(Master->GetGUID(), Member->GetGUID()));
+    EXPECT_EQ(MasterLootPacketCapture::LootOpcodes,
+              (std::vector<uint16>{ SMSG_LOOT_MASTER_LIST, SMSG_LOOT_RESPONSE }));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, ReopeningMasterLootCorpseReflectsEligibilityChanges)
+{
+    ScopedGroupRegistration registeredGroup(GroupObj.get());
+    Master->SetLootGUID(ObjectGuid::Empty);
+    Corpse->loot.RemoveLooter(Master->GetGUID());
+    Corpse->SetLootRecipient(Master, true);
+    Corpse->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+    AddNormalLootItem(TEST_LOOT_ITEM_ID, false).is_underthreshold = false;
+
+    Master->SendLoot(Corpse->GetGUID(), LOOT_CORPSE);
+    ASSERT_EQ(MasterLootPacketCapture::MasterListsFor(Master->GetSession()).size(), 1u);
+
+    auto reopenMasterList = [this]()
+    {
+        Master->SetLootGUID(ObjectGuid::Empty);
+        Corpse->loot.RemoveLooter(Master->GetGUID());
+        MasterLootPacketCapture::ClearCaptured();
+        Master->SendLoot(Corpse->GetGUID(), LOOT_CORPSE);
+        return MasterLootPacketCapture::MasterListsFor(Master->GetSession());
+    };
+
+    // Moved out of range since the first open.
+    Member->Relocate(150.0f, 0.0f, 0.0f, 0.0f);
+    auto afterMoveFar = reopenMasterList();
+    ASSERT_EQ(afterMoveFar.size(), 1u);
+    EXPECT_EQ(afterMoveFar[0], (std::vector<ObjectGuid>{ Master->GetGUID() }));
+
+    // Back in range, then offline / not in world.
+    Member->Relocate(5.0f, 0.0f, 0.0f, 0.0f);
+    Member->RemoveFromWorld();
+    auto afterOffline = reopenMasterList();
+    Member->AddToWorld();
+    ASSERT_EQ(afterOffline.size(), 1u);
+    EXPECT_EQ(afterOffline[0], (std::vector<ObjectGuid>{ Master->GetGUID() }));
+
+    // Left the group since the first open.
+    Member->SetGroup(nullptr);
+    auto afterLeftGroup = reopenMasterList();
+    ASSERT_EQ(afterLeftGroup.size(), 1u);
+    EXPECT_EQ(afterLeftGroup[0], (std::vector<ObjectGuid>{ Master->GetGUID() }));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, ReopeningMasterLootCorpseAfterMasterLooterChangeSendsList)
+{
+    ScopedGroupRegistration registeredGroup(GroupObj.get());
+    Master->SetLootGUID(ObjectGuid::Empty);
+    Corpse->loot.RemoveLooter(Master->GetGUID());
+    Corpse->SetLootRecipient(Master, true);
+    Corpse->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+    AddNormalLootItem(TEST_LOOT_ITEM_ID, false).is_underthreshold = false;
+
+    Master->SendLoot(Corpse->GetGUID(), LOOT_CORPSE);
+    Master->SetLootGUID(ObjectGuid::Empty);
+    Corpse->loot.RemoveLooter(Master->GetGUID());
+
+    GroupObj->SetMasterLooterGuid(Member->GetGUID());
+    MasterLootPacketCapture::ClearCaptured();
+    Member->SendLoot(Corpse->GetGUID(), LOOT_CORPSE);
+
+    auto lists = MasterLootPacketCapture::MasterListsFor(Member->GetSession());
+    ASSERT_EQ(lists.size(), 1u);
+    EXPECT_THAT(lists[0], UnorderedElementsAre(Master->GetGUID(), Member->GetGUID()));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, ReopeningMasterLootChestResendsCandidateList)
+{
+    Master->SetLootGUID(ObjectGuid::Empty);
+    TestLootChest chest(GetTestMap());
+    chest.SetGroupLootRulesForTest(true);
+    chest.SetLootStateForTest(GO_READY);
+
+    Master->SendLoot(chest.GetGUID(), LOOT_CORPSE);
+    auto firstLists = MasterLootPacketCapture::MasterListsFor(Master->GetSession());
+    ASSERT_EQ(firstLists.size(), 1u);
+    EXPECT_THAT(firstLists[0], UnorderedElementsAre(Master->GetGUID(), Member->GetGUID()));
+
+    Master->SetLootGUID(ObjectGuid::Empty);
+    chest.loot.RemoveLooter(Master->GetGUID());
+    MasterLootPacketCapture::ClearCaptured();
+    Master->SendLoot(chest.GetGUID(), LOOT_CORPSE);
+
+    auto reopenLists = MasterLootPacketCapture::MasterListsFor(Master->GetSession());
+    ASSERT_EQ(reopenLists.size(), 1u);
+    EXPECT_THAT(reopenLists[0], UnorderedElementsAre(Master->GetGUID(), Member->GetGUID()));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, MasterLooterNotInDungeonAllowedLootersStillReceivesList)
+{
+    ScopedGroupRegistration registeredGroup(GroupObj.get());
+    GetTestMap()->SetIsDungeon(true);
+    Master->SetLootGUID(ObjectGuid::Empty);
+    Corpse->loot.RemoveLooter(Master->GetGUID());
+    Corpse->SetLootRecipient(Master, true);
+    Corpse->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+    Corpse->ResetAllowedLooters();
+    Corpse->AddAllowedLooter(Member->GetGUID());
+
+    Master->SendLoot(Corpse->GetGUID(), LOOT_CORPSE);
+
+    auto lists = MasterLootPacketCapture::MasterListsFor(Master->GetSession());
+    ASSERT_EQ(lists.size(), 1u);
+    EXPECT_EQ(lists[0], (std::vector<ObjectGuid>{ Member->GetGUID() }));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, ChestWithoutGroupLootRulesSendsMasterLootListAndAcceptsGive)
+{
+    Master->SetLootGUID(ObjectGuid::Empty);
+    TestLootChest chest(GetTestMap());
+    chest.SetGroupLootRulesForTest(false);
+    chest.SetLootStateForTest(GO_READY);
+    chest.loot.sourceWorldObjectGUID = chest.GetGUID();
+
+    LootItem questItem{};
+    questItem.itemid = TEST_QUEST_ITEM_B_ID;
+    questItem.count = 1;
+    questItem.needs_quest = false;
+    questItem.follow_loot_rules = false;
+    chest.loot.quest_items.push_back(questItem);
+    chest.loot.FillNotNormalLootFor(Master);
+
+    Master->SendLoot(chest.GetGUID(), LOOT_CORPSE);
+
+    auto lists = MasterLootPacketCapture::MasterListsFor(Master->GetSession());
+    ASSERT_EQ(lists.size(), 1u);
+    EXPECT_THAT(lists[0], UnorderedElementsAre(Master->GetGUID(), Member->GetGUID()));
+    EXPECT_EQ(LootWindowItems(Master, MASTER_PERMISSION, &chest.loot),
+              (std::vector<std::pair<uint32, uint8>>{ { TEST_QUEST_ITEM_B_ID, LOOT_SLOT_TYPE_MASTER } }));
+
+    MasterLootPacketCapture::ClearCaptured();
+    WorldPacket pkt(CMSG_LOOT_MASTER_GIVE, 8 + 1 + 8);
+    pkt << chest.GetGUID() << uint8(0) << Member->GetGUID();
+    Master->GetSession()->HandleLootMasterGiveOpcode(pkt);
+
+    EXPECT_EQ(Member->GetItemCount(TEST_QUEST_ITEM_B_ID), 1u);
+    EXPECT_TRUE(chest.loot.quest_items[0].is_looted);
+    EXPECT_EQ(MasterLootPacketCapture::RemovedSlots, (std::vector<uint8>{ 0 }));
+    EXPECT_TRUE(MasterLootPacketCapture::Errors.empty());
 }

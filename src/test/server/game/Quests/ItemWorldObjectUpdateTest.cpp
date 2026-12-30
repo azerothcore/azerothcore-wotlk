@@ -27,6 +27,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "UpdateData.h"
 #include "UpdateFields.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"

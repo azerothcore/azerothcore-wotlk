@@ -1503,9 +1503,6 @@ struct npc_hover_disk : public VehicleAI
         }
     }
 
-    // Players who ride a disk keep their own action bar, item uses included
-    bool CanDriverUseItems(Player const* /*driver*/) const override { return true; }
-
     void MoveInLineOfSight(Unit*  /*who*/) override {}
     void AttackStart(Unit*  /*who*/) override {}
 };

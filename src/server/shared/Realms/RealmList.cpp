@@ -25,7 +25,7 @@
 #include <boost/asio/ip/tcp.hpp>
 #include <memory>
 
-RealmList::RealmList() : _updateInterval(0) { }
+RealmList::RealmList() : _realms(std::make_shared<RealmMap>()), _updateInterval(0) { }
 
 RealmList* RealmList::Instance()
 {
@@ -91,13 +91,10 @@ void RealmList::LoadBuildInfo()
     }
 }
 
-void RealmList::UpdateRealm(RealmHandle const& id, uint32 build, std::string const& name,
+void RealmList::UpdateRealm(Realm& realm, RealmHandle const& id, uint32 build, std::string const& name,
     boost::asio::ip::address&& address, boost::asio::ip::address&& localAddr, boost::asio::ip::address&& localSubmask,
     uint16 port, uint8 icon, RealmFlags flag, uint8 realmTimezone, AccountTypes allowedSecurityLevel, float population)
 {
-    // Create new if not exist or update existed
-    Realm& realm = _realms[id];
-
     realm.Id = id;
     realm.Build = build;
     realm.Name = name;
@@ -139,12 +136,12 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
     PreparedQueryResult result = LoginDatabase.Query(stmt);
 
     std::map<RealmHandle, std::string> existingRealms;
-    for (auto const& [handle, realm] : _realms)
+    for (auto const& [handle, realm] : *_realms)
     {
         existingRealms[handle] = realm.Name;
     }
 
-    _realms.clear();
+    auto newRealms = std::make_shared<RealmMap>();
 
     // Circle through results and add them to the realm map
     if (result)
@@ -201,8 +198,10 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
 
                 RealmHandle id{ realmId };
 
-                UpdateRealm(id, build, name, externalAddress->address(), localAddress->address(), localSubmask->address(), port, icon, flag,
-                    realmTimezone, (allowedSecurityLevel <= SEC_ADMINISTRATOR ? AccountTypes(allowedSecurityLevel) : SEC_ADMINISTRATOR), pop);
+                UpdateRealm((*newRealms)[id], id, build, name, externalAddress->address(), localAddress->address(),
+                    localSubmask->address(), port, icon, flag, realmTimezone,
+                    (allowedSecurityLevel <= SEC_ADMINISTRATOR ? AccountTypes(allowedSecurityLevel) : SEC_ADMINISTRATOR),
+                    pop);
 
                 if (!existingRealms.count(id))
                 {
@@ -226,6 +225,11 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
     for (auto itr = existingRealms.begin(); itr != existingRealms.end(); ++itr)
         LOG_INFO("server.authserver", "Removed realm \"{}\".", itr->second);
 
+    {
+        std::lock_guard<std::mutex> lock(_realmsMutex);
+        _realms = std::move(newRealms);
+    }
+
     if (_updateInterval)
     {
         _updateTimer->expires_at(Acore::Asio::SteadyTimer::GetExpirationTime(_updateInterval));
@@ -233,15 +237,10 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
     }
 }
 
-Realm const* RealmList::GetRealm(RealmHandle const& id) const
+std::shared_ptr<RealmList::RealmMap const> RealmList::GetRealms() const
 {
-    auto itr = _realms.find(id);
-    if (itr != _realms.end())
-    {
-        return &itr->second;
-    }
-
-    return nullptr;
+    std::lock_guard<std::mutex> lock(_realmsMutex);
+    return _realms;
 }
 
 RealmBuildInfo const* RealmList::GetBuildInfo(uint32 build) const

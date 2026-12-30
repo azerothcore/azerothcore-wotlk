@@ -26,6 +26,7 @@
 #include "CreatureData.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "Group.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -881,10 +882,11 @@ void AuraEffect::ApplySpellMod(Unit* target, bool apply)
         case SPELLMOD_EFFECT3:
             {
                 ObjectGuid guid = target->GetGUID();
-                Unit::AuraApplicationMap& auras = target->GetAppliedAuras();
-                for (Unit::AuraApplicationMap::iterator iter = auras.begin(); iter != auras.end(); ++iter)
+                // Owned instead of applied, area auras have no targets while Cyclone or Banish is on their owner
+                Unit::AuraMap& auras = target->GetOwnedAuras();
+                for (Unit::AuraMap::iterator iter = auras.begin(); iter != auras.end(); ++iter)
                 {
-                    Aura* aura = iter->second->GetBase();
+                    Aura* aura = iter->second;
                     // only passive and permament auras-active auras should have amount set on spellcast and not be affected
                     // if aura is casted by others, it will not be affected
                     if ((aura->IsPassive() || aura->IsPermanent()) && aura->GetCasterGUID() == guid &&
@@ -922,10 +924,11 @@ void AuraEffect::ApplySpellMod(Unit* target, bool apply)
                     break;
 
                 ObjectGuid petguid = pet->GetGUID();
-                Unit::AuraApplicationMap& petauras = pet->GetAppliedAuras();
-                for (Unit::AuraApplicationMap::iterator iter = petauras.begin(); iter != petauras.end(); ++iter)
+                // Owned instead of applied, Soul Link belongs to the pet but it is only applied to the owner
+                Unit::AuraMap& petauras = pet->GetOwnedAuras();
+                for (Unit::AuraMap::iterator iter = petauras.begin(); iter != petauras.end(); ++iter)
                 {
-                    Aura* aura = iter->second->GetBase();
+                    Aura* aura = iter->second;
                     // only passive auras-active auras should have amount set on spellcast and not be affected
                     // if aura is casted by others, it will not be affected
                     if ((aura->IsPassive() || aura->IsPermanent()) && aura->GetCasterGUID() == petguid && aura->GetSpellInfo()->IsAffectedBySpellMod(m_spellmod))
@@ -1886,11 +1889,7 @@ void AuraEffect::HandleModStealth(AuraApplication const* aurApp, uint8 mode, boo
             target->SetByteFlag(PLAYER_FIELD_BYTES2, 3, PLAYER_FIELD_BYTE2_STEALTH);
 
         // interrupt autoshot
-        if (target->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
-        {
-            target->FinishSpell(CURRENT_AUTOREPEAT_SPELL);
-            target->ToPlayer()->SendAutoRepeatCancel(target);
-        }
+        target->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
     }
     else
     {
@@ -2019,20 +2018,27 @@ void AuraEffect::HandleAuraGhost(AuraApplication const* aurApp, uint8 mode, bool
     if (!target->IsPlayer())
         return;
 
+    Player* player = target->ToPlayer();
     if (apply)
     {
-        target->ToPlayer()->SetPlayerFlag(PLAYER_FLAGS_GHOST);
+        bool const wasGhost = player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        player->SetPlayerFlag(PLAYER_FLAGS_GHOST);
         target->m_serverSideVisibility.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_GHOST);
         target->m_serverSideVisibilityDetect.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_GHOST);
+        if (!wasGhost && player->GetGroup())
+            player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
     }
     else
     {
         if (target->HasGhostAura())
             return;
 
-        target->ToPlayer()->RemovePlayerFlag(PLAYER_FLAGS_GHOST);
+        bool const wasGhost = player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        player->RemovePlayerFlag(PLAYER_FLAGS_GHOST);
         target->m_serverSideVisibility.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE);
         target->m_serverSideVisibilityDetect.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE);
+        if (wasGhost && player->GetGroup())
+            player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
     }
 }
 
@@ -3122,20 +3128,11 @@ void AuraEffect::HandleFeignDeath(AuraApplication const* aurApp, uint8 mode, boo
         target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_IMMUNE_OR_LOST_SELECTION);
 
         // prevent interrupt message
-        if (GetCasterGUID() == target->GetGUID())
-        {
-            if (target->GetCurrentSpell(CURRENT_GENERIC_SPELL))
-                target->FinishSpell(CURRENT_GENERIC_SPELL, true);
+        if (GetCasterGUID() == target->GetGUID() && target->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+            target->FinishSpell(CURRENT_GENERIC_SPELL, true);
 
-            // interrupt autoshot
-            if (target->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
-            {
-                target->FinishSpell(CURRENT_AUTOREPEAT_SPELL);
-                target->ToPlayer()->SendAutoRepeatCancel(target);
-            }
-        }
-
-        target->InterruptNonMeleeSpells(true);
+        // a batched spell already cast still lands
+        target->InterruptNonMeleeSpells(true, 0, true, false, false);
 
         // stop handling the effect if it was removed by linked event
         if (aurApp->GetRemoveMode())
@@ -3414,12 +3411,19 @@ void AuraEffect::HandleAuraModStalked(AuraApplication const* aurApp, uint8 mode,
 
     // used by spells: Hunter's Mark, Mind Vision, Syndicate Tracker (MURP) DND
     if (apply)
-        target->SetDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT);
+    {
+        if (target->HasDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT))
+            target->ForceValuesUpdateAtIndex(UNIT_DYNAMIC_FLAGS);
+        else
+            target->SetDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT);
+    }
     else
     {
         // do not remove unit flag if there are more than this auraEffect of that kind on unit on unit
         if (!target->HasAuraType(GetAuraType()))
             target->RemoveDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT);
+        else
+            target->ForceValuesUpdateAtIndex(UNIT_DYNAMIC_FLAGS);
     }
 
     // call functions which may have additional effects after chainging state of unit

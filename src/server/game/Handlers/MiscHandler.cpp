@@ -26,6 +26,7 @@
 #include "DatabaseEnv.h"
 #include "DBCEnums.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GossipDef.h"
@@ -36,6 +37,7 @@
 #include "Language.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
 #include "Object.h"
@@ -54,6 +56,7 @@
 #include "Vehicle.h"
 #include "WhoListCacheMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -189,13 +192,18 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
         _player->PlayerTalkClass->SendCloseGossip();
         return;
     }
+    uint32 const gossipSendCount = _player->PlayerTalkClass->GetGossipSendCount();
+
     if (!code.empty())
     {
         if (unit)
         {
             unit->AI()->sGossipSelectCode(_player, menuId, gossipListId, code.c_str());
             if (!sScriptMgr->OnGossipSelectCode(_player, unit, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId), code.c_str()))
-                _player->OnGossipSelect(unit, gossipListId, menuId);
+            {
+                if (_player->PlayerTalkClass->GetGossipSendCount() == gossipSendCount)
+                    _player->OnGossipSelect(unit, gossipListId, menuId);
+            }
         }
         else if (go)
         {
@@ -217,13 +225,19 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
         {
             unit->AI()->sGossipSelect(_player, menuId, gossipListId);
             if (!sScriptMgr->OnGossipSelect(_player, unit, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId)))
-                _player->OnGossipSelect(unit, gossipListId, menuId);
+            {
+                if (_player->PlayerTalkClass->GetGossipSendCount() == gossipSendCount)
+                    _player->OnGossipSelect(unit, gossipListId, menuId);
+            }
         }
         else if (go)
         {
             go->AI()->GossipSelect(_player, menuId, gossipListId);
             if (!sScriptMgr->OnGossipSelect(_player, go, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId)))
-                _player->OnGossipSelect(go, gossipListId, menuId);
+            {
+                if (_player->PlayerTalkClass->GetGossipSendCount() == gossipSendCount)
+                    _player->OnGossipSelect(go, gossipListId, menuId);
+            }
         }
         else if (item)
         {
@@ -543,13 +557,15 @@ void WorldSession::HandleLogoutCancelOpcode(WorldPackets::Character::LogoutCance
 
     SendPacket(WorldPackets::Character::LogoutCancelAck().Write());
 
-    // not remove flags if can't free move - its not set in Logout request code.
-    if (GetPlayer()->CanFreeMove())
+    if (GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER))
     {
         GetPlayer()->SetRooted(false, true, true);
 
-        GetPlayer()->SetStandState(UNIT_STAND_STATE_STAND);
-        GetPlayer()->RemoveUnitFlag(UNIT_FLAG_STUNNED);
+        if (GetPlayer()->getStandState() == UNIT_STAND_STATE_SIT)
+            GetPlayer()->SetStandState(UNIT_STAND_STATE_STAND);
+
+        if (!GetPlayer()->HasUnitState(UNIT_STATE_STUNNED))
+            GetPlayer()->RemoveUnitFlag(UNIT_FLAG_STUNNED);
     }
 }
 
@@ -1385,6 +1401,264 @@ void WorldSession::HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetD
     }
 }
 
+namespace
+{
+    uint32 CheckDynamicDifficultyPlayer(Player* player)
+    {
+        if (!player->IsInWorld())
+            return WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_PLAYER_BUSY;
+
+        if (InstanceMap* instanceMap = player->GetMap()->ToInstanceMap())
+            if (InstanceScript* instanceScript = instanceMap->GetInstanceScript())
+                if (instanceScript->IsEncounterInProgress())
+                    return WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_ENCOUNTER;
+
+        if (player->IsInCombat() || player->GetVictim())
+            return WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_COMBAT;
+
+        if (!player->IsAlive() || player->m_mover != player || player->IsNonMeleeSpellCast(true)
+            || (!player->GetMotionMaster()->empty()
+                && player->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+            || !player->movespline->Finalized())
+            return WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_PLAYER_BUSY;
+
+        return 0;
+    }
+}
+
+void WorldSession::SendChangePlayerDifficultyResult(uint32 result, uint32 param /*= 0*/)
+{
+    WorldPackets::Instance::ChangePlayerDifficultyResult packet;
+    packet.Result = result;
+    switch (result)
+    {
+        case WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_SET_HEROIC:
+            packet.Heroic = static_cast<uint8>(param);
+            break;
+        case WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_COOLDOWN:
+        case WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_START:
+            packet.Cooldown = param;
+            break;
+        case WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_MAP_DIFFICULTY:
+            packet.MapDifficultyId = param;
+            break;
+        default:
+            break;
+    }
+
+    SendPacket(packet.Write());
+}
+
+void WorldSession::HandleChangePlayerDifficultyOpcode(WorldPackets::Instance::ChangePlayerDifficulty& packet)
+{
+    LOG_DEBUG("network", "CMSG_CHANGEPLAYER_DIFFICULTY");
+
+    if (packet.Difficulty > 1)
+        return;
+
+    Group* group = _player->GetGroup();
+    if (!group || !group->isRaidGroup() || !group->IsLeader(_player->GetGUID()) || group->isLFGGroup())
+        return;
+
+    if (!_player->FindMap() || !IsSharedDifficultyMap(_player->GetMapId()))
+        return;
+
+    Difficulty const currentDifficulty = _player->GetRaidDifficulty();
+    Difficulty const targetDifficulty = Difficulty((currentDifficulty % 2) + (packet.Difficulty ? 2 : 0));
+    if (targetDifficulty == currentDifficulty)
+        return;
+
+    ChangeGroupRaidDifficulty(group, targetDifficulty, true);
+}
+
+void WorldSession::ChangeGroupRaidDifficulty(Group* group, Difficulty newDifficulty, bool isDynamicRequest)
+{
+    std::set<uint32> foundMaps;
+    std::set<Map*> foundMapsPtr;
+    Map* currMap = nullptr;
+
+    if (uint32 preventionTime = group->GetDifficultyChangePreventionTime())
+    {
+        SendChangePlayerDifficultyResult(WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_COOLDOWN, preventionTime);
+        if (!isDynamicRequest)
+            _player->SendRaidDifficulty(true);
+
+        return;
+    }
+
+    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* groupGuy = itr->GetSource();
+        if (!groupGuy)
+            continue;
+
+        if (!groupGuy->IsInWorld())
+        {
+            if (isDynamicRequest)
+                SendChangePlayerDifficultyResult(WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_PLAYER_BUSY);
+            else
+                _player->SendRaidDifficulty(true);
+
+            return;
+        }
+
+        if (IsSharedDifficultyMap(groupGuy->GetMap()->GetId())
+            && (uint32(newDifficulty % 2) == uint32(_player->GetRaidDifficulty() % 2)) && group->isRaidGroup())
+        {
+            if (!currMap)
+                currMap = groupGuy->GetMap();
+
+            foundMaps.insert(groupGuy->GetMap()->GetId());
+            foundMapsPtr.insert(groupGuy->GetMap());
+            if (foundMaps.size() > 1 || foundMapsPtr.size() > 1)
+            {
+                if (!isDynamicRequest)
+                    _player->SendRaidDifficulty(true);
+
+                return;
+            }
+
+            if (uint32 failResult = CheckDynamicDifficultyPlayer(groupGuy))
+            {
+                SendChangePlayerDifficultyResult(failResult);
+                if (!isDynamicRequest)
+                    _player->SendRaidDifficulty(true);
+
+                return;
+            }
+
+            InstanceMap* instanceMap = groupGuy->GetMap()->ToInstanceMap();
+            if (!instanceMap || !instanceMap->GetInstanceScript())
+            {
+                if (!isDynamicRequest)
+                    _player->SendRaidDifficulty(true);
+
+                return;
+            }
+
+            if (!groupGuy->Satisfy(sObjectMgr->GetAccessRequirement(groupGuy->GetMap()->GetId(), newDifficulty),
+                                   groupGuy->GetMap()->GetId(), false))
+            {
+                if (MapDifficulty const* mapDiff = GetMapDifficultyData(groupGuy->GetMap()->GetId(), newDifficulty))
+                    if (mapDiff->id && mapDiff->hasErrorMessage)
+                        SendChangePlayerDifficultyResult(
+                            WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_MAP_DIFFICULTY, mapDiff->id);
+
+                if (!isDynamicRequest)
+                    _player->SendRaidDifficulty(true);
+
+                return;
+            }
+        }
+        else if (groupGuy->GetGUID() == _player->GetGUID() ? groupGuy->GetMap()->IsDungeon()
+                                                           : groupGuy->GetMap()->IsRaid())
+        {
+            if (!isDynamicRequest)
+                _player->SendRaidDifficulty(true);
+
+            return;
+        }
+    }
+
+    std::map<Player*, Position> playerTeleport;
+    // handle here all players in the instance that are not in the group
+    if (currMap)
+    {
+        for (Map::PlayerList::const_iterator itr = currMap->GetPlayers().begin();
+             itr != currMap->GetPlayers().end(); ++itr)
+        {
+            if (Player* p = itr->GetSource())
+            {
+                if (p->GetGroup() != group)
+                {
+                    if (uint32 failResult = CheckDynamicDifficultyPlayer(p))
+                    {
+                        SendChangePlayerDifficultyResult(failResult);
+                        if (!isDynamicRequest)
+                            _player->SendRaidDifficulty(true);
+
+                        return;
+                    }
+
+                    InstanceMap* instanceMap = p->GetMap()->ToInstanceMap();
+                    if (!instanceMap || !instanceMap->GetInstanceScript())
+                    {
+                        if (!isDynamicRequest)
+                            _player->SendRaidDifficulty(true);
+
+                        return;
+                    }
+
+                    playerTeleport[p];
+                }
+            }
+        }
+    }
+
+    Map* homeMap571 = nullptr;
+    Map* homeMap0 = nullptr;
+    if (currMap)
+    {
+        homeMap571 = sMapMgr->CreateMap(MAP_NORTHREND, nullptr);
+        homeMap0 = sMapMgr->CreateMap(MAP_EASTERN_KINGDOMS, nullptr);
+        ASSERT(homeMap0 && homeMap571);
+    }
+
+    for (std::map<Player*, Position>::iterator itr = playerTeleport.begin(); itr != playerTeleport.end(); ++itr)
+    {
+        Player* p = itr->first;
+        Map* oldMap = p->GetMap();
+        oldMap->RemovePlayerFromMap(p, false);
+        p->ResetMap();
+        oldMap->AfterPlayerUnlinkFromMap();
+        p->SetMap(homeMap0);
+        p->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+        if (!p->TeleportTo(MAP_NORTHREND, 5790.20f, 2071.36f, 636.07f, 3.60f))
+            p->GetSession()->KickPlayer("HandleSetRaidDifficultyOpcode 1");
+    }
+
+    if (!currMap) // pussywizard: don't reset if changing ICC/RS difficulty while inside
+        group->ResetInstances(INSTANCE_RESET_CHANGE_DIFFICULTY, true, _player);
+
+    group->SetRaidDifficulty(newDifficulty);
+    group->SetDifficultyChangePrevention(DIFFICULTY_PREVENTION_CHANGE_RECENTLY_CHANGED);
+
+    uint32 const cooldown = group->GetDifficultyChangePreventionTime();
+    playerTeleport.clear();
+    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* groupGuy = itr->GetSource();
+        if (!groupGuy)
+            continue;
+
+        if (IsSharedDifficultyMap(groupGuy->GetMap()->GetId()))
+        {
+            groupGuy->GetSession()->SendChangePlayerDifficultyResult(
+                WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_START, cooldown);
+            groupGuy->SetPendingDynamicDifficultyChange(true);
+
+            float x, y, z, o;
+            groupGuy->GetPosition(x, y, z, o);
+            Map* oldMap = groupGuy->GetMap();
+            oldMap->RemovePlayerFromMap(groupGuy, false);
+            groupGuy->ResetMap();
+            oldMap->AfterPlayerUnlinkFromMap();
+            groupGuy->SetMap(homeMap571);
+            groupGuy->Relocate(5790.20f, 2071.36f, 636.07f, 3.60f);
+            Position dest = { x, y, z + 0.1f, o };
+            playerTeleport[groupGuy] = dest;
+        }
+    }
+
+    for (std::map<Player*, Position>::iterator itr = playerTeleport.begin(); itr != playerTeleport.end(); ++itr)
+    {
+        itr->first->SetRaidDifficulty(newDifficulty); // needed for teleport not to fail
+        if (!itr->first->TeleportTo(*(foundMaps.begin()), itr->second.GetPositionX(), itr->second.GetPositionY(),
+                                    itr->second.GetPositionZ(), itr->second.GetOrientation()))
+            itr->first->GetSession()->KickPlayer("HandleSetRaidDifficultyOpcode 2");
+    }
+}
+
 void WorldSession::HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaidDifficultyClient& packet)
 {
     LOG_DEBUG("network", "MSG_SET_RAID_DIFFICULTY");
@@ -1406,143 +1680,26 @@ void WorldSession::HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaid
                 return;
             }
 
-            std::set<uint32> foundMaps;
-            std::set<Map*> foundMapsPtr;
-            Map* currMap = nullptr;
-
-            if (uint32 preventionTime = group->GetDifficultyChangePreventionTime())
+            // Inside dynamic-difficulty raids (or while completing a dynamic switch teleport) the client sends
+            // CMSG_CHANGEPLAYER_DIFFICULTY first; only resync the local difficulty without starting another request.
+            if (_player->HasPendingDynamicDifficultyChange()
+                || (_player->FindMap() && _player->GetMap()->GetEntry()->IsDynamicDifficultyMap()))
             {
-                switch (group->GetDifficultyChangePreventionReason())
-                {
-                    case DIFFICULTY_PREVENTION_CHANGE_BOSS_KILLED:
-                        ChatHandler(this).PSendSysMessage("Raid was in combat recently and may not change difficulty again for {} sec.", preventionTime);
-                        break;
-                    case DIFFICULTY_PREVENTION_CHANGE_RECENTLY_CHANGED:
-                    default:
-                        ChatHandler(this).PSendSysMessage("Raid difficulty has changed recently, and may not change again for {} sec.", preventionTime);
-                        break;
-                }
-
-                _player->SendRaidDifficulty(group != nullptr);
+                _player->SendRaidDifficulty(false);
                 return;
             }
 
-            for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-            {
-                Player* groupGuy = itr->GetSource();
-                if (!groupGuy)
-                    continue;
-
-                if (!groupGuy->IsInWorld())
-                {
-                    _player->SendRaidDifficulty(group != nullptr);
-                    return;
-                }
-
-                if (IsSharedDifficultyMap(groupGuy->GetMap()->GetId()) && (uint32(packet.Mode % 2) == uint32(_player->GetRaidDifficulty() % 2)) && group->isRaidGroup())
-                {
-                    if (!currMap)
-                        currMap = groupGuy->GetMap();
-                    foundMaps.insert(groupGuy->GetMap()->GetId());
-                    foundMapsPtr.insert(groupGuy->GetMap());
-                    if (foundMaps.size() > 1 || foundMapsPtr.size() > 1)
-                    {
-                        _player->SendRaidDifficulty(group != nullptr);
-                        return;
-                    }
-
-                    if (!groupGuy->IsAlive() || groupGuy->IsInCombat() || groupGuy->GetVictim() || groupGuy->m_mover != groupGuy || groupGuy->IsNonMeleeSpellCast(true) || (!groupGuy->GetMotionMaster()->empty() && groupGuy->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
-                            || !groupGuy->movespline->Finalized() || !groupGuy->GetMap()->ToInstanceMap() || !groupGuy->GetMap()->ToInstanceMap()->GetInstanceScript() || groupGuy->GetMap()->ToInstanceMap()->GetInstanceScript()->IsEncounterInProgress()
-                            || !groupGuy->Satisfy(sObjectMgr->GetAccessRequirement(groupGuy->GetMap()->GetId(), Difficulty(packet.Mode)), groupGuy->GetMap()->GetId(), false))
-                    {
-                        _player->SendRaidDifficulty(group != nullptr);
-                        return;
-                    }
-                }
-                else if (groupGuy->GetGUID() == _player->GetGUID() ? groupGuy->GetMap()->IsDungeon() : groupGuy->GetMap()->IsRaid())
-                {
-                    _player->SendRaidDifficulty(group != nullptr);
-                    return;
-                }
-            }
-
-            Map* homeMap571 = sMapMgr->CreateMap(MAP_NORTHREND, nullptr);
-            Map* homeMap0 = sMapMgr->CreateMap(MAP_EASTERN_KINGDOMS, nullptr);
-            ASSERT(homeMap0 && homeMap571);
-
-            std::map<Player*, Position> playerTeleport;
-            // handle here all players in the instance that are not in the group
-            if (currMap)
-                for (Map::PlayerList::const_iterator itr = currMap->GetPlayers().begin(); itr != currMap->GetPlayers().end(); ++itr)
-                    if (Player* p = itr->GetSource())
-                        if (p->GetGroup() != group)
-                        {
-                            if (!p->IsInWorld() || !p->IsAlive() || p->IsInCombat() || p->GetVictim() || p->m_mover != p || p->IsNonMeleeSpellCast(true) || (!p->GetMotionMaster()->empty() && p->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
-                                    || !p->movespline->Finalized() || !p->GetMap()->ToInstanceMap() || !p->GetMap()->ToInstanceMap()->GetInstanceScript() || p->GetMap()->ToInstanceMap()->GetInstanceScript()->IsEncounterInProgress())
-                            {
-                                _player->SendRaidDifficulty(group != nullptr);
-                                return;
-                            }
-                            playerTeleport[p];
-                        }
-            for (std::map<Player*, Position>::iterator itr = playerTeleport.begin(); itr != playerTeleport.end(); ++itr)
-            {
-                Player* p = itr->first;
-                Map* oldMap = p->GetMap();
-                oldMap->RemovePlayerFromMap(p, false);
-                p->ResetMap();
-                oldMap->AfterPlayerUnlinkFromMap();
-                p->SetMap(homeMap0);
-                p->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
-                if (!p->TeleportTo(MAP_NORTHREND, 5790.20f, 2071.36f, 636.07f, 3.60f))
-                    p->GetSession()->KickPlayer("HandleSetRaidDifficultyOpcode 1");
-            }
-
-            bool anyoneInside = false;
-            playerTeleport.clear();
-            for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-            {
-                Player* groupGuy = itr->GetSource();
-                if (!groupGuy)
-                    continue;
-
-                if (IsSharedDifficultyMap(groupGuy->GetMap()->GetId()))
-                {
-                    anyoneInside = true;
-
-                    float x, y, z, o;
-                    groupGuy->GetPosition(x, y, z, o);
-                    Map* oldMap = groupGuy->GetMap();
-                    oldMap->RemovePlayerFromMap(groupGuy, false);
-                    groupGuy->ResetMap();
-                    oldMap->AfterPlayerUnlinkFromMap();
-                    groupGuy->SetMap(homeMap571);
-                    groupGuy->Relocate(5790.20f, 2071.36f, 636.07f, 3.60f);
-                    Position dest = {x, y, z + 0.1f, o};
-                    playerTeleport[groupGuy] = dest;
-                }
-            }
-
-            if (!anyoneInside) // pussywizard: don't reset if changing ICC/RS difficulty while inside
-                group->ResetInstances(INSTANCE_RESET_CHANGE_DIFFICULTY, true, _player);
-            group->SetRaidDifficulty(Difficulty(packet.Mode));
-            group->SetDifficultyChangePrevention(DIFFICULTY_PREVENTION_CHANGE_RECENTLY_CHANGED);
-
-            for (std::map<Player*, Position>::iterator itr = playerTeleport.begin(); itr != playerTeleport.end(); ++itr)
-            {
-                itr->first->SetRaidDifficulty(Difficulty(packet.Mode)); // needed for teleport not to fail
-                if (!itr->first->TeleportTo(*(foundMaps.begin()), itr->second.GetPositionX(), itr->second.GetPositionY(), itr->second.GetPositionZ(), itr->second.GetOrientation()))
-                    itr->first->GetSession()->KickPlayer("HandleSetRaidDifficultyOpcode 2");
-            }
+            ChangeGroupRaidDifficulty(group, Difficulty(packet.Mode), false);
         }
     }
     else
     {
         if (_player->FindMap() && _player->FindMap()->IsDungeon())
         {
-            _player->SendRaidDifficulty(group != nullptr);
+            _player->SendRaidDifficulty(false);
             return;
         }
+
         Player::ResetInstances(_player->GetGUID(), INSTANCE_RESET_CHANGE_DIFFICULTY, true);
         _player->SetRaidDifficulty(Difficulty(packet.Mode));
     }

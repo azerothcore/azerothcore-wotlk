@@ -22,6 +22,7 @@
 #include "StringConvert.h"
 #include "Tokenize.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <atomic>
 #include <fmt/format.h>
 #include <memory>

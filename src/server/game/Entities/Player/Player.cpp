@@ -57,8 +57,10 @@
 #include "GroupMgr.h"
 #include "Guild.h"
 #include "GuildMgr.h"
+#include "InstancePackets.h"
 #include "InstanceSaveMgr.h"
 #include "InstanceScript.h"
+#include "Item.h"
 #include "ItemRecovery.h"
 #include "LFGMgr.h"
 #include "Log.h"
@@ -102,6 +104,7 @@
 #include "Vehicle.h"
 #include "Weather.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
@@ -236,6 +239,7 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
     m_groupUpdateMask = 0;
     m_auraRaidUpdateMask = 0;
     ResetSentPartyAuras();
+    ResetSentPartyPetAuras();
     m_bPassOnGroupLoot = false;
 
     m_GuildIdInvited = 0;
@@ -1248,6 +1252,9 @@ void Player::setDeathState(DeathState s, bool /*despawn = false*/)
 
     Unit::setDeathState(s);
 
+    if (IsAlive() != cur && GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
+
     if (NeedSendSpectatorData())
         ArenaSpectator::SendCommand_UInt32Value(FindMap(), GetGUID(), "STA", IsAlive() ? 1 : 0);
 
@@ -1493,6 +1500,9 @@ void Player::ToggleAFK()
     if (Guild* guild = GetGuild())
         guild->OnPlayerStatusChange(this, GUILDMEMBER_STATUS_AFK, isAFK());
 
+    if (GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
+
     // afk player not allowed in battleground
     if (!GetSession()->HasPermission(rbac::RBAC_PERM_CAN_AFK_ON_BATTLEGROUND) && isAFK() && InBattleground() && !InArena())
         LeaveBattleground();
@@ -1505,6 +1515,9 @@ void Player::ToggleDND()
 
     if (Guild* guild = GetGuild())
         guild->OnPlayerStatusChange(this, GUILDMEMBER_STATUS_DND, isDND());
+
+    if (GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
 }
 
 uint8 Player::GetChatTag() const
@@ -1939,6 +1952,7 @@ void Player::RemoveFromWorld()
         sOutdoorPvPMgr->HandlePlayerLeaveZone(this, m_zoneUpdateId);
         sBattlefieldMgr->HandlePlayerLeaveZone(this, m_zoneUpdateId);
         sWorldState->HandlePlayerLeaveZone(this, static_cast<AreaTableIDs>(m_zoneUpdateId));
+        SetDivider();
     }
 
     // Remove items from world before self - player must be found in Item::RemoveFromObjectUpdate
@@ -1972,6 +1986,7 @@ void Player::RegenerateAll()
     //    return;
 
     m_regenTimerCount += m_regenTimer;
+    _regenTimerCountTime = GameTime::GetGameTimeMS().count();
     m_foodEmoteTimerCount += m_regenTimer;
 
     Regenerate(POWER_ENERGY);
@@ -2763,12 +2778,7 @@ void Player::GiveLevel(uint8 level)
     if (GetSession()->GetRecruiterId())
         if (level < sWorld->getIntConfig(CONFIG_MAX_RECRUIT_A_FRIEND_BONUS_PLAYER_LEVEL))
             if (level % 2 == 0)
-            {
-                ++m_grantableLevels;
-
-                if (!HasByteFlag(PLAYER_FIELD_BYTES, 1, 0x01))
-                    SetByteFlag(PLAYER_FIELD_BYTES, 1, 0x01);
-            }
+                SetGrantableLevels(m_grantableLevels + 1);
 
     SendQuestGiverStatusMultiple();
     UpdateForQuestWorldObjects();
@@ -2950,9 +2960,13 @@ void Player::InitStatsForLevel(bool reapplyMods)
     SetUnitFlag2(UNIT_FLAG2_REGENERATE_POWER);// must be set
 
     // cleanup player flags (will be re-applied if need at aura load), to avoid have ghost flag without ghost aura, for example.
+    bool const hadGroupStatusFlags = HasPlayerFlag(PLAYER_FLAGS_AFK | PLAYER_FLAGS_DND | PLAYER_FLAGS_GHOST);
     RemovePlayerFlag(PLAYER_FLAGS_AFK | PLAYER_FLAGS_DND | PLAYER_FLAGS_GM | PLAYER_FLAGS_GHOST | PLAYER_ALLOW_ONLY_ABILITY);
     if (Guild* guild = GetGuild())
         guild->OnPlayerStatusChange(this, GUILDMEMBER_STATUS_AFK | GUILDMEMBER_STATUS_DND, false);
+
+    if (hadGroupStatusFlags && GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
 
     RemoveStandFlags(UNIT_STAND_FLAGS_ALL);                 // one form stealth modified bytes
     if (HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
@@ -3140,13 +3154,17 @@ void Player::RemoveMail(uint32 id)
 
 void Player::SendMailResult(uint32 mailId, MailResponseType mailAction, MailResponseResult mailError, uint32 equipError, ObjectGuid::LowType item_guid, uint32 item_count)
 {
-    WorldPacket data(SMSG_SEND_MAIL_RESULT, (4 + 4 + 4 + (mailError == MAIL_ERR_EQUIP_ERROR ? 4 : (mailAction == MAIL_ITEM_TAKEN ? 4 + 4 : 0))));
+    // the client reads the item only when it is taken or gone
+    bool const hasItem = mailAction == MAIL_ITEM_TAKEN &&
+        (mailError == MAIL_OK || mailError == MAIL_ERR_ITEM_HAS_EXPIRED);
+
+    WorldPacket data(SMSG_SEND_MAIL_RESULT, 4 + 4 + 4 + (mailError == MAIL_ERR_EQUIP_ERROR ? 4 : (hasItem ? 4 + 4 : 0)));
     data << (uint32) mailId;
     data << (uint32) mailAction;
     data << (uint32) mailError;
     if (mailError == MAIL_ERR_EQUIP_ERROR)
         data << (uint32) equipError;
-    else if (mailAction == MAIL_ITEM_TAKEN)
+    else if (hasItem)
     {
         data << (uint32) item_guid;                         // item guid low?
         data << (uint32) item_count;                        // item count?
@@ -3718,6 +3736,8 @@ void Player::removeSpell(uint32 spell_id, uint8 removeSpecMask, bool onlyTempora
     if (itr == m_spells.end())
         return;
 
+    bool const wasActive = itr->second->Active;
+
     itr->second->specMask = (((uint8)itr->second->specMask) & ~removeSpecMask); // pussywizard: update specMask in map
 
     // pussywizard: some more conditions needed for spells like pyroblast (shouldn't be fully removed when not available in any spec, should stay in db with specMask = 0)
@@ -3830,7 +3850,7 @@ void Player::removeSpell(uint32 spell_id, uint8 removeSpecMask, bool onlyTempora
     if (!onlyTemporary || ((!spellInfo->HasAttribute(SpellAttr0(SPELL_ATTR0_PASSIVE | SPELL_ATTR0_DO_NOT_DISPLAY)) || !spellInfo->HasAnyAura()) && !spellInfo->HasEffect(SPELL_EFFECT_LEARN_SPELL)))
     {
         sScriptMgr->OnPlayerForgotSpell(this, spell_id);
-        if (sendPacket)
+        if (sendPacket && wasActive)
             SendLearnPacket(spell_id, false);
     }
 }
@@ -4084,16 +4104,16 @@ void Player::DestroyForPlayer(Player* target, bool onDeath) const
 {
     Unit::DestroyForPlayer(target, onDeath);
 
-    for (uint8 i = 0; i < EQUIPMENT_SLOT_END; ++i) // xinef: previously INVENTORY_SLOT_BAG_END
-    {
-        if (!m_items[i])
-            continue;
-
-        m_items[i]->DestroyForPlayer(target);
-    }
-
     if (target == this)
     {
+        for (uint8 i = 0; i < EQUIPMENT_SLOT_END; ++i)
+        {
+            if (!m_items[i])
+                continue;
+
+            m_items[i]->DestroyForPlayer(target);
+        }
+
         for (uint8 i = INVENTORY_SLOT_BAG_START; i < BANK_SLOT_BAG_END; ++i)
         {
             if (!m_items[i])
@@ -4101,6 +4121,7 @@ void Player::DestroyForPlayer(Player* target, bool onDeath) const
 
             m_items[i]->DestroyForPlayer(target);
         }
+
         for (uint8 i = KEYRING_SLOT_START; i < CURRENCYTOKEN_SLOT_END; ++i)
         {
             if (!m_items[i])
@@ -4611,6 +4632,7 @@ void Player::DeleteOldRecoveryItems(uint32 keepDays)
 */
 void Player::BuildPlayerRepop()
 {
+    m_deathTimer = 0;
     RemoveGhoul();
     SetUInt32Value(PLAYER_SELF_RES_SPELL, 0);
 
@@ -4667,6 +4689,7 @@ void Player::SendPreResurrect() const
 }
 
 static constexpr uint32 SPELL_DK_RAISE_ALLY = 46619;
+static constexpr uint32 NPC_RISEN_ALLY = 30230;
 
 bool Player::IsGhouled() const
 {
@@ -4684,6 +4707,7 @@ void Player::ResurrectPlayer(float restore_percent, bool applySickness)
     if (!sScriptMgr->OnPlayerCanResurrect(this))
         return;
 
+    m_deathTimer = 0;
     RemoveGhoul();
 
     // A release has sent it already
@@ -4711,9 +4735,11 @@ void Player::ResurrectPlayer(float restore_percent, bool applySickness)
     RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE);
 
     setDeathState(DeathState::Alive);
-    SendMoveRoot(false);
+
+    if (!IsImmobilizedState())
+        SendMoveRoot(false);
+
     SetWaterWalking(false);
-    m_deathTimer = 0;
 
     // set health/powers (0- will be set in caller)
     if (restore_percent > 0.0f)
@@ -6525,7 +6551,10 @@ void Player::RewardReputation(Quest const* quest)
             }
         }
 
-        GetReputationMgr().ModifyReputation(factionEntry, rep, quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_NO_REP_SPILLOVER));
+        // Each bit of the mask stands for one reward faction
+        bool const noSpillover = quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_NO_REP_SPILLOVER)
+            || (quest->GetRewardReputationMask() & (1 << i));
+        GetReputationMgr().ModifyReputation(factionEntry, rep, noSpillover);
     }
 }
 
@@ -6963,10 +6992,13 @@ void Player::EndDuelCombat()
         }
     };
 
-    auto stopCombatAgainst = [](Player* side, Player const* otherSide)
+    auto stopCombatAgainst = [](Player* side, Player* otherSide)
     {
         for (ObjectGuid const& unitGuid : GetDuelSideGuids(side, otherSide))
         {
+            // Swings that wait for their batch must not land after the duel
+            otherSide->DropBatchedSwings(unitGuid);
+
             Unit* unit = GetDuelSideUnit(side, unitGuid);
             if (!unit)
                 continue;
@@ -8372,8 +8404,9 @@ void Player::SendQuestGiverStatusMultiple()
         {
             // need also pet quests case support
             Creature* questgiver = worldObject->ToCreature();
-            if (!questgiver || questgiver->IsHostileTo(this))
+            if (!questgiver || questgiver->GetReactionTo(this) <= REP_UNFRIENDLY)
                 return;
+
             if (!questgiver->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER))
                 return;
 
@@ -8455,6 +8488,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
 
     Loot* loot = 0;
     PermissionTypes permission = ALL_PERMISSION;
+    WorldObject const* masterLootSource = nullptr;
 
     LOG_DEBUG("loot", "Player::SendLoot");
 
@@ -8486,7 +8520,15 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
             return;
         }
 
+        if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules &&
+            !go->IsLootAllowedFor(this))
+        {
+            SendLootError(guid, LOOT_ERROR_DIDNT_KILL);
+            return;
+        }
+
         loot = &go->loot;
+        masterLootSource = go;
 
         // Xinef: loot was generated and respawntime has passed since then, allow to recreate loot
         // Xinef: to avoid bugs, this rule covers spawned gameobjects only
@@ -8558,6 +8600,9 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                             break;
                         case MASTER_LOOT:
                             group->MasterLoot(loot, go);
+                            if (group->IsMasterLootCandidate(this, go))
+                                masterLootSource = nullptr;
+
                             break;
                         default:
                             break;
@@ -8743,6 +8788,14 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
             if (loot_type != LOOT_SKINNING && !recipient && !recipientGroup)
                 return;
 
+            if (loot_type != LOOT_SKINNING && HasPendingBind())
+            {
+                SendLootError(guid, LOOT_ERROR_DIDNT_KILL);
+                return;
+            }
+
+            masterLootSource = creature;
+
             if (loot->loot_type == LOOT_NONE)
             {
                 // for creature, loot is filled when creature is killed.
@@ -8759,6 +8812,9 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                             break;
                         case MASTER_LOOT:
                             recipientGroup->MasterLoot(loot, creature);
+                            if (recipientGroup->IsMasterLootCandidate(this, creature))
+                                masterLootSource = nullptr;
+
                             break;
                         default:
                             break;
@@ -8852,6 +8908,10 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
         SetLootGUID(guid);
 
         sScriptMgr->OnPlayerBeforeSendLoot(this, guid, loot);
+
+        if (permission == MASTER_PERMISSION && masterLootSource)
+            if (Group const* group = GetGroup())
+                group->SendMasterLootList(this, masterLootSource);
 
         WorldPacket data(SMSG_LOOT_RESPONSE, (9 + 50));         // we guess size
         data << guid;
@@ -9604,6 +9664,24 @@ Pet* Player::GetPet() const
     return nullptr;
 }
 
+Unit* Player::GetGroupPet() const
+{
+    if (!IsInWorld())
+        return nullptr;
+
+    if (Unit* charm = GetCharm())
+        return charm;
+
+    return GetPet();
+}
+
+void Player::ResendGroupPet()
+{
+    ResetSentPartyPetAuras();
+    if (GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_PET);
+}
+
 Pet* Player::SummonPet(uint32 entry, float x, float y, float z, float ang, PetType petType, Milliseconds duration /*= 0ms*/, uint32 healthPct /*= 0*/)
 {
     PetStable& petStable = GetOrInitPetStable();
@@ -9821,9 +9899,6 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
             WorldPacket data(SMSG_PET_SPELLS, 8);
             data << uint64(0);
             SendDirectMessage(&data);
-
-            if (GetGroup())
-                SetGroupUpdateFlag(GROUP_UPDATE_PET);
         }
 
         if (NeedSendSpectatorData() && pet->GetCreatureTemplate()->family)
@@ -10321,7 +10396,7 @@ void Player::VehicleSpellInitialize()
             continue;
         }
 
-        ConditionList conditions = sConditionMgr->GetConditionsForVehicleSpell(vehicle->GetEntry(), spellId);
+        ConditionList const& conditions = sConditionMgr->GetConditionsForVehicleSpell(vehicle->GetEntry(), spellId);
         if (!sConditionMgr->IsObjectMeetToConditions(this, vehicle, conditions))
         {
             LOG_DEBUG("condition", "VehicleSpellInitialize: conditions not met for Vehicle entry {} spell {}", vehicle->ToCreature()->GetEntry(), spellId);
@@ -10777,9 +10852,13 @@ void Player::RemovePetitionsAndSigns(ObjectGuid guid, uint32 type)
             itr->second.signatureMap.erase(signItr);
 
             // send update if charter owner in game
-            Player* owner = ObjectAccessor::FindConnectedPlayer(petition->ownerGuid);
-            if (owner)
+            if (Player* owner = ObjectAccessor::FindConnectedPlayer(petition->ownerGuid))
+            {
+                if (Item* item = owner->GetItemByGuid(petition->petitionGuid))
+                    sPetitionMgr->SyncCharterSignatures(item, owner);
+
                 owner->GetSession()->SendPetitionQueryOpcode(petition->petitionGuid);
+            }
         }
     }
 
@@ -11380,7 +11459,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
         return false;
     }
 
-    ConditionList conditions = sConditionMgr->GetConditionsForNpcVendorEvent(creature->GetEntry(), item);
+    ConditionList const& conditions = sConditionMgr->GetConditionsForNpcVendorEvent(creature->GetEntry(), item);
     if (!sConditionMgr->IsObjectMeetToConditions(this, creature, conditions))
     {
         //LOG_DEBUG("condition", "BuyItemFromVendor: conditions not met for creature entry {} item {}", creature->GetEntry(), item);
@@ -12175,17 +12254,31 @@ void Player::SendInitialPacketsAfterAddToMap()
     SendTaxiNodeStatusMultiple();
 
     // raid downscaling - send difficulty to player
-    Difficulty raidDifficulty = GetMap()->IsRaid() ? GetMap()->GetDifficulty() : GetRaidDifficulty();
-    if (raidDifficulty != GetRaidDifficulty() || raidDifficulty != GetStoredRaidDifficulty())
-    {
-        // With dynamic difficulty the client takes the value of the group only from the group list
-        bool isDynamicDifficulty = GetMap()->GetEntry()->IsDynamicDifficultyMap();
-        SendRaidDifficulty(GetGroup() && !isDynamicDifficulty, raidDifficulty);
-        if (GetGroup() && isDynamicDifficulty)
-            GetGroup()->SendUpdateToPlayer(GetGUID());
-    }
+    bool const pendingDynamicDifficulty = HasPendingDynamicDifficultyChange();
+    SetPendingDynamicDifficultyChange(false);
 
-    SetStoredRaidDifficulty(raidDifficulty);
+    if (pendingDynamicDifficulty && GetMap()->GetEntry()->IsDynamicDifficultyMap())
+    {
+        // The client gets the difficulty of the group again when it leaves the raid
+        SetStoredRaidDifficulty(Difficulty(MAX_DIFFICULTY));
+        GetSession()->SendChangePlayerDifficultyResult(
+            WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_SET_HEROIC, GetMap()->IsHeroic() ? 1 : 0);
+        GetSession()->SendChangePlayerDifficultyResult(WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_COMPLETE);
+    }
+    else
+    {
+        Difficulty raidDifficulty = GetMap()->IsRaid() ? GetMap()->GetDifficulty() : GetRaidDifficulty();
+        if (raidDifficulty != GetRaidDifficulty() || raidDifficulty != GetStoredRaidDifficulty())
+        {
+            // With dynamic difficulty the client takes the value of the group only from the group list
+            bool isDynamicDifficulty = GetMap()->GetEntry()->IsDynamicDifficultyMap();
+            SendRaidDifficulty(GetGroup() && !isDynamicDifficulty, raidDifficulty);
+            if (GetGroup() && isDynamicDifficulty)
+                GetGroup()->SendUpdateToPlayer(GetGUID());
+        }
+
+        SetStoredRaidDifficulty(raidDifficulty);
+    }
 
     // Re-send any pending group loot rolls to this player when they enter a dungeon/raid.
     if (Map* map = GetMap())
@@ -13942,9 +14035,7 @@ void Player::RemoveFromBattlegroundOrBattlefieldRaid()
 void Player::ResendPartyAuras()
 {
     ResetSentPartyAuras();
-    if (Pet* pet = GetPet())
-        pet->ResetSentPartyAuras();
-
+    ResetSentPartyPetAuras();
     SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AURAS | GROUP_UPDATE_FLAG_PET_AURAS);
 }
 
@@ -14042,6 +14133,16 @@ void Player::SetViewpoint(WorldObject* target, bool apply)
 
         // must immediately set seer back otherwise may crash
         SetSeer(this);
+
+        // The release timer of the client went on while the player was a ghoul: start it again on both sides
+        if (target->GetEntry() == NPC_RISEN_ALLY && m_deathTimer > 0 && IsInWorld() && !GetMap()->Instanceable() &&
+            !HasPreventResurectionAura())
+        {
+            m_deathTimer = 6 * MINUTE * IN_MILLISECONDS;
+
+            WorldPacket data(SMSG_FORCED_DEATH_UPDATE, 0);
+            SendDirectMessage(&data);
+        }
 
         //WorldPacket data(SMSG_CLEAR_FAR_SIGHT_IMMEDIATE, 0);
         //SendDirectMessage(&data);
@@ -15357,7 +15458,7 @@ bool Player::CanSeeSpellClickOn(Creature const* c) const
         if (!itr->second.IsFitToRequirements(this, c))
             return false;
 
-        ConditionList conds = sConditionMgr->GetConditionsForSpellClickEvent(c->GetEntry(), itr->second.spellId);
+        ConditionList const& conds = sConditionMgr->GetConditionsForSpellClickEvent(c->GetEntry(), itr->second.spellId);
         ConditionSourceInfo info = ConditionSourceInfo(const_cast<Player*>(this), const_cast<Creature*>(c));
         if (sConditionMgr->IsObjectMeetToConditions(info, conds))
             return true;
@@ -15371,7 +15472,10 @@ bool Player::CanSeeObjectByVisibilityConditions(WorldObject const* object) const
     if (IsGameMaster())
         return true;
 
-    ConditionList conds = sConditionMgr->GetConditionsForObjectVisibility(object);
+    ConditionList const& conds = sConditionMgr->GetConditionsForObjectVisibility(object);
+    if (conds.empty())
+        return true;
+
     ConditionSourceInfo info = ConditionSourceInfo(const_cast<Player*>(this), const_cast<WorldObject*>(object));
     return sConditionMgr->IsObjectMeetToConditions(info, conds);
 }
@@ -15448,7 +15552,7 @@ bool Player::CanSeeVendor(Creature const* creature) const
     if (!creature->HasNpcFlag(UNIT_NPC_FLAG_VENDOR))
         return true;
 
-    ConditionList conditions = sConditionMgr->GetConditionsForNpcVendorEvent(creature->GetEntry(), 0);
+    ConditionList const& conditions = sConditionMgr->GetConditionsForNpcVendorEvent(creature->GetEntry(), 0);
     if (!sConditionMgr->IsObjectMeetToConditions(const_cast<Player*>(this), const_cast<Creature*>(creature), conditions))
         return false;
 
