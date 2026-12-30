@@ -6396,26 +6396,12 @@ void Unit::GetDispellableAuraList(Unit* caster, uint32 dispelMask, DispelCharges
     if (dispelMask & (1 << DISPEL_DISEASE) && HasAura(50536))
         dispelMask &= ~(1 << DISPEL_DISEASE);
 
-    ReputationRank rank = GetReactionTo(caster, IsCharmed());
-    bool positive = rank >= REP_FRIENDLY;
-
-    // Neutral unit not at war with caster should be treated as a friendly unit
-    if (rank == REP_NEUTRAL)
-    {
-        if (Player* casterPlayer = caster->GetAffectingPlayer())
-        {
-            if (FactionTemplateEntry const* factionTemplateEntry = GetFactionTemplateEntry())
-            {
-                if (FactionEntry const* factionEntry = sFactionStore.LookupEntry(factionTemplateEntry->faction))
-                {
-                    if (factionEntry->CanBeSetAtWar())
-                    {
-                        positive = !casterPlayer->GetReputationMgr().IsAtWar(factionEntry);
-                    }
-                }
-            }
-        }
-    }
+    bool positive = GetReactionTo(caster, IsCharmed()) >= REP_FRIENDLY;
+    if (!IsCharmed() && caster->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED))
+        if (FactionTemplateEntry const* factionTemplate = GetFactionTemplateEntry())
+            if (FactionEntry const* faction = sFactionStore.LookupEntry(factionTemplate->faction))
+                if (faction->CanHaveReputation())
+                    positive = caster->IsFriendlyTo(this);
 
     Unit::VisibleAuraMap const* visibleAuras = GetVisibleAuras();
     for (Unit::VisibleAuraMap::const_iterator itr = visibleAuras->begin(); itr != visibleAuras->end(); ++itr)
@@ -7632,40 +7618,38 @@ ReputationRank Unit::GetReactionTo(Unit const* target, bool checkOriginalFaction
             // check FFA_PVP
             if (IsFFAPvP() && target->IsFFAPvP())
                 return REP_HOSTILE;
-
-            if (selfPlayerOwner)
-            {
-                if (FactionTemplateEntry const* targetFactionTemplateEntry = target->GetFactionTemplateEntry())
-                {
-                    if (ReputationRank const* repRank = selfPlayerOwner->GetReputationMgr().GetForcedRankIfAny(targetFactionTemplateEntry))
-                        return *repRank;
-                    if (!selfPlayerOwner->HasUnitFlag2(UNIT_FLAG2_IGNORE_REPUTATION))
-                    {
-                        if (FactionEntry const* targetFactionEntry = sFactionStore.LookupEntry(targetFactionTemplateEntry->faction))
-                        {
-                            if (targetFactionEntry->CanHaveReputation())
-                            {
-                                // check contested flags
-                                if (targetFactionTemplateEntry->factionFlags & FACTION_TEMPLATE_FLAG_ATTACK_PVP_ACTIVE_PLAYERS
-                                        && selfPlayerOwner->HasPlayerFlag(PLAYER_FLAGS_CONTESTED_PVP))
-                                    return REP_HOSTILE;
-
-                                // if faction has reputation, hostile state depends only from AtWar state
-                                if (selfPlayerOwner->GetReputationMgr().IsAtWar(targetFactionEntry))
-                                    return REP_HOSTILE;
-                                return REP_FRIENDLY;
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
     ReputationRank repRank = REP_HATED;
     if (!sScriptMgr->IfNormalReaction(this, target, repRank))
+        return repRank;
+
+    if (HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED))
     {
-        return ReputationRank(repRank);
+        // A charmed unit has the reputation of its charmer, that says nothing about its original faction
+        if (!checkOriginalFaction && selfPlayerOwner && !selfPlayerOwner->HasUnitFlag2(UNIT_FLAG2_IGNORE_REPUTATION))
+        {
+            if (FactionTemplateEntry const* targetFactionTemplate = target->GetFactionTemplateEntry())
+            {
+                if (FactionEntry const* targetFaction = sFactionStore.LookupEntry(targetFactionTemplate->faction))
+                {
+                    if (targetFaction->CanHaveReputation())
+                    {
+                        // check contested flags
+                        if ((targetFactionTemplate->factionFlags & FACTION_TEMPLATE_FLAG_ATTACK_PVP_ACTIVE_PLAYERS)
+                            && selfPlayerOwner->HasPlayerFlag(PLAYER_FLAGS_CONTESTED_PVP))
+                            return REP_HOSTILE;
+
+                        // if faction has reputation, hostile state depends only from AtWar state
+                        if (selfPlayerOwner->GetReputationMgr().IsAtWar(targetFaction))
+                            return REP_HOSTILE;
+
+                        return REP_FRIENDLY;
+                    }
+                }
+            }
+        }
     }
 
     FactionTemplateEntry const* factionTemplateEntry = nullptr;
@@ -11365,11 +11349,7 @@ bool Unit::_IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, Wo
 
     // PvP, PvC, CvP case
     // can't attack friendly targets
-    ReputationRank repThisToTarget = GetReactionTo(target);
-    ReputationRank repTargetToThis;
-
-    if (repThisToTarget > REP_NEUTRAL
-            || (repTargetToThis = target->GetReactionTo(this)) > REP_NEUTRAL)
+    if (GetReactionTo(target) > REP_NEUTRAL || target->GetReactionTo(this) > REP_NEUTRAL)
     {
         // contested guards can attack contested PvP players even though players may be friendly
         if (!target->IsControlledByPlayer())
@@ -11385,29 +11365,6 @@ bool Unit::_IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, Wo
 
         if (!isContestedGuard || !isContestedPvp)
             return false;
-    }
-
-    // Not all neutral creatures can be attacked (even some unfriendly faction does not react aggresive to you, like Sporaggar)
-    if (repThisToTarget == REP_NEUTRAL &&
-            repTargetToThis <= REP_NEUTRAL)
-    {
-        Player* owner = GetAffectingPlayer();
-        Unit const* const thisUnit = owner ? owner : this;
-        if (!(target->IsPlayer() && thisUnit->IsPlayer()) &&
-                !(target->IsCreature() && thisUnit->IsCreature()))
-        {
-            Player const* player = target->IsPlayer() ? target->ToPlayer() : thisUnit->ToPlayer();
-            Unit const* creature = target->IsCreature() ? target : thisUnit;
-
-            if (FactionTemplateEntry const* factionTemplate = creature->GetFactionTemplateEntry())
-            {
-                if (!(player->GetReputationMgr().GetForcedRankIfAny(factionTemplate)))
-                    if (FactionEntry const* factionEntry = sFactionStore.LookupEntry(factionTemplate->faction))
-                        if (FactionState const* repState = player->GetReputationMgr().GetState(factionEntry))
-                            if (!(repState->Flags & FACTION_FLAG_AT_WAR))
-                                return false;
-            }
-        }
     }
 
     Creature const* creatureAttacker = ToCreature();
