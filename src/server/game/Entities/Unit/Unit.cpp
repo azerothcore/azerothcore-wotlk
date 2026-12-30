@@ -7235,6 +7235,12 @@ void Unit::RemoveAllGameObjects()
 
 void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log, Unit* reflector /*= nullptr*/)
 {
+    SendSpellNonMeleeDamageLog(log, log->attacker ? log->attacker->GetGUID() : GetGUID(), reflector);
+}
+
+void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage const* log, ObjectGuid attackerGuid,
+    Unit* reflector /*= nullptr*/)
+{
     WorldPacket data(SMSG_SPELLNONMELEEDAMAGELOG, (16 + 4 + 4 + 4 + 1 + 4 + 4 + 1 + 1 + 4 + 4 + 1)); // we guess size
     //IF we are in cheat mode we swap absorb with damage and set damage to 0, this way we can still debug damage but our hp bar will not drop
     uint32 damage = log->damage;
@@ -7245,7 +7251,7 @@ void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log, Unit* reflector 
         damage = 0;
     }
     data << log->target->GetPackGUID();
-    data << (reflector ? reflector : log->attacker)->GetPackGUID();
+    data << (reflector ? reflector->GetGUID() : attackerGuid).WriteAsPacked();
     data << uint32(log->spellInfo->Id);
     data << uint32(damage);                                 // damage amount
     int32 overkill = damage - log->target->GetHealth();
@@ -7278,10 +7284,15 @@ void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log, Unit* reflector 
     //    data << float(log->GlanceChance);
     //    data << float(log->CrushChance);
     //}
-    SendMessageToSet(&data, true);
+
+    // Players who see the target get the log, and the caster or the owner of the caster always gets it
+    Player const* caster = log->attacker ? log->attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    log->target->SendMessageToSet(&data, caster);
+    if (caster)
+        caster->SendDirectMessage(&data);
 
     // The reflecting player may not see the caster, e.g. the owner of a trap
-    if (reflector && reflector->IsPlayer() && !reflector->ToPlayer()->HaveAtClient(this))
+    if (reflector && reflector != caster && reflector->IsPlayer() && !reflector->ToPlayer()->HaveAtClient(log->target))
         reflector->ToPlayer()->SendDirectMessage(&data);
 }
 
