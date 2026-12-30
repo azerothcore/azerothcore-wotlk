@@ -209,7 +209,6 @@ protected:
         ON_CALL(*World, GetRealmName()).WillByDefault(ReturnRef(emptyString));
         ON_CALL(*World, GetDefaultDbcLocale()).WillByDefault(Return(LOCALE_enUS));
         ON_CALL(*World, GetAvailableDbcLocale(_)).WillByDefault(Return(LOCALE_enUS));
-        ON_CALL(*World, getRate(_)).WillByDefault(Return(1.0f));
         ON_CALL(*World, getBoolConfig(_)).WillByDefault(Return(false));
         ON_CALL(*World, getIntConfig(_)).WillByDefault(Return(0));
         ON_CALL(*World, getIntConfig(CONFIG_SOCKET_TIMEOUTTIME)).WillByDefault(Return(60000));
@@ -217,6 +216,7 @@ protected:
         ON_CALL(*World, getIntConfig(CONFIG_WARDEN_CLIENT_CHECK_HOLDOFF)).WillByDefault(Return(30));
         ON_CALL(*World, getIntConfig(CONFIG_WARDEN_CLIENT_FAIL_ACTION)).WillByDefault(Return(WARDEN_ACTION_LOG));
         ON_CALL(*World, getFloatConfig(_)).WillByDefault(Return(0.0f));
+        ON_CALL(*World, getFloatConfig(AnyRate())).WillByDefault(Return(1.0f));
         ON_CALL(*World, GetPlayerSecurityLimit()).WillByDefault(Return(SEC_PLAYER));
 
         SessionKeyBytes.fill(0x5A);

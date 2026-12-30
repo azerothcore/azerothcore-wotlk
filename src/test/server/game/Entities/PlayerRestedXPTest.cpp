@@ -53,7 +53,7 @@ protected:
             (new IdleMovementFactory())->RegisterSelf();
 
         ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_MAX_PLAYER_LEVEL)).WillByDefault(Return(80));
-        ON_CALL(*GetWorldMock(), getRate(RATE_REST_MAX_BONUS)).WillByDefault(Return(1.5f));
+        ON_CALL(*GetWorldMock(), getFloatConfig(RATE_REST_MAX_BONUS)).WillByDefault(Return(1.5f));
 
         auto* session = new WorldSession(1, "RestTester", 0, nullptr, SEC_PLAYER,
             EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0, false, false, 0);

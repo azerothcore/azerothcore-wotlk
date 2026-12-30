@@ -3708,7 +3708,7 @@ SpellMissInfo WorldObject::MagicSpellHitResult(Unit* victim, SpellInfo const* sp
     }
     else
     {
-        MISS_CHANCE_MULTIPLIER = sWorld->getRate(
+        MISS_CHANCE_MULTIPLIER = sWorld->getFloatConfig(
             victim->IsPlayer()
             ? RATE_MISS_CHANCE_MULTIPLIER_TARGET_PLAYER
             : RATE_MISS_CHANCE_MULTIPLIER_TARGET_CREATURE);

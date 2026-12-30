@@ -3787,8 +3787,8 @@ void ObjectMgr::LoadItemTemplates()
         }
 
         // Set after checks to ensure valid item quality
-        itemTemplate.BuyPrice *= sWorld->getRate(qualityToBuyValueConfig[itemTemplate.Quality]);
-        itemTemplate.SellPrice *= sWorld->getRate(qualityToSellValueConfig[itemTemplate.Quality]);
+        itemTemplate.BuyPrice *= sWorld->getFloatConfig(qualityToBuyValueConfig[itemTemplate.Quality]);
+        itemTemplate.SellPrice *= sWorld->getFloatConfig(qualityToSellValueConfig[itemTemplate.Quality]);
 
         // Fill categories map
         for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)

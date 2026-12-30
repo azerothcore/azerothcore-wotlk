@@ -306,7 +306,7 @@ TEST_F(PlayerDurabilityRepairTest, DiscountedRepairCostRoundsToNearest)
 // Rate.RepairCost scales the price the client shows: 838 x 2.
 TEST_F(PlayerDurabilityRepairTest, RepairCostRateAppliesToClientPrice)
 {
-    ON_CALL(*GetWorldMock(), getRate(RATE_REPAIRCOST)).WillByDefault(Return(2.0f));
+    ON_CALL(*GetWorldMock(), getFloatConfig(RATE_REPAIRCOST)).WillByDefault(Return(2.0f));
     Item* chest = AddDamagedChest(2);
     ASSERT_NE(chest, nullptr);
 
