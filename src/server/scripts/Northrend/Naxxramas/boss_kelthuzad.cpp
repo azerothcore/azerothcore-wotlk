@@ -287,6 +287,13 @@ public:
                 DoZoneInCombat();
         }
 
+        // Immune to players until phase 2, so the threat list alone never starts the fight
+        void JustEnteredCombat(Unit* who) override
+        {
+            if (!IsEngaged())
+                EngagementStart(who);
+        }
+
         void JustEngagedWith(Unit* who) override
         {
             BossAI::JustEngagedWith(who);

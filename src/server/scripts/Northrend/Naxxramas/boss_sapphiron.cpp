@@ -52,6 +52,7 @@ enum Spells
     SPELL_FROST_BREATH_ANTICHEAT    = 29318,
 
     SPELL_WING_BUFFET               = 29328,
+    SPELL_CHILL                     = 28547,
 
     // Visuals
     SPELL_SAPPHIRON_DIES            = 29357
@@ -471,8 +472,8 @@ struct npc_sapphiron_blizzard : public ScriptedAI
     void IsSummonedBy(WorldObject* summoner) override
     {
         _summonerGUID = summoner->GetGUID();
-        // Chill at once, then every 3 s
-        DoCastSelf(me->m_spells[0]);
+        // Chill at once, then every 3 s. The first one is the 10-man version in both sizes
+        DoCastSelf(SPELL_CHILL);
         _scheduler.Schedule(3s, [this](TaskContext context)
         {
             DoCastSelf(me->m_spells[0]);
@@ -531,10 +532,10 @@ class spell_sapphiron_wing_buffet : public SpellScript
     void FilterTargets(std::list<WorldObject*>& targets)
     {
         Unit* caster = GetCaster();
-        targets.remove_if([caster](WorldObject* target) -> bool
+        targets.remove_if([this, caster](WorldObject* target) -> bool
         {
             Unit* unit = target->ToUnit();
-            return !unit || !caster->IsValidAttackTarget(unit);
+            return !unit || !caster->IsValidAttackTarget(unit, GetSpellInfo());
         });
     }
 

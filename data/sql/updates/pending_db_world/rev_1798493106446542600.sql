@@ -136,6 +136,9 @@ DELETE FROM `spell_script_names` WHERE (`spell_id` = 60539) AND (`ScriptName` = 
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
 (28560, 'spell_sapphiron_summon_blizzard'),
 (60539, 'spell_sapphiron_achievement_check');
+-- Chill (Spell 28547)
+-- In 25-man the first Chill of a Blizzard is the 10-man version. With this row the core would always swap it for 55699
+DELETE FROM `spelldifficulty_dbc` WHERE (`ID` = 28547);
 -- Sapphiron's Wing Buffet (Entry 17025)
 -- Knocks players back at every liftoff
 UPDATE `creature_template` SET `unit_flags` = 33554944, `ScriptName` = 'npc_sapphiron_wing_buffet', `VerifiedBuild` = 47168 WHERE (`entry` = 17025);
