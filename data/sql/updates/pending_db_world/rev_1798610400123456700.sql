@@ -58,7 +58,9 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (16029, 0, 3, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 28362, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sludge Belcher - On Reset - Cast ''Disease Cloud''');
 
 -- Bile Sludge (16142): sniffed faction and speed, attacks at once, casts nothing
-UPDATE `creature_template` SET `faction` = 21, `speed_run` = 0.14286 WHERE `entry` IN (16142, 29357);
+UPDATE `creature_template` SET `faction` = 21, `speed_run` = 0.14286, `VerifiedBuild` = 46368 WHERE `entry` IN (16142, 29357);
+UPDATE `creature_template` SET `AIName` = '' WHERE `entry` = 16142;
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 16142 AND `source_type` = 0;
 
 -- Retcher and Belcher patrols: which of the two walks is random on eight of the nine routes
 DELETE FROM `spawn_entry` WHERE `spawnType` = 0 AND `spawnId` IN (97718, 97724, 97736, 97747, 128080, 128082, 128083, 128136);
@@ -80,8 +82,7 @@ INSERT INTO `spawn_entry` (`spawnType`, `spawnId`, `Idx`, `entry`, `Probability`
 (0, 128136, 0, 16018, 1, 46368),
 (0, 128136, 1, 16029, 1, 46368);
 -- The auras differ per creature, so they come from its script
-UPDATE `creature_addon` SET `auras` = '' WHERE `guid` IN (97718, 97724, 97736, 97747, 128080, 128082, 128083, 128136);
-UPDATE `creature_addon` SET `auras` = '' WHERE `guid` = 128077;
+UPDATE `creature_addon` SET `auras` = '' WHERE `guid` IN (97718, 97724, 97736, 97747, 128136);
 DELETE FROM `creature_addon` WHERE `guid` IN (128075, 128078, 128079, 128084);
 
 -- Mad Scientist (16020): six in 10-man, twelve in 25-man, Mana Burn
@@ -208,22 +209,19 @@ DELETE FROM `smart_scripts` WHERE `entryorguid` = 30071 AND `source_type` = 0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (30071, 0, 0, 0, 0, 0, 100, 0, 10100, 19400, 16200, 17800, 0, 0, 11, 55821, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - In Combat - Cast ''Massive Stomp'''),
 (30071, 0, 1, 0, 2, 0, 100, 1, 0, 30, 0, 0, 0, 0, 11, 54356, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - Between 0-30% Health - Cast ''Unstoppable Enrage'' (No Repeat)');
--- Two of them stroll for about 70 s at the far end of their route, then walk it again
+-- Two of them stroll for about 70 s at the far end of their route, then walk it again. CREATURE_FLAG_EXTRA_DONT_OVERRIDE_ENTRY_SAI keeps their entry script running too
+UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 0x08000000 WHERE `entry` IN (30071, 30075);
 DELETE FROM `waypoint_data` WHERE (`id` = 1280560 AND `point` > 20) OR (`id` = 1280570 AND `point` > 21);
 DELETE FROM `smart_scripts` WHERE `entryorguid` = -128056 AND `source_type` = 0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(-128056, 0, 0, 0, 0, 0, 100, 0, 10100, 19400, 16200, 17800, 0, 0, 11, 55821, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - In Combat - Cast ''Massive Stomp'''),
-(-128056, 0, 1, 0, 2, 0, 100, 1, 0, 30, 0, 0, 0, 0, 11, 54356, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - Between 0-30% Health - Cast ''Unstoppable Enrage'' (No Repeat)'),
-(-128056, 0, 2, 3, 108, 0, 100, 0, 20, 1280560, 0, 0, 0, 0, 89, 20, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 20 of Path 1280560 Reached - Start Random Movement'),
-(-128056, 0, 3, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 67, 1, 63000, 79000, 0, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 20 of Path 1280560 Reached - Create Timed Event'),
-(-128056, 0, 4, 0, 59, 0, 100, 0, 1, 0, 0, 0, 0, 0, 232, 1280560, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Timed Event 1 Triggered - Start Path 1280560');
+(-128056, 0, 1000, 1001, 108, 0, 100, 0, 20, 1280560, 0, 0, 0, 0, 89, 20, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 20 of Path 1280560 Reached - Start Random Movement'),
+(-128056, 0, 1001, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 67, 1, 63000, 79000, 0, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 20 of Path 1280560 Reached - Create Timed Event'),
+(-128056, 0, 1002, 0, 59, 0, 100, 0, 1, 0, 0, 0, 0, 0, 232, 1280560, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Timed Event 1 Triggered - Start Path 1280560');
 DELETE FROM `smart_scripts` WHERE `entryorguid` = -128057 AND `source_type` = 0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(-128057, 0, 0, 0, 0, 0, 100, 0, 10100, 19400, 16200, 17800, 0, 0, 11, 55821, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - In Combat - Cast ''Massive Stomp'''),
-(-128057, 0, 1, 0, 2, 0, 100, 1, 0, 30, 0, 0, 0, 0, 11, 54356, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - Between 0-30% Health - Cast ''Unstoppable Enrage'' (No Repeat)'),
-(-128057, 0, 2, 3, 108, 0, 100, 0, 21, 1280570, 0, 0, 0, 0, 89, 20, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 21 of Path 1280570 Reached - Start Random Movement'),
-(-128057, 0, 3, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 67, 1, 63000, 79000, 0, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 21 of Path 1280570 Reached - Create Timed Event'),
-(-128057, 0, 4, 0, 59, 0, 100, 0, 1, 0, 0, 0, 0, 0, 232, 1280570, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Timed Event 1 Triggered - Start Path 1280570');
+(-128057, 0, 1000, 1001, 108, 0, 100, 0, 21, 1280570, 0, 0, 0, 0, 89, 20, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 21 of Path 1280570 Reached - Start Random Movement'),
+(-128057, 0, 1001, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 67, 1, 63000, 79000, 0, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 21 of Path 1280570 Reached - Create Timed Event'),
+(-128057, 0, 1002, 0, 59, 0, 100, 0, 1, 0, 0, 0, 0, 0, 232, 1280570, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Timed Event 1 Triggered - Start Path 1280570');
 
 -- Marauding Geist (30083): three leaders on their own routes, each with nine geists in a ring of 4 yards
 DELETE FROM `creature` WHERE `id` = 30083 AND `guid` IN (134935, 134936, 134937, 134938, 134939, 134940, 134941, 134942, 134943, 134944, 134945, 134946, 134947, 134948, 134949, 134950, 134951, 134952, 134953, 134954, 134955, 134956, 134957, 134958, 134959, 174049, 174050, 174051, 174052, 174053);
@@ -350,7 +348,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (134952, 31, 3216.439, -2990.9375, 280.441, NULL, 0, 0);
 
 -- Toxic Tunnel (16400): the gas in the pipe drifts along its route
-UPDATE `creature` SET `MovementType` = 2 WHERE `id` = 16400 AND `guid` IN (127631, 127632, 127633, 127634, 127635, 127636, 127637);
+UPDATE `creature` SET `MovementType` = 2, `VerifiedBuild` = 46368 WHERE `id` = 16400 AND `guid` IN (127631, 127632, 127633, 127634, 127635, 127636, 127637);
 
 -- Patchwerk (16028): shortest rest at both ends of his route, his script adds 0, 15 or 30 s
 UPDATE `waypoint_data` SET `delay` = 18000 WHERE `id` = 1281350 AND `point` = 1;
@@ -396,24 +394,24 @@ INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Lan
 
 -- Fallout Slime (16290): 10-man had an aura of another creature
 UPDATE `creature_template_addon` SET `auras` = '54367' WHERE `entry` = 16290;
-UPDATE `creature_template` SET `BaseAttackTime` = 1800 WHERE `entry` IN (16290, 29388);
+UPDATE `creature_template` SET `BaseAttackTime` = 1800, `VerifiedBuild` = 46368 WHERE `entry` IN (16290, 29388);
 
 -- Zombie Chow (16360): sniffed faction and attack speed
-UPDATE `creature_template` SET `faction` = 233, `BaseAttackTime` = 3000 WHERE `entry` IN (16360, 30303);
+UPDATE `creature_template` SET `faction` = 233, `BaseAttackTime` = 3000, `VerifiedBuild` = 46368 WHERE `entry` IN (16360, 30303);
 
 -- Sewage Slime (16375): Disease Cloud and Grow about 3 s after it lands
 UPDATE `creature_template_addon` SET `auras` = '' WHERE `entry` = 29354;
 DELETE FROM `smart_scripts` WHERE `entryorguid` = 16375 AND `source_type` = 0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(16375, 0, 0, 1, 1, 0, 100, 1, 2800, 2800, 0, 0, 0, 0, 11, 28156, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sewage Slime - Out of Combat - Cast ''Disease Cloud'' (No Repeat)'),
-(16375, 0, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 54244, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sewage Slime - Out of Combat - Cast ''Grow'' (No Repeat)');
+(16375, 0, 0, 1, 60, 0, 100, 1, 2800, 2800, 0, 0, 0, 0, 11, 28156, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sewage Slime - On Update - Cast ''Disease Cloud'' (No Repeat)'),
+(16375, 0, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 54244, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sewage Slime - On Update - Cast ''Grow'' (No Repeat)');
 
 -- Gluth (15932): 28404, which ate every zombie at once, is not used
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 13 AND `SourceGroup` = 1 AND `SourceEntry` = 28404 AND `SourceId` = 0;
 
 -- 25-man speeds: the same as in 10-man
-UPDATE `creature_template` SET `speed_run` = 1.42857 WHERE `entry` IN (29347, 29353, 29356, 29359, 29362, 29363, 29371, 30424);
-UPDATE `creature_template` SET `speed_run` = 1.71429 WHERE `entry` IN (29324, 29373, 29417, 30075, 30087);
+UPDATE `creature_template` SET `speed_run` = 1.42857, `VerifiedBuild` = 46368 WHERE `entry` IN (29347, 29353, 29356, 29359, 29362, 29363, 29371, 30424);
+UPDATE `creature_template` SET `speed_run` = 1.71429, `VerifiedBuild` = 46368 WHERE `entry` IN (29324, 29373, 29417, 30075, 30087);
 
 -- 25-man versions of the trash spells
 DELETE FROM `spelldifficulty_dbc` WHERE `ID` IN (27758, 27807, 27891, 28293, 28297, 28301, 28310, 55821, 55850, 56443);
@@ -637,3 +635,9 @@ INSERT INTO `linked_respawn` (`guid`, `linkedGuid`, `linkType`) VALUES
 (174022, 128135, 0),
 (174023, 128135, 0),
 (174048, 127781, 0);
+
+-- Magnetic Pull (54517): Feugen casts it on both adds, the script moves the tanks
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 13 AND `SourceGroup` = 3 AND `SourceEntry` = 54517 AND `SourceId` = 0;
+INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
+(13, 3, 54517, 0, 0, 31, 0, 3, 15929, 0, 0, 0, 0, '', 'Magnetic Pull - Target Stalagg'),
+(13, 3, 54517, 0, 1, 31, 0, 3, 15930, 0, 0, 0, 0, '', 'Magnetic Pull - Target Feugen');
