@@ -22,6 +22,7 @@
 #include "CellImpl.h"
 #include "Corpse.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
 #include "DBCStores.h"
 #include "GameGraveyard.h"
 #include "MapMgr.h"
@@ -33,7 +34,11 @@
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "Spell.h"
+#include "SpellAuraDefines.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -51,6 +56,9 @@ constexpr uint32 TEST_BG_INSTANCE_ID = 9877;
 constexpr uint32 TEST_MODEL_ID       = 98766;
 
 constexpr uint32 REMOVE_INSIGNIA     = 22027;
+constexpr uint32 REINCARNATION       = 20608;
+constexpr uint32 REINCARNATION_CAST  = 21169;
+constexpr uint32 GLYPH_RENEWED_LIFE  = 58059;
 
 constexpr uint32 GRAVEYARD_NEAR      = 990001;
 constexpr uint32 GRAVEYARD_FAR       = 990002;
@@ -697,4 +705,30 @@ TEST_F(PlayerDeathReleaseTest, ReleaseSkipsRisenAllyTimerReset)
 
     while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
         delete operation;
+}
+
+TEST_F(PlayerDeathReleaseTest, ReincarnationIsOfferedOutsideOfArenasOnly)
+{
+    std::unique_ptr<SpellInfo> glyph = SpellInfoBuilder()
+        .WithId(GLYPH_RENEWED_LIFE)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DUMMY)
+        .WithEffectImplicitTargets(EFFECT_0, TARGET_UNIT_CASTER)
+        .BuildUnique();
+    ASSERT_NE(Actor->AddAura(glyph.get(), 1 << EFFECT_0, Actor), nullptr);
+    sSpellMgr->SetSpellInfoForTest(REINCARNATION, SpellInfoBuilder().WithId(REINCARNATION).Build());
+    Actor->learnSpell(REINCARNATION, false);
+    EXPECT_TRUE(Actor->HasSpell(REINCARNATION));
+
+    for (uint32 mapType : { MAP_COMMON, MAP_BATTLEGROUND })
+    {
+        GetTestMap()->SetMapType(mapType);
+        EXPECT_EQ(Actor->GetResurrectionSpellId(), REINCARNATION_CAST);
+    }
+
+    GetTestMap()->SetMapType(MAP_ARENA);
+    EXPECT_EQ(Actor->GetResurrectionSpellId(), 0u);
+
+    GetTestMap()->SetMapType(MAP_COMMON);
+    Actor->RemoveAurasDueToSpell(GLYPH_RENEWED_LIFE);
+    sSpellMgr->SetSpellInfoForTest(REINCARNATION, nullptr);
 }
