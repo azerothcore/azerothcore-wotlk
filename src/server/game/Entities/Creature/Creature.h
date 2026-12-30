@@ -57,6 +57,8 @@ public:
     void SetDisplayFromModel(uint32 modelIdx);
 
     void DisappearAndDie();
+    // The client shows a death when a dead creature or any totem is removed, but not for pets
+    [[nodiscard]] bool IsRemovedAsDead() const { return IsTotem() || (!IsPet() && !IsAlive()); }
 
     [[nodiscard]] bool isVendorWithIconSpeak() const;
 

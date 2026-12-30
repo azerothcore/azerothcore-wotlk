@@ -23,10 +23,10 @@
 #include "ItemRecovery.h"
 #include "LootItemStorage.h"
 #include "LootMgr.h"
+#include "Map.h"
 #include "Object.h"
 #include "ObjectAccessor.h"
 #include "ObjectDefines.h"
-#include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -513,7 +513,7 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
                 if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.eventId)
                 {
                     LOG_DEBUG("spells.aura", "Chest ScriptStart id {} for GO {}", go->GetGOInfo()->chest.eventId, go->GetSpawnId());
-                    player->GetMap()->ScriptsStart(sEventScripts, go->GetGOInfo()->chest.eventId, player, go);
+                    player->GetMap()->TriggerEvent(go->GetGOInfo()->chest.eventId, player, go);
                 }
             }
 

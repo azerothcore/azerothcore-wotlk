@@ -42,6 +42,7 @@
 #include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
+#include "SpellBatching.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
@@ -1340,7 +1341,11 @@ void WorldObject::RemoveFromWorld()
 
     RemoveFromMapVisibilityOverrideContainers();
 
-    DestroyForVisiblePlayers();
+    bool onDeath = false;
+    if (Creature const* creature = ToCreature())
+        onDeath = creature->IsRemovedAsDead();
+
+    DestroyForVisiblePlayers(onDeath);
 
     GetObjectVisibilityContainer().CleanVisibilityReferences();
 
@@ -3184,7 +3189,7 @@ void WorldObject::PlayRadiusMusic(uint32 music_id, float radius)
 }
 
 // Removes us from visibility for all players who are currently able to see us
-void WorldObject::DestroyForVisiblePlayers()
+void WorldObject::DestroyForVisiblePlayers(bool onDeath)
 {
     if (!IsInWorld())
         return;
@@ -3194,7 +3199,7 @@ void WorldObject::DestroyForVisiblePlayers()
     {
         Player* player = itr->second;
 
-        DestroyForPlayer(player);
+        DestroyForPlayer(player, onDeath);
 
         // Clean up visibility references now
         itr = GetObjectVisibilityContainer().UnlinkVisibilityFromWorldObject(player, itr);
@@ -4223,12 +4228,12 @@ Unit* WorldObject::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spel
                     && IsValidAttackTarget(magnet, spellInfo))
             {
                 // Flight time is unavailable during target selection, so use a short queue delay for the charge drop.
-                magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), auraEffect),
-                    magnet->m_Events.CalculateQueueTime(100));
+                // With spell batching it drops on the batch boundary: every spell redirected in that batch is grounded.
+                uint64 queueTime = SpellBatching::CalculateEventTime(magnet->m_Events, 100);
+                magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), auraEffect), queueTime);
 
                 if (magnet->IsTotem())
                 {
-                    uint64 queueTime = magnet->m_Events.CalculateQueueTime(100);
                     if (spellInfo->Speed > 0.0f) // a bit later than the hit, the missile doesn't hit a dead totem
                         queueTime = magnet->m_Events.CalculateTime(
                             Spell::CalculateMissileFlightTime(GetExactDist(magnet), spellInfo->Speed) + 100);

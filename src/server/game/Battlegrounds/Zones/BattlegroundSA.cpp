@@ -23,6 +23,7 @@
 #include "Language.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -570,7 +571,7 @@ void BattlegroundSA::TeleportToEntrancePosition(Player* player)
 {
     if (player->GetTeamId() != Attackers)
     {
-        player->TeleportTo(MAP_STRAND_OF_THE_ANCIENTS, 1209.7f, -65.16f, 70.1f, 0.0f, 0);
+        player->GetMovementMgr().TeleportTo(MAP_STRAND_OF_THE_ANCIENTS, 1209.7f, -65.16f, 70.1f, 0.0f, 0);
     }
     else
     {
@@ -578,14 +579,14 @@ void BattlegroundSA::TeleportToEntrancePosition(Player* player)
         {
             player->CastSpell(player, 12438, true);//Without this player falls before boat loads...
             if (_nextShipIsEast)
-                player->TeleportTo(MAP_STRAND_OF_THE_ANCIENTS, 2682.936f, -830.368f, 15.0f, 2.895f, 0);
+                player->GetMovementMgr().TeleportTo(MAP_STRAND_OF_THE_ANCIENTS, 2682.936f, -830.368f, 15.0f, 2.895f, 0);
             else
-                player->TeleportTo(MAP_STRAND_OF_THE_ANCIENTS, 2577.003f, 980.261f, 15.0f, 0.807f, 0);
+                player->GetMovementMgr().TeleportTo(MAP_STRAND_OF_THE_ANCIENTS, 2577.003f, 980.261f, 15.0f, 0.807f, 0);
 
             _nextShipIsEast = !_nextShipIsEast;
         }
         else
-            player->TeleportTo(MAP_STRAND_OF_THE_ANCIENTS, 1600.381f, -106.263f, 8.8745f, 3.78f, 0);
+            player->GetMovementMgr().TeleportTo(MAP_STRAND_OF_THE_ANCIENTS, 1600.381f, -106.263f, 8.8745f, 3.78f, 0);
     }
 }
 
@@ -615,7 +616,7 @@ void BattlegroundSA::DefendersPortalTeleport(GameObject* portal, Player* plr)
             break;
     }
 
-    plr->TeleportTo( plr->GetMapId(), SOTADefPortalDest[portal_num][0], SOTADefPortalDest[portal_num][1], SOTADefPortalDest[portal_num][2], SOTADefPortalDest[portal_num][3], TELE_TO_SPELL );
+    plr->GetMovementMgr().TeleportTo( plr->GetMapId(), SOTADefPortalDest[portal_num][0], SOTADefPortalDest[portal_num][1], SOTADefPortalDest[portal_num][2], SOTADefPortalDest[portal_num][3], TELE_TO_SPELL );
 }
 
 void BattlegroundSA::EventPlayerDamagedGO(Player* /*player*/, GameObject* go, uint32 eventType)
@@ -966,7 +967,7 @@ void BattlegroundSA::ApplyGraveyardCapture(BG_SA_Graveyards i, Player* Source)
                 ClosestGrave = GetClosestGraveyard(player);
 
             if (ClosestGrave)
-                player->TeleportTo(GetMapId(), ClosestGrave->x, ClosestGrave->y, ClosestGrave->z, player->GetOrientation());
+                player->GetMovementMgr().TeleportTo(GetMapId(), ClosestGrave->x, ClosestGrave->y, ClosestGrave->z, player->GetOrientation());
         }
 
         // xinef: clear resurrect queue for this creature
