@@ -2415,11 +2415,11 @@ InventoryResult Player::CanUseItem(ItemTemplate const* proto) const
 
     if (proto->RequiredSkill != 0)
     {
-        if (GetSkillValue(proto->RequiredSkill) == 0)
+        if (GetBaseSkillValue(proto->RequiredSkill) == 0)
         {
             return EQUIP_ERR_NO_REQUIRED_PROFICIENCY;
         }
-        else if (GetSkillValue(proto->RequiredSkill) < proto->RequiredSkillRank)
+        else if (GetBaseSkillValue(proto->RequiredSkill) < proto->RequiredSkillRank)
         {
             return EQUIP_ERR_CANT_EQUIP_SKILL;
         }
@@ -3868,14 +3868,6 @@ void Player::SwapItem(uint16 src, uint16 dst)
         }
     }
 
-    // Remove item enchantments for now and restore it later
-    // Needed for swap sanity checks
-    ApplyEnchantment(pSrcItem, false);
-    if (pDstItem)
-    {
-        ApplyEnchantment(pDstItem, false);
-    }
-
     // impossible merge/fill, do real swap
     InventoryResult msg = EQUIP_ERR_OK;
 
@@ -3896,13 +3888,6 @@ void Player::SwapItem(uint16 src, uint16 dst)
 
     if (msg != EQUIP_ERR_OK)
     {
-        // Restore enchantments
-        ApplyEnchantment(pSrcItem, true);
-        if (pDstItem)
-        {
-            ApplyEnchantment(pDstItem, true);
-        }
-
         SendEquipError(msg, pSrcItem, pDstItem, 0, limitCategory);
         return;
     }
@@ -3924,22 +3909,8 @@ void Player::SwapItem(uint16 src, uint16 dst)
 
     if (msg != EQUIP_ERR_OK)
     {
-        // Restore enchantments
-        ApplyEnchantment(pSrcItem, true);
-        if (pDstItem)
-        {
-            ApplyEnchantment(pDstItem, true);
-        }
-
         SendEquipError(msg, pDstItem, pSrcItem, 0, limitCategory);
         return;
-    }
-
-    // Restore enchantments
-    ApplyEnchantment(pSrcItem, true);
-    if (pDstItem)
-    {
-        ApplyEnchantment(pDstItem, true);
     }
 
     // Check bag swap with item exchange (one from empty in not bag possition (equipped (not possible in fact) or store)
