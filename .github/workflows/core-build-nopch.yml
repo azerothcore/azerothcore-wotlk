@@ -11,6 +11,9 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/FUNDING.yml'
       - '.github/labeler.yml'
+  schedule:
+    # A full run of master every night, merges do not cancel it. Times are UTC.
+    - cron: '17 4 * * *'
   pull_request:
     types:
       - opened
@@ -40,7 +43,8 @@ concurrency:
   #   refs/pull/<N>/merge and the master push on refs/heads/master, so they
   #   never share a group. See the cancel-pr-runs-on-close workflow.
   # - Branch pushes are isolated by ref.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # - The nightly run has its own group, so no push cancels it.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -117,7 +121,7 @@ jobs:
   e2e:
     name: e2e ${{ inputs.scope || 'full' }}
     needs: build-e2e
-    # Official PR, master push, and dispatch. Master re-runs full so flakes
+    # Official PR, master push, nightly, and dispatch. Master re-runs full so flakes
     # and merge-base drift show up after squash, not only on the PR head.
     if: |
       github.repository == 'azerothcore/azerothcore-wotlk'
@@ -126,6 +130,7 @@ jobs:
       && (
         github.event_name == 'pull_request'
         || github.event_name == 'workflow_dispatch'
+        || github.event_name == 'schedule'
         || (github.event_name == 'push' && github.ref == 'refs/heads/master')
       )
     uses: ./.github/workflows/e2e-live.yml

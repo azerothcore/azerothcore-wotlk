@@ -17,7 +17,8 @@ concurrency:
   #   never share a group. See the cancel-pr-runs-on-close workflow.
   # - Branch pushes are isolated by ref.
   # not github.workflow: that is the caller's name on master, so this would cancel its caller
-  group: tools-${{ github.ref }}
+  # The nightly run has its own group, so no push cancels it.
+  group: tools-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
   cancel-in-progress: true
 
 jobs:
