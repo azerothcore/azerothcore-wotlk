@@ -33,8 +33,7 @@ enum Spells
     SPELL_NECROTIC_POISON_10            = 54121,
     SPELL_NECROTIC_POISON_25            = 28776,
     SPELL_FRENZY                        = 54123,
-    SPELL_WEB_WRAP_10                   = 28673,
-    SPELL_WEB_WRAP_25                   = 54127,
+    SPELL_WEB_WRAP                      = 28673,
     SPELL_WEB_WRAP_STUN                 = 28622,
     SPELL_WEB_WRAP_SUMMON               = 28627,
     SPELL_WEB_WRAP_KILL_WEBS            = 52512,
@@ -167,7 +166,8 @@ public:
                 instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
         }
 
-        // In 25-man she goes back to the 10-man poisons once she is in Frenzy
+        // In 25-man she goes back to the 10-man poisons once she is in Frenzy. They have no spelldifficulty_dbc row,
+        // because that would turn them into the 25-man versions for the whole fight
         bool UsesSpellsFor25() const
         {
             return Is25ManRaid() && !frenzied;
@@ -243,7 +243,7 @@ public:
                     events.Repeat(1s);
                     break;
                 case EVENT_WEB_WRAP:
-                    DoCastSelf(RAID_MODE(SPELL_WEB_WRAP_10, SPELL_WEB_WRAP_25));
+                    DoCastSelf(SPELL_WEB_WRAP);
                     Talk(EMOTE_WEB_WRAP);
                     DoCastWebWrap();
                     events.Repeat(40s);
