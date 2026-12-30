@@ -812,6 +812,39 @@ TEST_F(EquipmentSetUseTest, OffhandWaitsForDeferredMainhandWithUniqueGemRanged)
     EXPECT_EQ(EquipmentSetPacketCapture::SetResults[0], 0u);
 }
 
+// A set saved with Titan's Grip, used without it
+TEST_F(EquipmentSetUseTest, ShieldTakenOffByTheDeferredTwoHanderIsReported)
+{
+    Item* oneHand = Item::CreateItem(TEST_EQ_ONEHAND_A, 1, Tester);
+    Item* gemRanged = Item::CreateItem(TEST_EQ_RANGED_A, 1, Tester);
+    ASSERT_NE(oneHand, nullptr);
+    ASSERT_NE(gemRanged, nullptr);
+    gemRanged->SetEnchantment(SOCK_ENCHANTMENT_SLOT, TEST_EQ_ENCH_UNIQUE, 0, 0);
+    ASSERT_NE(Tester->EquipItem(Pos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND), oneHand, true), nullptr);
+    ASSERT_NE(Tester->EquipItem(Pos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED), gemRanged, true), nullptr);
+
+    Item* gemTwoHand = StoreAt(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, TEST_EQ_TWOHAND_A);
+    Item* bagShield = StoreAt(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START + 1, TEST_EQ_SHIELD);
+    Item* plainRanged = StoreAt(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START + 2, TEST_EQ_RANGED_B);
+    ASSERT_NE(gemTwoHand, nullptr);
+    ASSERT_NE(bagShield, nullptr);
+    ASSERT_NE(plainRanged, nullptr);
+    gemTwoHand->SetEnchantment(SOCK_ENCHANTMENT_SLOT, TEST_EQ_ENCH_UNIQUE, 0, 0);
+
+    auto set = AllIgnored();
+    set[EQUIPMENT_SLOT_MAINHAND] = gemTwoHand->GetGUID().GetRawValue();
+    set[EQUIPMENT_SLOT_OFFHAND] = bagShield->GetGUID().GetRawValue();
+    set[EQUIPMENT_SLOT_RANGED] = plainRanged->GetGUID().GetRawValue();
+
+    EquipmentSetPacketCapture::Clear();
+    SendUseSet(set);
+
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND), gemTwoHand);
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND), nullptr);
+    ASSERT_EQ(EquipmentSetPacketCapture::SetResults.size(), 1u);
+    EXPECT_EQ(EquipmentSetPacketCapture::SetResults[0], 1u);
+}
+
 TEST_F(EquipmentSetUseTest, UnequippingOffhandWeaponClearsTitansGripPenalty)
 {
     Tester->SetCanTitanGrip(true);

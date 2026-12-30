@@ -2184,13 +2184,7 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
                 continue;
 
             if (isBlockedInCombat(i))
-            {
-                Item* uItem = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
-                if ((uItem ? uItem->GetGUID() : ObjectGuid::Empty) != itemGuid)
-                    errorId = 1;
-
                 continue;
-            }
 
             Item* item = nullptr;
             if (itemGuid)
@@ -2319,17 +2313,20 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
                         errorId = 1;
                 }
                 else
-                {
                     _player->SwapItem(item->GetPos(), dstpos);
-                    Item* equipped = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
-                    if (!equipped || equipped->GetGUID() != itemGuid)
-                        errorId = 1;
-                }
             }
         }
 
         allowDefer = left.size() < slots.size();
         slots = std::move(left);
+    }
+
+    // A later slot can take an item off again, for example a two-handed weapon the shield
+    for (uint32 i = 0; i < EQUIPMENT_SLOT_END && !errorId; ++i)
+    {
+        Item const* equipped = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
+        if (itemGuids[i].GetRawValue() != 1 && (equipped ? equipped->GetGUID() : ObjectGuid::Empty) != itemGuids[i])
+            errorId = 1;
     }
 
     WorldPacket data(SMSG_EQUIPMENT_SET_USE_RESULT, 1);
