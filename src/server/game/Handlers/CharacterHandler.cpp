@@ -1441,7 +1441,8 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
                 _mask[i] = uint32(1) << (eff - (32 * i));
                 int32 val = 0;
                 for (auto const& spellMod : spellMods)
-                    if (spellMod->type == modType && spellMod->mask & _mask)
+                    if (spellMod->type == modType && spellMod->mask & _mask &&
+                        pCurrChar->IsSpellModOfOwnClass(spellMod))
                         val += spellMod->value;
 
                 if (val == 0)
