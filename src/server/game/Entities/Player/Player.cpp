@@ -6533,7 +6533,10 @@ void Player::RewardReputation(Quest const* quest)
             }
         }
 
-        GetReputationMgr().ModifyReputation(factionEntry, rep, quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_NO_REP_SPILLOVER));
+        // Each bit of the mask stands for one reward faction
+        bool const noSpillover = quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_NO_REP_SPILLOVER)
+            || (quest->GetRewardReputationMask() & (1 << i));
+        GetReputationMgr().ModifyReputation(factionEntry, rep, noSpillover);
     }
 }
 
