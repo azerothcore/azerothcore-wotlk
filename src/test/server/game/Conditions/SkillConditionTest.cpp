@@ -18,6 +18,7 @@
 #include "ConditionMgr.h"
 #include "DBCStores.h"
 #include "IntegrationTestFixture.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "gtest/gtest.h"
 

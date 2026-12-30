@@ -19,6 +19,7 @@
 #include "AuctionHouseSearcher.h"
 #include "GameTime.h"
 #include "ItemTemplate.h"
+#include "World.h"
 #include "WorldConfig.h"
 #include "WorldMock.h"
 #include "gmock/gmock.h"
