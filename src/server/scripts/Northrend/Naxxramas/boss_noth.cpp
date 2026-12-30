@@ -166,6 +166,7 @@ public:
         void Reset() override
         {
             BossAI::Reset();
+            me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_DISABLE_MOVE);
             me->SetControlled(false, UNIT_STATE_ROOT);
             me->SetReactState(REACT_AGGRESSIVE);
             timesInBalcony = 0;
@@ -199,11 +200,10 @@ public:
 
         void JustDied(Unit*  killer) override
         {
+            me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_DISABLE_MOVE);
             if (me->GetPositionZ() > 270.27f)
-            {
-                me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_DISABLE_MOVE);
                 me->NearTeleportTo(nothPosition.GetPositionX(), nothPosition.GetPositionY(), nothPosition.GetPositionZ(), nothPosition.GetOrientation(), true);
-            }
+
             BossAI::JustDied(killer);
             Talk(SAY_DEATH);
         }
