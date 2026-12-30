@@ -114,7 +114,7 @@ struct boss_heigan : public BossAI
             ScheduleTimedEvent(afterDance ? 1000ms : 11400ms, afterDance ? 1400ms : 16000ms, [&] {
                 DoCastSelf(SPELL_DECREPIT_FEVER);
             }, 21s, 28s);
-            ScheduleTimedEvent(15s, 28s, [&] {
+            ScheduleTimedEvent(afterDance ? 4s : 15s, afterDance ? 12s : 28s, [&] {
                 Talk(SAY_SLEEP);
             }, 21s, 66s);
             _eruptionScheduler.Schedule(16s, [this](TaskContext context){
