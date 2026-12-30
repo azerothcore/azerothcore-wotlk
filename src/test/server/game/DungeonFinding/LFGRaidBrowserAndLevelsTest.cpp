@@ -16,16 +16,21 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field clashes with Field.h
+#include "Battleground.h"
 #include "DBCfmt.h"
 #include "DBCStores.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "LFG.h"
 #include "LFGMgr.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "ScriptDefines/AllBattlegroundScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "ScriptMgr.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
@@ -39,6 +44,7 @@
 namespace
 {
 constexpr uint32 TEST_RAID_DUNGEON = 900301;
+constexpr uint32 TEST_LOCK_DUNGEON = 900302;
 constexpr uint32 RANDOM_CLASSIC_DUNGEON = 258;
 constexpr uint32 RANDOM_TBC_DUNGEON = 259;
 constexpr uint32 BRD_PRISON_DUNGEON = 30;
@@ -61,15 +67,21 @@ struct RaidBrowserPacketCapture : ServerScript
 
 struct RaidBrowserTestGroup : Group
 {
-    RaidBrowserTestGroup(uint32 id, std::vector<Player*> const& members)
+    RaidBrowserTestGroup(uint32 id, std::vector<Player*> const& members, Battleground* bg = nullptr)
     {
         m_guid = ObjectGuid::Create<HighGuid::Group>(id);
         m_leaderGuid = members.front()->GetGUID();
-        m_groupType = GROUPTYPE_NORMAL;
+        m_groupType = bg ? GROUPTYPE_BGRAID : GROUPTYPE_NORMAL;
+        if (bg)
+            bg->SetBgRaid(TEAM_ALLIANCE, this);
+
         for (Player* member : members)
         {
             m_memberSlots.push_back({ member->GetGUID(), member->GetName(), 0, 0, 0 });
-            member->SetGroup(this, 0);
+            if (bg && member->GetGroup())
+                member->SetBattlegroundOrBattlefieldRaid(this, 0);
+            else
+                member->SetGroup(this, 0);
         }
     }
 };
@@ -128,6 +140,7 @@ protected:
         for (Player* player : _players)
         {
             sLFGMgr->LeaveRaidBrowser(player->GetGUID());
+            player->SetOriginalGroup(nullptr);
             player->SetGroup(nullptr);
             sLFGMgr->PlayersStore.erase(player->GetGUID());
             ObjectAccessor::RemoveObject(player);
@@ -135,6 +148,8 @@ protected:
                 player->RemoveFromWorld();
         }
 
+        _groups.clear();
+        _battleground.reset(); // its destructor needs the world mock
         IntegrationTestFixture::TearDown();
     }
 
@@ -172,6 +187,28 @@ protected:
         return group;
     }
 
+    Group* AddBattlegroundRaid(uint32 id, std::vector<Player*> const& members)
+    {
+        ScriptRegistry<AllBattlegroundScript>::InitEnabledHooksIfNeeded(ALLBATTLEGROUNDHOOK_END);
+        _battleground = std::make_unique<Battleground>();
+        RaidBrowserTestGroup* group =
+            _groups.emplace_back(std::make_unique<RaidBrowserTestGroup>(id, members, _battleground.get())).get();
+        sGroupMgr->AddGroup(group);
+        return group;
+    }
+
+    uint32 AddLockDungeon(uint32 id, uint8 minLevel, uint8 maxLevel)
+    {
+        lfg::LFGDungeonData& dungeon = sLFGMgr->LfgDungeonStore[id];
+        dungeon.id = id;
+        dungeon.type = lfg::LFG_TYPE_DUNGEON;
+        dungeon.minlevel = minLevel;
+        dungeon.maxlevel = maxLevel;
+        sLFGMgr->CachedDungeonMapStore[0].insert(id);
+        _addedDungeons.push_back(id);
+        return dungeon.Entry();
+    }
+
     void RegisterDungeonsFromDbc(DBCStorage<LFGDungeonEntry> const& dungeons)
     {
         for (uint32 id : { RANDOM_CLASSIC_DUNGEON, RANDOM_TBC_DUNGEON, BRD_PRISON_DUNGEON,
@@ -189,6 +226,7 @@ private:
     uint32 _savedOptions = 0;
     std::vector<uint32> _addedDungeons;
     std::vector<Player*> _players;
+    std::unique_ptr<Battleground> _battleground;
     std::vector<std::unique_ptr<RaidBrowserTestGroup>> _groups;
 };
 
@@ -292,4 +330,60 @@ TEST_F(LFGRaidBrowserAndLevelsTest, DungeonExpansionOverridesLevelRangeByAccount
     lfg::LfgLockMap const& tbc57Locks = sLFGMgr->GetLockedDungeons(tbc57->GetGUID());
     ASSERT_EQ(tbc57Locks.count(rampartsEntry), 1u);
     EXPECT_EQ(tbc57Locks.at(rampartsEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, PartyLockInfoUsesOriginalGroupInBattlegroundRaid)
+{
+    uint32 const dungeonEntry = AddLockDungeon(TEST_LOCK_DUNGEON, 80, 80);
+    Player* player = AddPlayer(9321, 80);
+    Player* partyMate = AddPlayer(9322, 70);
+    Player* bgStranger = AddPlayer(9323, 70);
+    AddGroup(9320, { player, partyMate });
+    AddBattlegroundRaid(9324, { bgStranger, player });
+
+    WorldPacket request(CMSG_LFD_PARTY_LOCK_INFO_REQUEST, 0);
+
+    // Player in a battleground raid gets locks of their own party, not the raid strangers
+    RaidBrowserPacketCapture::Sent.clear();
+    player->GetSession()->HandleLfgPartyLockInfoRequestOpcode(request);
+
+    std::vector<WorldPacket> packets = PacketsFor(player->GetGUID(), SMSG_LFG_PARTY_INFO);
+    ASSERT_EQ(packets.size(), 1u);
+    uint8 memberCount = 0;
+    ObjectGuid memberGuid;
+    uint32 lockCount = 0;
+    uint32 lockedEntry = 0;
+    uint32 lockStatus = 0;
+    packets[0] >> memberCount;
+    ASSERT_EQ(memberCount, 1u);
+    packets[0] >> memberGuid >> lockCount;
+    EXPECT_EQ(memberGuid, partyMate->GetGUID());
+    ASSERT_EQ(lockCount, 1u);
+    packets[0] >> lockedEntry >> lockStatus;
+    EXPECT_EQ(lockedEntry, dungeonEntry);
+    EXPECT_EQ(lockStatus, uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+    EXPECT_EQ(packets[0].rpos(), packets[0].size());
+
+    // Solo player in the same battleground raid gets an empty list
+    RaidBrowserPacketCapture::Sent.clear();
+    bgStranger->GetSession()->HandleLfgPartyLockInfoRequestOpcode(request);
+
+    packets = PacketsFor(bgStranger->GetGUID(), SMSG_LFG_PARTY_INFO);
+    ASSERT_EQ(packets.size(), 1u);
+    EXPECT_EQ(packets[0].size(), 1u);
+    EXPECT_EQ(packets[0].read<uint8>(0), 0u);
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, PartyLockInfoSendsEmptyListWithoutGroup)
+{
+    Player* solo = AddPlayer(9330, 80);
+    WorldPacket request(CMSG_LFD_PARTY_LOCK_INFO_REQUEST, 0);
+
+    RaidBrowserPacketCapture::Sent.clear();
+    solo->GetSession()->HandleLfgPartyLockInfoRequestOpcode(request);
+
+    std::vector<WorldPacket> packets = PacketsFor(solo->GetGUID(), SMSG_LFG_PARTY_INFO);
+    ASSERT_EQ(packets.size(), 1u);
+    EXPECT_EQ(packets[0].size(), 1u);
+    EXPECT_EQ(packets[0].read<uint8>(0), 0u);
 }
