@@ -456,7 +456,8 @@ struct boss_malygos : public BossAI
 
         events.Update(diff);
 
-        if (me->HasUnitState(UNIT_STATE_CASTING))
+        // In phase 3 his other spells go off during a Surge of Power
+        if (me->HasUnitState(UNIT_STATE_CASTING) && !events.IsInPhase(PHASE_THREE))
             return;
 
         switch (events.ExecuteEvent())
@@ -554,6 +555,10 @@ struct boss_malygos : public BossAI
             break;
         case EVENT_START_VORTEX_0:
         {
+            // Phase 2 came due during the same cast: a Vortex now would push it back
+            if (events.HasTimeUntilEvent(EVENT_START_PHASE_2))
+                break;
+
             _executingVortex = true;
             bLockHealthCheck = true;
             Talk(SAY_MAGIC_BLAST);
@@ -843,6 +848,12 @@ struct boss_malygos : public BossAI
             break;
         case EVENT_SPELL_PH3_SURGE_OF_POWER:
         {
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+            {
+                events.Repeat(500ms);
+                break;
+            }
+
             if (Is25ManRaid())
             {
                 for (uint8 i = 0; i < NUM_MAX_SURGE_TARGETS; ++i)
