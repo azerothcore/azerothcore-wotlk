@@ -62,23 +62,35 @@ BossBoundaryData const boundaries =
     { BOSS_KELTHUZAD, new CircleBoundary(Position(3716.0f, -5107.0f), 85.0f) }
 };
 
+static constexpr std::size_t LivingPoisonWaveCount = 5;
+
 struct LivingPoisonData
 {
     Position Start {};
     Position End {};
-    uint32 DespawnTime {};
+    Milliseconds DespawnTime {};
+    std::array<Milliseconds, LivingPoisonWaveCount> WaitTime {}; // before it moves, per wave
 };
 
 static LivingPoisonData const LivingPoisonDataList[]
 {
-    { Position { 3128.59f, -3118.81f, 293.346f, 4.76754f }, Position { 3130.322f, -3156.51f,  293.324f }, 15200 },
-    { Position { 3154.25f, -3125.7f,  293.43f,  4.47694f }, Position { 3144.779f, -3158.416f, 293.324f }, 14800 },
-    { Position { 3175.42f, -3134.86f, 293.34f,  4.284f   }, Position { 3158.778f, -3164.201f, 293.312f }, 14800 }
+    { Position { 3128.606f, -3118.985f, 293.429f, 4.73702f }, Position { 3129.536f, -3156.747f, 293.324f }, 16200ms,
+        { 6470ms, 6470ms, 6470ms, 6470ms, 6470ms } },
+    { Position { 3154.534f, -3125.403f, 293.415f, 4.4585f },  Position { 3145.917f, -3158.671f, 293.324f }, 14600ms,
+        { 6470ms, 6470ms, 4850ms, 4850ms, 6470ms } },
+    { Position { 3175.463f, -3134.274f, 293.366f, 4.18755f }, Position { 3158.178f, -3163.788f, 293.312f }, 14600ms,
+        { 6470ms, 6470ms, 4850ms, 6470ms, 6470ms } }
+};
+
+// Time from each wave to the next one, 34 s in all
+static std::array<Milliseconds, LivingPoisonWaveCount> const LivingPoisonWaveInterval
+{
+    6470ms, 8080ms, 6480ms, 6470ms, 6500ms
 };
 
 static float const LivingPoisonExplodeRadius = 1.5f;
 
-// Only Bile Retchers and Sludge Belchers beyond this Y stand inside Patchwerk's room, not in the corridor before it
+// Only creatures that spawn beyond this Y belong to Patchwerk's room, not to the corridor before it
 static float const PatchwerkRoomMinY = -3258.0f;
 
 static Position const HeiganPos = { 2796.0f, -3707.0f };
@@ -277,7 +289,7 @@ public:
         if (!_thaddiusScreamsScheduled)
         {
             _thaddiusScreamsScheduled = true;
-            _events.ScheduleEvent(EVENT_THADDIUS_SCREAMS, 2min, 2min + 30s);
+            _events.ScheduleEvent(EVENT_THADDIUS_SCREAMS, 400s, 600s);
         }
     }
 
@@ -289,8 +301,6 @@ public:
             case NPC_MAD_SCIENTIST:
             case NPC_PATCHWORK_GOLEM:
             case NPC_SURGICAL_ASSIST:
-                _patchwerkRoomTrash.push_back(creature->GetGUID());
-                return;
             case NPC_BILE_RETCHER:
             case NPC_SLUDGE_BELCHER:
                 if (creature->GetPositionY() > PatchwerkRoomMinY)
@@ -705,7 +715,7 @@ public:
                     break;
 
                 instance->PlayDirectSoundToMap(SOUND_SCREAM + urand(0, ThaddiusScreamSoundCount - 1));
-                return _events.ScheduleEvent(EVENT_THADDIUS_SCREAMS, 5min, 10min);
+                return _events.ScheduleEvent(EVENT_THADDIUS_SCREAMS, 400s, 600s);
             }
             case EVENT_AND_THEY_WOULD_ALL_GO_DOWN_TOGETHER:
                 _horsemanAchievement = false;
@@ -826,6 +836,7 @@ public:
     void Reset() override
     {
         _events.Reset();
+        _wave = 0;
         _events.ScheduleEvent(EVENT_SUMMON_LIVING_POISON, 5s);
     }
 
@@ -838,14 +849,25 @@ public:
             {
                 for (LivingPoisonData const& entry : LivingPoisonDataList)
                 {
-                    if (Creature* poison = me->SummonCreature(NPC_LIVING_POISON, entry.Start, TEMPSUMMON_TIMED_DESPAWN, entry.DespawnTime))
+                    Creature* poison = me->SummonCreature(NPC_LIVING_POISON, entry.Start, TEMPSUMMON_TIMED_DESPAWN,
+                        entry.DespawnTime.count());
+                    if (!poison)
+                        continue;
+
+                    // It waits, then reaches the end of its lane when its time is up
+                    Milliseconds const waitTime = entry.WaitTime[_wave];
+                    float const speed = entry.Start.GetExactDist(entry.End) * IN_MILLISECONDS
+                        / (entry.DespawnTime - waitTime).count();
+                    poison->AddUnitMovementFlag(MOVEMENTFLAG_WALKING);
+                    poison->m_Events.AddEventAtOffset([poison, speed, end = entry.End]()
                     {
-                        poison->AddUnitMovementFlag(MOVEMENTFLAG_WALKING);
-                        poison->GetMotionMaster()->MovePoint(0, entry.End, FORCED_MOVEMENT_NONE, 0.0f, false);
-                    }
+                        if (poison->IsAlive())
+                            poison->GetMotionMaster()->MovePoint(0, end, FORCED_MOVEMENT_NONE, speed, false);
+                    }, waitTime);
                 }
 
-                _events.Repeat(5s);
+                _events.Repeat(LivingPoisonWaveInterval[_wave]);
+                _wave = (_wave + 1) % LivingPoisonWaveCount;
                 break;
             }
             default:
@@ -855,6 +877,7 @@ public:
 
 private:
     EventMap _events;
+    std::size_t _wave{};
 };
 
 class at_naxxramas_hub_portal : public AreaTriggerScript

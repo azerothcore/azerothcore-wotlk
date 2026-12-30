@@ -37,7 +37,8 @@ enum Spells
 
 enum Emotes
 {
-    EMOTE_SLIME                             = 0
+    EMOTE_SLIME                             = 0,
+    EMOTE_INJECTION                         = 1
 };
 
 enum Events
@@ -45,14 +46,22 @@ enum Events
     EVENT_BERSERK                           = 1,
     EVENT_POISON_CLOUD                      = 2,
     EVENT_SLIME_SPRAY                       = 3,
-    EVENT_MUTATING_INJECTION                = 4
+    EVENT_MUTATING_INJECTION                = 4,
+    EVENT_RESTART_TIMERS                    = 5
 };
 
 enum Misc
 {
+    NPC_GROBBULUS_CLOUD                     = 16363,
     NPC_FALLOUT_SLIME                       = 16290,
-    NPC_STICHED_GIANT                       = 16025
+    NPC_STICHED_GIANT                       = 16025,
+
+    // Point of his patrol (path 1277810) above the pipe
+    POINT_PIPE                              = 20
 };
+
+static float const PoisonCloudGrowthPerSecond = 0.33f;
+static uint32 const PoisonCloudLifetime = 61 * IN_MILLISECONDS;
 
 class boss_grobbulus : public CreatureScript
 {
@@ -69,28 +78,46 @@ public:
         explicit boss_grobbulusAI(Creature* c) : BossAI(c, BOSS_GROBBULUS)
         {}
 
-        bool BombardSlimeTriggered{};
+        bool _timersRestarted{};
 
         void Reset() override
         {
             BossAI::Reset();
-            BombardSlimeTriggered = false;
-            scheduler.Schedule(5s, [this](TaskContext context)
+            _timersRestarted = false;
+        }
+
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            DespawnClouds();
+            BossAI::EnterEvadeMode(why);
+        }
+
+        void MovementInform(uint32 type, uint32 pointId) override
+        {
+            if (type != WAYPOINT_MOTION_TYPE || pointId != POINT_PIPE)
+                return;
+
+            // He throws the slimes shortly before he walks on
+            scheduler.Schedule(47300ms, [this](TaskContext /*context*/)
             {
-                if (!me->IsInCombat() && me->IsWithinDist3d(3178.0f, -3305.0f, 319.0f, 5.0f))
-                {
-                    if (!BombardSlimeTriggered)
-                    {
-                        BombardSlimeTriggered = true;
-                        CastBombardSlime(Is25ManRaid() ? 3 : 1);
-                    }
-                }
-                else
-                {
-                    BombardSlimeTriggered = false;
-                }
-                context.Repeat(5s);
+                CastBombardSlime(Is25ManRaid() ? 3 : 1);
             });
+        }
+
+        // Clouds of injected players are not his summons
+        void DespawnClouds()
+        {
+            std::list<Creature*> clouds;
+            me->GetCreatureListWithEntryInGrid(clouds, NPC_GROBBULUS_CLOUD, 300.0f);
+            for (Creature* cloud : clouds)
+                cloud->DespawnOrUnsummon();
+        }
+
+        void ScheduleSpells(Milliseconds cloudMin, Milliseconds cloudMax)
+        {
+            events.RescheduleEvent(EVENT_POISON_CLOUD, cloudMin, cloudMax);
+            events.RescheduleEvent(EVENT_MUTATING_INJECTION, 10300ms, 16300ms);
+            events.RescheduleEvent(EVENT_SLIME_SPRAY, 26s, 30s);
         }
 
         // Sniffed: 3 slimes in 25-man, 1 in 10-man, cast 1.2s apart at the spell's DB target.
@@ -123,9 +150,8 @@ public:
             BossAI::JustEngagedWith(who);
             PullChamberAdds(who);
             me->SetInCombatWithZone();
-            events.ScheduleEvent(EVENT_POISON_CLOUD, 15s);
-            events.ScheduleEvent(EVENT_MUTATING_INJECTION, 20s);
-            events.ScheduleEvent(EVENT_SLIME_SPRAY, 10s);
+            ScheduleSpells(2300ms, 14900ms);
+            events.ScheduleEvent(EVENT_RESTART_TIMERS, 90s);
             events.ScheduleEvent(EVENT_BERSERK, RAID_MODE(720s, 540s));
         }
 
@@ -133,9 +159,30 @@ public:
         {
             if (cr->GetEntry() == NPC_FALLOUT_SLIME)
             {
-                cr->SetInCombatWithZone();
+                cr->SetReactState(REACT_PASSIVE);
+                cr->m_Events.AddEventAtOffset([cr]()
+                {
+                    if (!cr->IsAlive())
+                        return;
+
+                    cr->SetReactState(REACT_AGGRESSIVE);
+                    cr->SetInCombatWithZone();
+                }, 2s, 2400ms);
             }
             summons.Summon(cr);
+        }
+
+        void JustDied(Unit* killer) override
+        {
+            // Fallout Slimes fight on, and in 25-man the clouds run out their time
+            summons.RemoveIf([](ObjectGuid const& guid)
+            {
+                return guid.GetEntry() == NPC_FALLOUT_SLIME || guid.GetEntry() == NPC_GROBBULUS_CLOUD;
+            });
+            if (!Is25ManRaid())
+                DespawnClouds();
+
+            BossAI::JustDied(killer);
         }
 
         void KilledUnit(Unit* who) override
@@ -159,7 +206,11 @@ public:
             {
                 case EVENT_POISON_CLOUD:
                     me->CastSpell(me, SPELL_POISON_CLOUD, true);
-                    events.Repeat(15s);
+                    events.Repeat(14500ms, 17s);
+                    break;
+                case EVENT_RESTART_TIMERS:
+                    _timersRestarted = true;
+                    ScheduleSpells(6s, 17s);
                     break;
                 case EVENT_BERSERK:
                     me->CastSpell(me, SPELL_BERSERK, true);
@@ -167,14 +218,18 @@ public:
                 case EVENT_SLIME_SPRAY:
                     Talk(EMOTE_SLIME);
                     me->CastSpell(me->GetVictim(), SPELL_SLIME_SPRAY, false);
-                    events.Repeat(20s);
+                    events.Repeat(31s, 37s);
                     break;
                 case EVENT_MUTATING_INJECTION:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 100.0f, true, false, -SPELL_MUTATING_INJECTION))
                     {
                         me->CastSpell(target, SPELL_MUTATING_INJECTION, false);
+                        Talk(EMOTE_INJECTION, target);
                     }
-                    events.Repeat(Milliseconds(6000 + uint32(120 * me->GetHealthPct())));
+                    if (_timersRestarted)
+                        events.Repeat(9700ms);
+                    else
+                        events.Repeat(RAID_MODE(10100ms, 10900ms), 13300ms);
                     break;
             }
             DoMeleeAttackIfReady();
@@ -197,13 +252,13 @@ public:
         explicit boss_grobbulus_poison_cloudAI(Creature* pCreature) : NullCreatureAI(pCreature) { }
 
         uint32 sizeTimer{};
-        uint32 auraVisualTimer{};
+        bool auraCast{};
 
         void Reset() override
         {
             sizeTimer = 0;
-            auraVisualTimer = 1;
-            me->SetFloatValue(UNIT_FIELD_COMBATREACH, 2.0f);
+            auraCast = false;
+            me->SetFloatValue(UNIT_FIELD_COMBATREACH, 0.0f);
             me->SetFaction(FACTION_BOOTY_BAY);
         }
 
@@ -215,17 +270,21 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (auraVisualTimer) // this has to be delayed to be visible
+            if (!auraCast) // not in Reset, it has to come after the spawn to be visible
             {
-                auraVisualTimer += diff;
-                if (auraVisualTimer >= 1000)
-                {
-                    me->CastSpell(me, SPELL_POISON_CLOUD_DAMAGE_AURA, true);
-                    auraVisualTimer = 0;
-                }
+                DoCastSelf(SPELL_POISON_CLOUD_DAMAGE_AURA, true);
+                auraCast = true;
             }
-            sizeTimer += diff; // increase size to 15yd in 60 seconds, 0.00025 is the growth of size in 1ms
-            me->SetFloatValue(UNIT_FIELD_COMBATREACH, 2.0f + (0.00025f * sizeTimer));
+
+            sizeTimer += diff;
+            if (sizeTimer >= PoisonCloudLifetime)
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+
+            // The combat reach holds the radius, which grows from 0 to 20 yd
+            me->SetFloatValue(UNIT_FIELD_COMBATREACH, PoisonCloudGrowthPerSecond * sizeTimer / IN_MILLISECONDS);
         }
     };
 };
@@ -236,19 +295,11 @@ class spell_grobbulus_poison : public SpellScript
 
     void FilterTargets(std::list<WorldObject*>& targets)
     {
-        std::list<WorldObject*> tmplist;
-        for (auto& target : targets)
+        Unit* cloud = GetCaster();
+        targets.remove_if([cloud](WorldObject* target)
         {
-            if (GetCaster()->IsWithinDist3d(target, 0.0f))
-            {
-                tmplist.push_back(target);
-            }
-        }
-        targets.clear();
-        for (auto& itr : tmplist)
-        {
-            targets.push_back(itr);
-        }
+            return cloud->GetExactDist(target) > cloud->GetCombatReach();
+        });
     }
 
     void Register() override
