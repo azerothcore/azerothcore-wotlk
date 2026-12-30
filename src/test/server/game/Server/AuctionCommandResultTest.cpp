@@ -26,6 +26,7 @@
 #include "ScriptDefines/AuctionHouseScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
