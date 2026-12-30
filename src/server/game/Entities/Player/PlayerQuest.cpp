@@ -181,11 +181,12 @@ void Player::SendPreparedQuest(ObjectGuid guid)
             else
             {
                 GossipTextOption const& option = gossiptext->Options[0];
-                qe = option.Emotes[0];
+                BroadcastText const* bct = sObjectMgr->GetBroadcastText(option.BroadcastTextID);
+                qe = ObjectMgr::GetGossipTextEmotes(option, bct)[0];
 
                 LocaleConstant locale = GetSession()->GetSessionDbLocaleIndex();
 
-                if (BroadcastText const* bct = sObjectMgr->GetBroadcastText(option.BroadcastTextID))
+                if (bct)
                 {
                     title = bct->GetText(locale, GENDER_MALE, true);
 

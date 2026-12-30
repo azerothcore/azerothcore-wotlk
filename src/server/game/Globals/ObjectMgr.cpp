@@ -6769,6 +6769,35 @@ GossipText const* ObjectMgr::GetGossipText(uint32 Text_ID) const
     return nullptr;
 }
 
+std::array<QEmote, MAX_GOSSIP_TEXT_EMOTES> ObjectMgr::GetGossipTextEmotes(
+    GossipTextOption const& option, BroadcastText const* bct)
+{
+    std::array<QEmote, MAX_GOSSIP_TEXT_EMOTES> emotes{};
+
+    if (bct && bct->EmoteId1)
+    {
+        emotes[0] = { bct->EmoteId1, bct->EmoteDelay1 };
+        emotes[1] = { bct->EmoteId2, bct->EmoteDelay2 };
+        emotes[2] = { bct->EmoteId3, bct->EmoteDelay3 };
+        return emotes;
+    }
+
+    for (uint8 i = 0; i < MAX_GOSSIP_TEXT_EMOTES; ++i)
+        emotes[i] = option.Emotes[i];
+
+    return emotes;
+}
+
+void ObjectMgr::AddGossipTextForTest(uint32 id, GossipText const& gossipText)
+{
+    _gossipTextStore[id] = gossipText;
+}
+
+void ObjectMgr::RemoveGossipTextForTest(uint32 id)
+{
+    _gossipTextStore.erase(id);
+}
+
 void ObjectMgr::LoadGossipText()
 {
     uint32 oldMSTime = getMSTime();
@@ -11291,6 +11320,16 @@ void ObjectMgr::LoadBroadcastTexts()
     } while (result->NextRow());
 
     LOG_INFO("server.loading", ">> Loaded {} Broadcast Texts in {} ms", _broadcastTextStore.size(), GetMSTimeDiffToNow(oldMSTime));
+}
+
+void ObjectMgr::AddBroadcastTextForTest(uint32 id, BroadcastText const& broadcastText)
+{
+    _broadcastTextStore[id] = broadcastText;
+}
+
+void ObjectMgr::RemoveBroadcastTextForTest(uint32 id)
+{
+    _broadcastTextStore.erase(id);
 }
 
 void ObjectMgr::LoadBroadcastTextLocales()
