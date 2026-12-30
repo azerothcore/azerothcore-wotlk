@@ -900,6 +900,9 @@ void Creature::Update(uint32 diff)
                 }
             }
 
+            if (_interactionPauseTimer)
+                _interactionPauseTimer -= std::min(_interactionPauseTimer, diff);
+
             if (!IsInEvadeMode() && IsAIEnabled)
             {
                 // do not allow the AI to be changed during update
@@ -2026,6 +2029,8 @@ void Creature::setDeathState(DeathState state, bool despawn)
 
     if (state == DeathState::JustDied)
     {
+        ClearInteractionPause();
+
         // While the charm AI's own UpdateAI is running it can't be deleted; Update restores after it returns
         _killedUnderPossessedAI = false;
         if (!m_AI_locked)
@@ -3049,6 +3054,7 @@ void Creature::SetInCombatWithZone()
 void Creature::AtEngage(Unit* target)
 {
     _aggroReactionSent = false;
+    ClearInteractionPause();
 
     Unit::AtEngage(target);
 
@@ -3204,7 +3210,19 @@ void Creature::PauseMovementForInteraction()
             pauseSlot = MOTION_SLOT_CONTROLLED;
 
         PauseMovement(pause, pauseSlot);
+
+        // A creature in a fight must keep running its script
+        if (_scriptPausedByInteraction && !IsEngaged())
+            _interactionPauseTimer = pause;
     }
+}
+
+void Creature::SetScriptPausedByInteraction(bool enable)
+{
+    _scriptPausedByInteraction = enable;
+
+    if (!enable)
+        ClearInteractionPause();
 }
 
 void Creature::AllLootRemovedFromCorpse()

@@ -3574,6 +3574,13 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             GetBaseObject()->SummonGameObjectGroup(e.action.gameobjectGroup.group);
             break;
         }
+        case SMART_ACTION_SET_INTERACTION_PAUSE:
+        {
+            for (WorldObject* target : targets)
+                if (Creature* creature = target->ToCreature())
+                    creature->SetScriptPausedByInteraction(e.action.interactionPause.enable != 0);
+            break;
+        }
         default:
             LOG_ERROR("sql.sql", "SmartScript::ProcessAction: Entry {} SourceType {}, Event {}, Unhandled Action type {}", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());
             break;
@@ -4837,6 +4844,11 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 if (e.event.quest.quest && var0 != e.event.quest.quest)
                     return;
                 RecalcTimer(e, e.event.quest.cooldownMin, e.event.quest.cooldownMax);
+
+                // The script answers the player: its next steps must not wait for the interaction pause
+                if (me)
+                    me->ClearInteractionPause();
+
                 ProcessAction(e, unit, var0);
                 break;
             }
@@ -4897,6 +4909,11 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 LOG_DEBUG("sql.sql", "SmartScript: Gossip Select:  menu {} action {}", var0, var1); //little help for scripters
                 if (e.event.gossip.sender != var0 || e.event.gossip.action != var1)
                     return;
+
+                // The script answers the player: its next steps must not wait for the interaction pause
+                if (me)
+                    me->ClearInteractionPause();
+
                 ProcessAction(e, unit, var0, var1);
                 break;
             }
@@ -5380,6 +5397,10 @@ void SmartScript::OnUpdate(uint32 const diff)
 
     InstallEvents();//before UpdateTimers
 
+    // A player is talking to the creature: timed events and the action list go on from here afterwards
+    if (me && me->IsPausedForInteraction())
+        return;
+
     if (mEventSortingRequired)
     {
         SortEvents(mEvents);
@@ -5810,6 +5831,11 @@ void SmartScript::SetScript9(SmartScriptHolder& e, uint32 entry)
     mTimedActionList = sSmartScriptMgr->GetScript(entry, SMART_SCRIPT_TYPE_TIMED_ACTIONLIST);
     if (mTimedActionList.empty())
         return;
+
+    // Timed events are frozen during an interaction pause, so an outside event started this list: let it run
+    if (me)
+        me->ClearInteractionPause();
+
     for (SmartAIEventList::iterator i = mTimedActionList.begin(); i != mTimedActionList.end(); ++i)
     {
         i->enableTimed = i == mTimedActionList.begin();//enable processing only for the first action

@@ -82,6 +82,12 @@ public:
     [[nodiscard]] bool IsGuard() const { return HasFlagsExtra(CREATURE_FLAG_EXTRA_GUARD); }
     CreatureMovementData const& GetMovementTemplate() const;
     void PauseMovementForInteraction();
+    /// Whether PauseMovementForInteraction also pauses the SmartAI script (off by default)
+    void SetScriptPausedByInteraction(bool enable);
+    /// True while a player's interaction holds the creature; SmartAI freezes its timed events and escort path meanwhile
+    [[nodiscard]] bool IsPausedForInteraction() const { return _interactionPauseTimer != 0; }
+    /// Lets the scripts go on; a movement paused by the interaction keeps its own timer
+    void ClearInteractionPause() { _interactionPauseTimer = 0; }
     [[nodiscard]] bool CanWalk() const { return GetMovementTemplate().IsGroundAllowed(); }
     [[nodiscard]] bool CanSwim() const override;
     [[nodiscard]] bool CanEnterWater() const override;
@@ -552,6 +558,8 @@ private:
     bool _isMissingSwimmingFlagOutOfCombat;
 
     uint32 m_assistanceTimer;
+    bool _scriptPausedByInteraction = false;
+    uint32 _interactionPauseTimer = 0; ///< (ms) time left before scripts go on after a player interaction
 
     uint32 _playerDamageReq;
     bool _damagedByPlayer;
