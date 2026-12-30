@@ -15,8 +15,6 @@ import (
 const (
 	spellEarthShieldR5 uint32 = 49284
 	spellSpellsteal    uint32 = 30449
-	// Precision rank 5: +5% spell hit. Between two level 80 players a spell misses 4% of the time.
-	spellPrecisionR5 uint32 = 13845
 )
 
 // Issue: https://github.com/azerothcore/azerothcore-wotlk/issues/28038
@@ -58,7 +56,8 @@ func TestAC_28038_SpellstealWithoutCopyKeepsSingleTarget(t *testing.T) {
 	mageShaman.Teleport(t, pad.X+15, pad.Y+3, pad.Z, pad.Map)
 
 	mage.Learn(t, spellSpellsteal)
-	mage.Learn(t, spellPrecisionR5)
+	// Otherwise Spellsteal misses the shaman 4% of the time.
+	mage.Learn(t, spellPlusFiveSpellHit)
 	mageShaman.Learn(t, spellEarthShieldR5)
 	shaman.Learn(t, spellEarthShieldR5)
 	for _, b := range bots {
