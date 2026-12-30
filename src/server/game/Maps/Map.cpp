@@ -49,7 +49,6 @@
 #include "VMapMgr2.h"
 #include "Weather.h"
 #include "WeatherMgr.h"
-#include <algorithm>
 #include <mutex>
 #include <shared_mutex>
 #include <vector>
