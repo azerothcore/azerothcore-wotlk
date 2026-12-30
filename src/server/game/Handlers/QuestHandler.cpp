@@ -625,11 +625,18 @@ void WorldSession::HandlePushQuestToParty(WorldPackets::Quest::PushQuestToParty&
 
                 _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_SHARING_QUEST);
 
-                if (quest->IsAutoAccept() && player->CanAddQuest(quest, true) && player->CanTakeQuest(quest, true))
-                    player->AddQuestAndCheckCompletion(quest, _player);
-
                 if (quest->IsAutoComplete() || !quest->GetQuestMethod())
                     player->PlayerTalkClass->SendQuestGiverRequestItems(quest, _player->GetGUID(), player->CanCompleteRepeatableQuest(quest), true);
+                else if (quest->IsAutoAccept())
+                {
+                    if (player->CanAddQuest(quest, true))
+                    {
+                        player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, player->GetGUID(), true,
+                            _player->GetGUID());
+                        player->AddQuestAndCheckCompletion(quest, _player);
+                        _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_ACCEPT_QUEST);
+                    }
+                }
                 else
                 {
                     player->SetDivider(_player->GetGUID());
