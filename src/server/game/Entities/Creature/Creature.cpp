@@ -3574,7 +3574,7 @@ void Creature::UpdateMovementFlags()
     }
     else
     {
-        if (m_movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY))
+        if (m_movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY) || IsFlightEnabled())
             SetCanFly(false);
 
         if (IsLevitating())

@@ -17483,6 +17483,8 @@ bool Unit::SetSwim(bool enable)
  */
 void Unit::SetCanFly(bool enable)
 {
+    _canFly = enable;
+
     bool isClientControlled = IsClientControlled();
 
     // The owning client ignores the spline packet for its own mover, so replay it once Fear/Confuse ends
