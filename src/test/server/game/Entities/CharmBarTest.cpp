@@ -16,6 +16,7 @@
 
 #include "CharmInfo.h"
 #include "Creature.h"
+#include "MovementGenerator.h"
 #include "Object.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
@@ -51,6 +52,9 @@ constexpr uint32 COOLDOWN_SPELL_ID = 61684;
 constexpr uint32 COOLDOWN_MS = 32000;
 constexpr uint32 TEST_AUTOCAST_SPELL_ID = 90721;
 constexpr uint32 TEST_NO_AUTOCAST_SPELL_ID = 90722;
+constexpr uint32 TEST_POSSESS_SPELL_1 = 90724;
+constexpr uint32 TEST_POSSESS_SPELL_2 = 90725;
+constexpr uint32 TEST_POSSESS_PASSIVE_SPELL = 90726;
 constexpr uint32 TEST_GUARDIAN_ENTRY = 510;
 constexpr uint32 TEST_PUPPET_ENTRY = 4277;
 constexpr uint32 TEST_PET_ENTRY = 90723;
@@ -185,6 +189,9 @@ protected:
     void SetUp() override
     {
         IntegrationTestFixture::SetUp();
+        if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
+            (new IdleMovementFactory())->RegisterSelf();
+
         CharmBarCapture::EnsureRegistered();
 
         _guardianProps.Id = 1561;
@@ -211,6 +218,8 @@ protected:
         CharmBarCapture::Capturing = false;
         CharmBarCapture::Sent.clear();
 
+        Charm->AttackStop();
+        Charm->CombatStop();
         Controller->SetGuidValue(UNIT_FIELD_CHARM, ObjectGuid::Empty);
         Controller->SetSocialForTest(nullptr);
 
@@ -254,6 +263,9 @@ protected:
 
         sSpellMgr->SetSpellInfoForTest(TEST_AUTOCAST_SPELL_ID, nullptr);
         sSpellMgr->SetSpellInfoForTest(TEST_NO_AUTOCAST_SPELL_ID, nullptr);
+        sSpellMgr->SetSpellInfoForTest(TEST_POSSESS_SPELL_1, nullptr);
+        sSpellMgr->SetSpellInfoForTest(TEST_POSSESS_SPELL_2, nullptr);
+        sSpellMgr->SetSpellInfoForTest(TEST_POSSESS_PASSIVE_SPELL, nullptr);
 
         ObjectAccessor::RemoveObject<Player>(Controller);
         GetTestMap()->GetObjectsStore().Remove<Creature>(Charm->GetGUID());
@@ -325,6 +337,12 @@ protected:
 
         WorldPacket packet(CharmBarCapture::Sent.front());
         packet >> bar.Guid;
+        if (!bar.Guid)
+        {
+            EXPECT_EQ(packet.rpos(), packet.size());
+            return bar;
+        }
+
         packet >> bar.Family;
         packet >> bar.Duration;
         packet >> bar.ReactState >> bar.CommandState >> bar.Flags;
@@ -553,4 +571,81 @@ TEST_F(CharmBarTest, PossessBarCarriesRemainingSummonDuration)
     Bar const bar = ReadBar();
     EXPECT_EQ(bar.Guid, puppet->GetGUID().GetRawValue());
     EXPECT_EQ(bar.Duration, TEST_PUPPET_DURATION_MS);
+}
+
+// Possessed creatures pack active spells with slot types 8..15, skip passive spells, and keep Attack on an empty slot 0
+// cppcheck-suppress syntaxError
+TEST_F(CharmBarTest, PossessCreateSpellsUsesSlotActionTypesAndSkipsPassives)
+{
+    SpellInfo* activeSpell1 = SpellInfoBuilder().WithId(TEST_POSSESS_SPELL_1).Build();
+    SpellInfo* activeSpell2 = SpellInfoBuilder().WithId(TEST_POSSESS_SPELL_2).Build();
+    SpellInfo* passiveSpell = SpellInfoBuilder().WithId(TEST_POSSESS_PASSIVE_SPELL)
+        .WithAttributes(SPELL_ATTR0_PASSIVE).Build();
+    sSpellMgr->SetSpellInfoForTest(TEST_POSSESS_SPELL_1, activeSpell1);
+    sSpellMgr->SetSpellInfoForTest(TEST_POSSESS_SPELL_2, activeSpell2);
+    sSpellMgr->SetSpellInfoForTest(TEST_POSSESS_PASSIVE_SPELL, passiveSpell);
+
+    Charm->m_spells[0] = 0;
+    Charm->m_spells[1] = TEST_POSSESS_SPELL_1;
+    Charm->m_spells[2] = TEST_POSSESS_PASSIVE_SPELL;
+    Charm->m_spells[3] = TEST_POSSESS_SPELL_2;
+    Charm->GetCharmInfo()->InitPossessCreateSpells();
+
+    EXPECT_EQ(Charm->GetCharmInfo()->GetActionBarEntry(0)->GetAction(), uint32(COMMAND_ATTACK));
+    EXPECT_EQ(Charm->GetCharmInfo()->GetActionBarEntry(0)->GetType(), ACT_COMMAND);
+    EXPECT_EQ(Charm->GetCharmInfo()->GetActionBarEntry(1)->GetAction(), TEST_POSSESS_SPELL_1);
+    EXPECT_EQ(uint32(Charm->GetCharmInfo()->GetActionBarEntry(1)->GetType()), 9u);
+    EXPECT_TRUE(Charm->GetCharmInfo()->GetActionBarEntry(1)->IsActionBarForSpell());
+    EXPECT_EQ(Charm->GetCharmInfo()->GetActionBarEntry(2)->GetAction(), 0u);
+    EXPECT_EQ(Charm->GetCharmInfo()->GetActionBarEntry(3)->GetAction(), TEST_POSSESS_SPELL_2);
+    EXPECT_EQ(uint32(Charm->GetCharmInfo()->GetActionBarEntry(3)->GetType()), 11u);
+    EXPECT_TRUE(Charm->GetCharmInfo()->GetActionBarEntry(3)->IsActionBarForSpell());
+    EXPECT_TRUE(Charm->GetCharmInfo()->RemoveSpellFromActionBar(TEST_POSSESS_SPELL_2));
+    EXPECT_EQ(Charm->GetCharmInfo()->GetActionBarEntry(3)->GetAction(), 0u);
+
+    Charm->m_spells[0] = TEST_POSSESS_SPELL_1;
+    Charm->m_spells[1] = TEST_POSSESS_PASSIVE_SPELL;
+    Charm->m_spells[2] = TEST_POSSESS_SPELL_2;
+    Charm->m_spells[3] = 0;
+    Charm->GetCharmInfo()->InitPossessCreateSpells();
+
+    Controller->SetGuidValue(UNIT_FIELD_CHARM, Charm->GetGUID());
+    CharmBarCapture::Sent.clear();
+    Controller->PossessSpellInitialize();
+
+    Bar const bar = ReadBar();
+    EXPECT_EQ(bar.ActionBar[0], MAKE_UNIT_ACTION_BUTTON(TEST_POSSESS_SPELL_1, 8));
+    EXPECT_EQ(UNIT_ACTION_BUTTON_ACTION(bar.ActionBar[1]), 0u);
+    EXPECT_EQ(bar.ActionBar[2], MAKE_UNIT_ACTION_BUTTON(TEST_POSSESS_SPELL_2, 10));
+}
+
+// Ending a charm or possession restores the active pet bar instead of clearing it
+// cppcheck-suppress syntaxError
+TEST_F(CharmBarTest, RemoveCharmedByRestoresPetBarWhenPetRemains)
+{
+    TestCharmPet* pet = SpawnPet(90719, TEST_PET_ENTRY);
+    Controller->SetCharm(Charm, true);
+
+    CharmBarCapture::Sent.clear();
+    Charm->RemoveCharmedBy(Controller);
+
+    Bar const bar = ReadBar();
+    EXPECT_EQ(bar.Guid, pet->GetGUID().GetRawValue());
+    EXPECT_EQ(bar.Family, TEST_PET_FAMILY);
+}
+
+// Ending a charm or possession restores a controllable guardian bar instead of clearing it
+// cppcheck-suppress syntaxError
+TEST_F(CharmBarTest, RemoveCharmedByRestoresGuardianBarWhenGuardianRemains)
+{
+    TestCharmGuardian* guardian = SpawnGuardian(90720, TEST_GUARDIAN_ENTRY, TEMPSUMMON_TIMED_DESPAWN,
+        TEST_SUMMON_DURATION_MS);
+    Controller->SetCharm(Charm, true);
+
+    CharmBarCapture::Sent.clear();
+    Charm->RemoveCharmedBy(Controller);
+
+    Bar const bar = ReadBar();
+    EXPECT_EQ(bar.Guid, guardian->GetGUID().GetRawValue());
+    EXPECT_EQ(bar.Duration, TEST_SUMMON_DURATION_MS);
 }

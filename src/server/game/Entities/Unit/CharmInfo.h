@@ -77,7 +77,8 @@ struct UnitActionBarEntry
     [[nodiscard]] bool IsActionBarForSpell() const
     {
         ActiveStates Type = GetType();
-        return Type == ACT_DISABLED || Type == ACT_ENABLED || Type == ACT_PASSIVE;
+        return Type == ACT_DISABLED || Type == ACT_ENABLED || Type == ACT_PASSIVE
+            || (uint8(Type) >= 8 && uint8(Type) < 8 + MAX_SPELL_CONTROL_BAR);
     }
 
     void SetActionAndType(uint32 action, ActiveStates type)
