@@ -73,7 +73,7 @@ namespace
 
     struct ForceRootEvent
     {
-        Player* Receiver = nullptr;
+        ObjectGuid ReceiverGuid;
         ObjectGuid UnitGuid;
         uint32 Counter = 0;
         std::size_t ControlUpdateCount = 0;
@@ -124,7 +124,8 @@ namespace
                 ObjectGuid guid;
                 copy >> guid.ReadAsPacked();
                 uint32 counter = copy.read<uint32>();
-                ForceRoots.push_back(ForceRootEvent{ session->GetPlayer(), guid, counter, ControlUpdates.size() });
+                ForceRoots.push_back(ForceRootEvent{ session->GetPlayer()->GetGUID(), guid, counter,
+                    ControlUpdates.size() });
             }
         }
 
@@ -593,7 +594,7 @@ TEST_F(ControlledUnitSpeedFearTest, CharmerRootedDuringPossessCanTurnAfterIt)
     EXPECT_FALSE(Controller->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
     ASSERT_EQ(ControlledUnitPacketCapture::ForceRoots.size(), 1u);
     ForceRootEvent const& root = ControlledUnitPacketCapture::ForceRoots[0];
-    EXPECT_EQ(root.Receiver, Controller);
+    EXPECT_EQ(root.ReceiverGuid, Controller->GetGUID());
     EXPECT_EQ(root.UnitGuid, Controller->GetGUID());
     ASSERT_GE(root.ControlUpdateCount, 2u);
     EXPECT_EQ(ControlledUnitPacketCapture::ControlUpdates[root.ControlUpdateCount - 1].Receiver, Controller);
@@ -629,7 +630,7 @@ TEST_F(ControlledUnitSpeedFearTest, CharmedPlayerRootedDuringCharmCanTurnAfterIt
     EXPECT_FALSE(Victim->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
     ASSERT_EQ(ControlledUnitPacketCapture::ForceRoots.size(), 1u);
     ForceRootEvent const& root = ControlledUnitPacketCapture::ForceRoots[0];
-    EXPECT_EQ(root.Receiver, Victim);
+    EXPECT_EQ(root.ReceiverGuid, Victim->GetGUID());
     EXPECT_EQ(root.UnitGuid, Victim->GetGUID());
     ASSERT_EQ(root.ControlUpdateCount, 1u);
     EXPECT_EQ(ControlledUnitPacketCapture::ControlUpdates[0].Receiver, Victim);
