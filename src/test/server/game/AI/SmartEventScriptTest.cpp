@@ -226,7 +226,7 @@ TEST_F(SmartEventScriptTest, DelayedRowIsSkippedOnceNobodyIsLeft)
     AddRow(0, TEST_DELAY, SPELL_DELAYED);
 
     GetTestMap()->TriggerEvent(TEST_EVENT, Tester, Tester);
-    ObjectAccessor::RemoveObject<Player>(Tester);
+    Tester->RemoveFromWorld();
 
     GetTestMap()->Events.Update(TEST_DELAY);
     EXPECT_TRUE(Tester->HasAura(SPELL_DELAYED));
