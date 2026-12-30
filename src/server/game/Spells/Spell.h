@@ -535,7 +535,7 @@ public:
     static void SendCastResult(Player* caster, SpellInfo const* spellInfo, uint8 castCount, SpellCastResult result,
         SpellCustomErrors customError = SPELL_CUSTOM_ERROR_NONE, uint32* param1 = nullptr, uint32* param2 = nullptr);
     void SendCastResult(SpellCastResult result, uint32* param1 = nullptr, uint32* param2 = nullptr);
-    void SendPetCastResult(SpellCastResult result);
+    void SendPetCastResult(SpellCastResult result, uint32* param1 = nullptr, uint32* param2 = nullptr);
     void SendSpellStart();
     void SendSpellGo();
 
@@ -601,6 +601,7 @@ public:
     [[nodiscard]] bool IsFromPreDeathAura() const { return _fromPreDeathAura; }
     void SetFromClient(bool fromClient = true) { _fromClient = fromClient; }
     [[nodiscard]] bool IsFromClient() const { return _fromClient; }
+    void SetFromController(bool fromController = true) { _fromController = fromController; }
     bool IsChannelActive() const { return m_caster->GetUInt32Value(UNIT_CHANNEL_SPELL) != 0; }
     bool IsAutoActionResetSpell() const;
     bool IsIgnoringCooldowns() const;
@@ -888,6 +889,7 @@ public:
 
  private:
     uint32 _castResultParam = 0;    // first extra value of a cast result that a script returns
+    bool _fromController = false;
 };
 
 namespace Acore

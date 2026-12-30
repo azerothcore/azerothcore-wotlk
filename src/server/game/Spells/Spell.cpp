@@ -5377,6 +5377,19 @@ void Spell::SendCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/,
     if (result == SPELL_CAST_OK)
         return;
 
+    if (_fromController)
+    {
+        if (HasTriggeredCastFlag(TRIGGERED_DONT_REPORT_CAST_ERROR) || result == SPELL_FAILED_DONT_REPORT)
+            return;
+
+        // Only vehicles and possessed units report an interrupted cast to the controller
+        if (result == SPELL_FAILED_INTERRUPTED && !unitCaster->isPossessed() && !unitCaster->IsVehicle())
+            return;
+
+        SendPetCastResult(result, param1, param2);
+        return;
+    }
+
     if (!unitCaster->IsPlayer() || (unitCaster->IsCharmed() && !_fromClient))
         return;
 
@@ -5390,7 +5403,7 @@ void Spell::SendCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/,
     SendCastResult(unitCaster->ToPlayer(), m_spellInfo, m_cast_count, result, m_customError, param1, param2);
 }
 
-void Spell::SendPetCastResult(SpellCastResult result)
+void Spell::SendPetCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/, uint32* param2 /*= nullptr*/)
 {
     Unit* unitCaster = m_caster->ToUnit();
     if (!unitCaster)
@@ -5404,11 +5417,11 @@ void Spell::SendPetCastResult(SpellCastResult result)
         return;
 
     Player* player = owner->ToPlayer();
-    if (!player)
+    if (!player || player->GetSession()->PlayerLoading())
         return;
 
     WorldPacket data(SMSG_PET_CAST_FAILED, 1 + 4 + 1);
-    WriteCastResultInfo(data, player, m_spellInfo, m_cast_count, result, m_customError);
+    WriteCastResultInfo(data, player, m_spellInfo, m_cast_count, result, m_customError, param1, param2);
 
     player->SendDirectMessage(&data);
 }

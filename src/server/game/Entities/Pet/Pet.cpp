@@ -29,6 +29,7 @@
 #include "Player.h"
 #include "QueryHolder.h"
 #include "ScriptMgr.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
@@ -859,7 +860,11 @@ void Pet::CastPendingSpell()
     charmInfo->SetIsReturning(false);
     charmInfo->SaveStayPosition(true);
 
-    CastSpell(tempSpellTarget, tempSpell, false);
+    SpellCastTargets targets;
+    targets.SetUnitTarget(tempSpellTarget);
+    Spell* spell = new Spell(this, spellInfo, TRIGGERED_NONE);
+    spell->SetFromController();
+    spell->prepare(&targets);
     m_tempspell = 0;
     m_tempspellTarget = ObjectGuid::Empty;
 

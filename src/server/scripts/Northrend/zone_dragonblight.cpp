@@ -831,7 +831,7 @@ class spell_q12237_rescue_villager : public SpellScript
 
         if (result != SPELL_CAST_OK)
         {
-            Spell::SendCastResult(owner, GetSpellInfo(), 0, result, extension);
+            SetCustomCastResultMessage(extension);
             return result;
         }
 
@@ -876,7 +876,7 @@ class spell_q12237_drop_off_villager : public SpellScript
 
         if (result != SPELL_CAST_OK)
         {
-            Spell::SendCastResult(master, GetSpellInfo(), 0, result, extension);
+            SetCustomCastResultMessage(extension);
             return result;
         }
 
