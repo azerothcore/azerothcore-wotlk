@@ -1413,6 +1413,12 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->RangeEntry = sSpellRangeStore.LookupEntry(164); // "Catapult Range"
     });
 
+    // Frostbolt Volley (Kel'Thuzad): still goes out while his kicked Frostbolt has the frost school locked
+    ApplySpellFix({ 28479, 55807 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->PreventionType = SPELL_PREVENTION_TYPE_NONE;
+    });
+
     // Boulder (Demolisher)
     ApplySpellFix({ 50999 }, [](SpellInfo* spellInfo)
     {

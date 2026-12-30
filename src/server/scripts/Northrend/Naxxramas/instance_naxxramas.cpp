@@ -514,6 +514,14 @@ public:
         }
     }
 
+    // The Undying and The Immortal: any death during a boss fight counts, whatever caused it. Deaths on trash don't
+    void OnUnitDeath(Unit* unit) override
+    {
+        Player* player = unit->ToPlayer();
+        if (player && !player->IsGameMaster() && IsEncounterInProgress())
+            StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
+    }
+
     void SetData(uint32 id, uint32 data) override
     {
         switch (id)
