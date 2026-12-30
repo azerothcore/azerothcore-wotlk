@@ -18,6 +18,7 @@
 #include "Vehicle.h"
 #include "AreaDefines.h"
 #include "BattlefieldWG.h"
+#include "Group.h"
 #include "Log.h"
 #include "MoveSplineInit.h"
 #include "ObjectMgr.h"
@@ -562,6 +563,11 @@ bool Vehicle::AddPassenger(Unit* unit, int8 seatId, bool createdSeated)
 
     // Remove parachute on vehicle switch
     unit->RemoveAurasDueToSpell(VEHICLE_SPELL_PARACHUTE);
+
+    if (Player* player = unit->ToPlayer())
+        if (player->GetGroup())
+            player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS | GROUP_UPDATE_FLAG_VEHICLE_SEAT);
+
     return true;
 }
 
@@ -611,6 +617,10 @@ void Vehicle::RemovePassenger(Unit* unit)
         else
             unit->m_movementInfo.transport = _me->m_movementInfo.transport;
     }
+
+    if (Player* player = unit->ToPlayer())
+        if (player->GetGroup())
+            player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS | GROUP_UPDATE_FLAG_VEHICLE_SEAT);
 
     // only for flyable vehicles
     if (canFly && !_me->GetInstanceId() && unit->IsPlayer() && !(unit->ToPlayer()->GetDelayedOperations() & DELAYED_VEHICLE_TELEPORT) && _me->GetEntry() != 30275 /*NPC_WILD_WYRM*/)

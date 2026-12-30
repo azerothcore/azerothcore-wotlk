@@ -77,6 +77,8 @@ public:
     void SendTotemCreated(Player* owner, uint32 duration) const;
 
 private:
+    void UnSummonAfterBatch();
+
     TempSummonType m_type;
     uint32 m_timer;
     uint32 m_lifetime;

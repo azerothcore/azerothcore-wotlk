@@ -25,6 +25,7 @@
 #include "DBCStructure.h"
 #include "Duration.h"
 #include "EnumFlag.h"
+#include "GameTime.h"
 #include "GroupReference.h"
 #include "InstanceSaveMgr.h"
 #include "Item.h"
@@ -1322,7 +1323,8 @@ public:
     InventoryResult CanEquipUniqueItem(ItemTemplate const* itemProto, uint8 except_slot = NULL_SLOT, uint32 limit_count = 1) const;
     [[nodiscard]] InventoryResult CanUnequipItems(uint32 item, uint32 count) const;
     [[nodiscard]] InventoryResult CanUnequipItem(uint16 src, bool swap) const;
-    InventoryResult CanBankItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* pItem, bool swap, bool not_loading = true) const;
+    InventoryResult CanBankItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* pItem, bool swap,
+        bool not_loading = true, uint32 count = 0) const;
     InventoryResult CanUseItem(Item* pItem, bool not_loading = true) const;
     [[nodiscard]] bool HasItemTotemCategory(uint32 TotemCategory) const;
     bool IsTotemCategoryCompatiableWith(ItemTemplate const* pProto, uint32 requiredTotemCategoryId) const;
@@ -1647,7 +1649,16 @@ public:
     void RegenerateAll();
     void Regenerate(Powers power);
     void RegenerateHealth();
-    void setRegenTimerCount(uint32 time) {m_regenTimerCount = time;}
+    void setRegenTimerCount(uint32 time)
+    {
+        m_regenTimerCount = time;
+        _regenTimerCountTime = GameTime::GetGameTimeMS().count();
+    }
+    // game time (ms) of the next 2 s regen tick
+    [[nodiscard]] uint64 GetNextRegenTick() const
+    {
+        return _regenTimerCountTime + 2000 - std::min<uint32>(m_regenTimerCount, 2000);
+    }
     void setWeaponChangeTimer(uint32 time) {m_weaponChangeTimer = time;}
     void RestartRangedTimer();
 
@@ -2559,6 +2570,8 @@ public:
     [[nodiscard]] uint8 GetSubGroup() const { return m_group.getSubGroup(); }
     [[nodiscard]] uint32 GetGroupUpdateFlag() const { return m_groupUpdateMask; }
     void SetGroupUpdateFlag(uint32 flag) { m_groupUpdateMask |= flag; }
+    // Unit reported in this member's party pet fields (active charm if any, otherwise own pet)
+    [[nodiscard]] Unit* GetGroupPet() const;
     [[nodiscard]] uint64 GetAuraUpdateMaskForRaid() const { return m_auraRaidUpdateMask; }
     void SetAuraUpdateMaskForRaid(uint8 slot) { m_auraRaidUpdateMask |= (uint64(1) << slot); }
     // Aura list last sent to out-of-range group members in SMSG_PARTY_MEMBER_STATS
@@ -2566,6 +2579,12 @@ public:
     void SetSentPartyAuras(PartyMemberAuraList const& auras) { _sentPartyAuras = auras; }
     // The next update resends every entry, clearing what the viewers may still hold
     void ResetSentPartyAuras() { _sentPartyAuras.fill(PARTY_MEMBER_AURA_UNKNOWN); }
+    // Aura list last sent for the pet fields to out-of-range group members in SMSG_PARTY_MEMBER_STATS
+    [[nodiscard]] PartyMemberAuraList const& GetSentPartyPetAuras() const { return _sentPartyPetAuras; }
+    void SetSentPartyPetAuras(PartyMemberAuraList const& auras) { _sentPartyPetAuras = auras; }
+    void ResetSentPartyPetAuras() { _sentPartyPetAuras.fill(PARTY_MEMBER_AURA_UNKNOWN); }
+    // Another unit stands in the pet fields now
+    void ResendGroupPet();
     // On joining a group: the next update resends this player's and its pet's whole aura lists
     void ResendPartyAuras();
     Player* GetNextRandomRaidMember(float radius);
@@ -3070,7 +3089,9 @@ protected:
     bool m_needZoneUpdate;
 
 private:
+    uint64 _regenTimerCountTime{0}; // game time of the last m_regenTimerCount update
     PartyMemberAuraList _sentPartyAuras;
+    PartyMemberAuraList _sentPartyPetAuras;
     std::vector<uint64> _deletedEquipmentSets;
 
     /// Leaves only the highest known rank active, returns false if the client needs no learn packet

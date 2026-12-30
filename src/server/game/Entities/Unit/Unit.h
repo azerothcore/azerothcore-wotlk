@@ -38,6 +38,7 @@
 #include <boost/container/flat_map.hpp>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -520,6 +521,24 @@ struct CalcDamageInfo
     MeleeHitOutcome hitOutCome;  /// @todo: remove this field (need use TargetState)
 };
 
+// A melee swing that waits for its batch boundary (see SpellBatching.h)
+struct BatchedSwing
+{
+    uint32 Id;
+    ObjectGuid VictimGuid;
+    WeaponAttackType AttackType;
+    bool SittingVictim;
+    bool NextSwingQueued;        // a next-swing spell was queued at the swing (dual-wield miss penalty)
+    uint64 SwingTime;            // game time (ms)
+
+    // rolled at the swing, so that a weapon change before the boundary does not change its damage
+    struct
+    {
+        uint32 SchoolMask;
+        uint32 Damage;
+    } Weapon[MAX_ITEM_PROTO_DAMAGES];
+};
+
 // Spell damage info structure based on structure sending in SMSG_SPELLNONMELEEDAMAGELOG opcode
 struct SpellNonMeleeDamage
 {
@@ -978,6 +997,7 @@ public:
     [[nodiscard]] bool IsInDuelWith(Unit const* target) const;
     // Extra attacks and procs of the hit that ended a duel are not part of it, even if the players are enemies
     [[nodiscard]] bool HasJustEndedDuelWith(Unit const* target) const;
+    [[nodiscard]] ObjectGuid GetEndedDuelOpponent() const { return _endedDuelOpponentGuid; }
     void SetEndedDuelOpponent(ObjectGuid const& opponentGuid) { _endedDuelOpponentGuid = opponentGuid; }
     // Whether the units of two players can fight each other now, without a look at stealth or range
     [[nodiscard]] bool CanFightPlayerUnit(Unit const* target) const;
@@ -1008,6 +1028,17 @@ public:
     [[nodiscard]] ObjectGuid const& GetLastDamagedTargetGuid() const { return _lastDamagedTargetGuid; }
 
     void AttackerStateUpdate (Unit* victim, WeaponAttackType attType = BASE_ATTACK, bool extra = false, bool ignoreCasting = false);
+    // resolves a player's swing on its batch boundary, unless it was dropped; false: it waits for the next update
+    bool ResolveBatchedSwing(uint32 swingId);
+    // a next-swing spell (Heroic Strike) waits for the swing; one that already swung no longer counts
+    [[nodiscard]] bool HasQueuedNextSwingSpell() const;
+
+    // Hits of this unit that wait for their batch boundary (see SpellBatching.h)
+    void AddBatchedSpell(Spell* spell) { _batchedSpells.push_back(spell); }
+    void RemoveBatchedSpell(Spell* spell) { std::erase(_batchedSpells, spell); }
+    [[nodiscard]] bool HasBatchedSpells() const { return !_batchedSpells.empty(); }
+    void DropBatchedSwings(ObjectGuid victimGuid);
+    void DropBatchedHostileHits();
 
     // Weapons systems
     [[nodiscard]] bool haveOffhandWeapon() const;
@@ -1080,17 +1111,7 @@ public:
     [[nodiscard]] bool IsInSanctuary() const { return HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_SANCTUARY); }
     [[nodiscard]] bool IsPvP() const { return HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_PVP); }
     [[nodiscard]] bool IsFFAPvP() const { return HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP); }
-    void SetPvP(bool state)
-    {
-        if (state)
-            SetByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_PVP);
-        else
-            RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_PVP);
-
-        if (IsTotem())
-            for (Unit* controlled : m_Controlled)
-                controlled->SetPvP(state);
-    }
+    void SetPvP(bool state);
     // Sets or removes the flag on this unit and on the creatures that follow its PvP state
     void SetPvPStateFlag(UnitPVPStateFlags flag, bool state);
 
@@ -1299,7 +1320,7 @@ public:
     uint32 CalculateDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, uint8 itemDamagesMask = 0);
     virtual void CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, float& minDamage, float& maxDamage, uint8 damageIndex = 0) = 0;
     void CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType = BASE_ATTACK,
-        const bool sittingVictim = false, Spell* meleeSpell = nullptr);
+        const bool sittingVictim = false, Spell* meleeSpell = nullptr, BatchedSwing const* batchedSwing = nullptr);
     void CalculateSpellDamageTaken(SpellNonMeleeDamage* damageInfo, int32 damage, SpellInfo const* spellInfo, WeaponAttackType attackType = BASE_ATTACK, bool crit = false);
     float CalculateDefaultCoefficient(SpellInfo const* spellInfo, DamageEffectType damagetype) const;
 
@@ -1345,6 +1366,8 @@ public:
 
     [[nodiscard]] Unit* GetCharmer() const;
     [[nodiscard]] Unit* GetCharm() const;
+    // For the group of every player whose party frame shows this unit as the pet
+    void SetGroupPetUpdateFlag(uint32 flag) const;
     [[nodiscard]] Unit* GetCharmerOrOwner() const { return GetCharmerGUID() ? GetCharmer() : GetOwner(); }
     [[nodiscard]] Unit* GetCharmerOrOwnerOrSelf() const
     {
@@ -1650,7 +1673,9 @@ public:
 
     // set withDelayed to true to interrupt delayed spells too
     // delayed+channeled spells are always interrupted
-    void InterruptNonMeleeSpells(bool withDelayed, uint32 spellid = 0, bool withInstant = true, bool bySelf = false);
+    // withBatched false: a spell already cast that waits for its spell batch still lands
+    void InterruptNonMeleeSpells(bool withDelayed, uint32 spellid = 0, bool withInstant = true, bool bySelf = false,
+        bool withBatched = true);
 
     // target dependent range checks
     float GetSpellMaxRangeForTarget(Unit const* target, SpellInfo const* spellInfo) const;
@@ -1660,7 +1685,8 @@ public:
     [[nodiscard]] uint32 GetInterruptMask() const { return m_interruptMask; }
     void AddInterruptMask(uint32 mask) { m_interruptMask |= mask; }
     void UpdateInterruptMask();
-    void InterruptSpell(CurrentSpellTypes spellType, bool withDelayed = true, bool withInstant = true, bool bySelf = false);
+    void InterruptSpell(CurrentSpellTypes spellType, bool withDelayed = true, bool withInstant = true,
+        bool bySelf = false, bool withBatched = true);
     bool isSpellBlocked(Unit* victim, SpellInfo const* spellProto, WeaponAttackType attackType = BASE_ATTACK);
     void FinishSpell(CurrentSpellTypes spellType, bool ok = true);
 
@@ -2162,7 +2188,7 @@ public:
     float m_modAttackSpeedPct[3];
 
     SpellImmuneStorage m_spellImmune;
-    uint32 m_lastSanctuaryTime;
+    uint64 m_lastSanctuaryTime;
 
     // Spell id and effect index, resolved through SpellMgr on use: `.reload spell_pet_auras` frees every PetAura
     typedef std::set<std::pair<uint32 /*spellId*/, uint8 /*effIndex*/>> PetAuraSet;
@@ -2292,6 +2318,12 @@ protected:
     bool _instantCast;
 
 private:
+    void QueueBatchedSwing(Unit const* victim, WeaponAttackType attType, bool sittingVictim, bool nextSwingQueued);
+    // the hit roll, absorbs and the swing shown; its damage and procs follow in FinishMeleeHit
+    void StartMeleeHit(Unit* victim, CalcDamageInfo& damageInfo, WeaponAttackType attType, bool sittingVictim,
+        Spell* meleeSpell = nullptr, BatchedSwing const* batchedSwing = nullptr);
+    void FinishMeleeHit(CalcDamageInfo& damageInfo);
+
     std::vector<AuraApplication*> _procAuras;
     uint32 _procFlagsMask = 0;
     uint32 _procAurasGeneration = 0;
@@ -2356,6 +2388,11 @@ private:
     bool _vehicleExitVoluntary{false}; // set by ExitVehicle while the CONTROL_VEHICLE aura removal runs _ExitVehicle
 
     uint32 _lastExtraAttackSpell;
+    std::vector<Spell*> _batchedSpells;
+    std::vector<BatchedSwing> _batchedSwings;
+    uint32 _lastBatchedSwingId{0};
+    uint64 _lastBatchedSwingTime{0}; // game time a batched swing last resolved
+    std::optional<bool> _batchedSwingNextSwingQueued; // set while a batched swing resolves
     std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
     ObjectGuid _lastDamagedTargetGuid;
     ObjectGuid _endedDuelOpponentGuid; ///< set until the next update when a duel ends

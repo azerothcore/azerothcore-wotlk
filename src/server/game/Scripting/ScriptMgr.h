@@ -249,6 +249,9 @@ public: /* GameObjectScript */
 public: /* AreaTriggerScript */
     bool OnAreaTrigger(Player* player, AreaTrigger const* trigger);
 
+public: /* EventScript */
+    void OnEventTrigger(WorldObject* object, WorldObject* invoker, uint32 eventId);
+
 public: /* BattlegroundScript */
     Battleground* CreateBattleground(BattlegroundTypeId typeId);
 

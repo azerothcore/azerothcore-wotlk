@@ -926,6 +926,7 @@ public:
             if (creature->IsAlive())                            // dead creature will reset movement generator at respawn
             {
                 creature->setDeathState(DeathState::JustDied);
+                creature->DestroyForVisiblePlayers(false);
                 creature->Respawn();
             }
         }
@@ -1074,6 +1075,7 @@ public:
             if (creature->IsAlive())                            // dead creature will reset movement generator at respawn
             {
                 creature->setDeathState(DeathState::JustDied);
+                creature->DestroyForVisiblePlayers(false);
                 creature->Respawn();
             }
 
@@ -1146,6 +1148,7 @@ public:
         if (creature->IsAlive())                                // dead creature will reset movement generator at respawn
         {
             creature->setDeathState(DeathState::JustDied);
+            creature->DestroyForVisiblePlayers(false);
             creature->Respawn();
         }
 

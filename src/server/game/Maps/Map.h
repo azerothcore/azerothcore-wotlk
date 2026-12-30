@@ -361,6 +361,10 @@ public:
     void ScriptsStart(std::map<uint32, std::multimap<uint32, ScriptInfo> > const& scripts, uint32 id, Object* source, Object* target);
     void ScriptCommandStart(ScriptInfo const& script, uint32 delay, Object* source, Object* target);
 
+    // Runs everything scripted for an event of a gameobject, a spell effect or a taxi path node.
+    // target is what the event happened to, invoker is what caused it. One of them can be nullptr, asserts if both are.
+    void TriggerEvent(uint32 eventId, WorldObject* invoker, WorldObject* target);
+
     CreatureGroupHolderType CreatureGroupHolder;
 
     void UpdateIteratorBack(Player* player);
