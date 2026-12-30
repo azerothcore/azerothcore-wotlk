@@ -134,7 +134,7 @@ int main(int argc, char** argv)
     // This prevents realms from appearing online in the realm list when no worldserver is actually running.
     LoginDatabase.DirectExecute("UPDATE realmlist SET flag = flag | {}, population = 0", REALM_FLAG_OFFLINE);
 
-    // The realm list leaves these realms out until their worldserver is ready.
+    // The realm list leaves out realms with both flags, their worldserver is loading or was stopped while loading.
     // Has to be checked before the list is loaded, a realm could get ready in between.
     bool const hasLoadingRealm = LoginDatabase.Query("SELECT 1 FROM realmlist WHERE flag = {} LIMIT 1",
         REALM_FLAG_VERSION_MISMATCH | REALM_FLAG_OFFLINE) != nullptr;
@@ -154,14 +154,16 @@ int main(int argc, char** argv)
         {
             LOG_ERROR("server.authserver", "No valid realms specified. Possible reasons:");
             LOG_ERROR("server.authserver", "- the realmlist table of the auth database is empty");
-            LOG_ERROR("server.authserver", "- every realm has flag 3 (REALM_FLAG_VERSION_MISMATCH | REALM_FLAG_OFFLINE), which the realm list "
-                "query excludes, and RealmsStateUpdateDelay is 0. Reset it with: UPDATE realmlist SET flag = 0 WHERE id = <realm id>;");
-            LOG_ERROR("server.authserver", "- no realm address could be resolved, see the resolver errors logged above");
+            LOG_ERROR("server.authserver", "- RealmsStateUpdateDelay is 0 and every realm has flag 3 "
+                "(REALM_FLAG_VERSION_MISMATCH | REALM_FLAG_OFFLINE), which the realm list query excludes. "
+                "Set the delay above 0, so that the realm can show up once it is ready");
+            LOG_ERROR("server.authserver", "- no realm address could be resolved, "
+                "see the resolver errors logged above");
             return 1;
         }
 
-        LOG_WARN("server.authserver", "No realm is ready yet, a worldserver is still loading or was stopped while loading. "
-            "The realm shows up in the realm list once its worldserver is ready.");
+        LOG_WARN("server.authserver", "No realm is ready yet, a worldserver is still loading "
+            "or was stopped while loading. Players can join once the worldserver is ready.");
     }
 
     // Stop auth server if dry run
