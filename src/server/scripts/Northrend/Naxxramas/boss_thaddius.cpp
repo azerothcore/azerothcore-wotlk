@@ -104,7 +104,8 @@ enum Events
 
 enum Misc
 {
-    ACTION_SUMMON_DIED                  = 2,
+    ACTION_STALAGG_DIED                 = 1,
+    ACTION_FEUGEN_DIED                  = 2,
     ACTION_RESTORE                      = 3,
     GO_TESLA_COIL_LEFT                  = 181478,
     GO_TESLA_COIL_RIGHT                 = 181477,
@@ -142,12 +143,13 @@ public:
 
         void DoAction(int32 param) override
         {
-            if (param == ACTION_SUMMON_DIED)
+            if (param == ACTION_STALAGG_DIED || param == ACTION_FEUGEN_DIED)
             {
                 if (summonTimer)
                 {
+                    // the overload is timed from Stalagg's fall, also when he fell first
+                    reviveTimer = param == ACTION_STALAGG_DIED ? 1 : summonTimer;
                     summonTimer = 0;
-                    reviveTimer = 1;
                     return;
                 }
                 summonTimer = 1;
@@ -249,7 +251,7 @@ public:
             if (reviveTimer)
             {
                 reviveTimer += diff;
-                if (reviveTimer >= 11000)
+                if (reviveTimer >= RAID_MODE<uint32>(11500, 11100))
                 {
                     summons.DoForAllSummons([](WorldObject* summon)
                     {
@@ -429,12 +431,12 @@ public:
             }
             if (me->GetEntry() == NPC_STALAGG)
             {
-                events.ScheduleEvent(EVENT_MINION_POWER_SURGE, 10s);
+                events.ScheduleEvent(EVENT_MINION_POWER_SURGE, 10s, 11500ms);
                 Talk(SAY_STAL_AGGRO);
             }
             else
             {
-                events.ScheduleEvent(EVENT_MINION_STATIC_FIELD, 5s);
+                events.ScheduleEvent(EVENT_MINION_STATIC_FIELD, 5s, 6500ms);
                 Talk(SAY_FEUG_AGGRO);
             }
             events.ScheduleEvent(EVENT_MINION_CHECK_DISTANCE, 5s);
@@ -501,8 +503,7 @@ public:
             Talk(me->GetEntry() == NPC_STALAGG ? SAY_STAL_DEATH : SAY_FEUG_DEATH);
             Talk(me->GetEntry() == NPC_STALAGG ? EMOTE_STAL_DEATH : EMOTE_FEUG_DEATH);
 
-            if (Creature* thaddius = instance->GetCreature(DATA_THADDIUS_BOSS))
-                thaddius->AI()->DoAction(ACTION_SUMMON_DIED);
+            ReportDeath();
 
             me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
             me->RemoveAllAuras();
@@ -518,8 +519,13 @@ public:
             // covers deaths that bypass DamageTaken (e.g. .die command via Unit::Kill);
             // the overload KillSelf() arrives with isFeignDeath still set, so it can't double-fire
             if (!isFeignDeath)
-                if (Creature* thaddius = instance->GetCreature(DATA_THADDIUS_BOSS))
-                    thaddius->AI()->DoAction(ACTION_SUMMON_DIED);
+                ReportDeath();
+        }
+
+        void ReportDeath()
+        {
+            if (Creature* thaddius = instance->GetCreature(DATA_THADDIUS_BOSS))
+                thaddius->AI()->DoAction(me->GetEntry() == NPC_STALAGG ? ACTION_STALAGG_DIED : ACTION_FEUGEN_DIED);
         }
 
         void KilledUnit(Unit* who) override
@@ -562,11 +568,11 @@ public:
             {
                 case EVENT_MINION_POWER_SURGE:
                     me->CastSpell(me, SPELL_POWER_SURGE, false);
-                    events.Repeat(19s);
+                    events.Repeat(25500ms, 30800ms);
                     break;
                 case EVENT_MINION_STATIC_FIELD:
                     me->CastSpell(me, SPELL_STATIC_FIELD, false);
-                    events.Repeat(3s);
+                    events.Repeat(RAID_MODE(6500ms, 6100ms));
                     break;
                 case EVENT_MINION_MAGNETIC_PULL:
                     events.Repeat(RAID_MODE(21000ms, 20600ms));

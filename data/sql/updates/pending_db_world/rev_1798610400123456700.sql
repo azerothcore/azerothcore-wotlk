@@ -644,3 +644,8 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 DELETE FROM `spell_script_names` WHERE `spell_id` = 54485 AND `ScriptName` = 'spell_thaddius_magnetic_pull_jump';
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
 (54485, 'spell_thaddius_magnetic_pull_jump');
+
+-- Thaddius (15928), Feugen (15930), Stalagg (15929), Fallout Slime (16290): 25-man speeds, the same as in 10-man
+UPDATE `creature_template` SET `speed_run` = 1.42857, `VerifiedBuild` = 46368 WHERE `entry` = 29448;
+UPDATE `creature_template` SET `speed_walk` = 0.8, `VerifiedBuild` = 46368 WHERE `entry` IN (29446, 29447);
+UPDATE `creature_template` SET `speed_walk` = 1, `VerifiedBuild` = 46368 WHERE `entry` = 29388;
