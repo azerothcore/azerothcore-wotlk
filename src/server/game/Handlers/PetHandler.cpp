@@ -469,7 +469,8 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                         }
                     }
 
-                    if (pet->GetGUID() == guid1 && spell->GetCaster() != GetPlayer())
+                    // A retried order comes with the unit's own guid, only the selected unit reports a failure
+                    if (pet == GetPlayer()->GetFirstControlled() && spell->GetCaster() != GetPlayer())
                         spell->SetFromController();
 
                     spell->prepare(&(spell->m_targets));
