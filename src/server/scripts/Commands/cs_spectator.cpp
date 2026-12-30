@@ -20,6 +20,7 @@
 #include "Chat.h"
 #include "CommandScript.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "RBAC.h"
 
 using namespace Acore::ChatCommands;
@@ -82,7 +83,7 @@ public:
         }
 
         //player->SetIsSpectator(false);
-        player->TeleportToEntryPoint();
+        player->GetMovementMgr().TeleportToEntryPoint();
         return true;
     }
 

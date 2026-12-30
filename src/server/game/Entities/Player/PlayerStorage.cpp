@@ -53,6 +53,7 @@
 #include "Pet.h"
 #include "PetitionMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "QueryHolder.h"
 #include "QuestDef.h"
 #include "RBAC.h"
@@ -5507,7 +5508,7 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
 
     UpdatePositionData();
 
-    SaveRecallPosition();
+    _movementMgr->SaveRecallPosition();
 
     time_t now = GameTime::GetGameTime().count();
     time_t logoutTime = time_t(fields[27].Get<uint32>());
@@ -5687,7 +5688,7 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     SetUInt32Value(PLAYER_CHOSEN_TITLE, curTitle);
 
     // has to be called after last Relocate() in Player::LoadFromDB
-    SetFallInformation(GameTime::GetGameTime().count(), GetPositionZ());
+    _movementMgr->SetFallInformation(GameTime::GetGameTime().count(), GetPositionZ());
 
     if (PreparedQueryResult cooldownsResult = holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_SPELL_COOLDOWNS))
         GetSpellHistory()->LoadFromDB<Player>(std::move(cooldownsResult));
@@ -7334,7 +7335,7 @@ void Player::SaveToDB(CharacterDatabaseTransaction trans, bool create, bool logo
     m_nextSave = sWorld->getIntConfig(CONFIG_INTERVAL_SAVE);
 
     //lets allow only players in world to be saved
-    if (IsBeingTeleportedFar())
+    if (_movementMgr->IsBeingTeleportedFar())
     {
         ScheduleDelayedOperation(DELAYED_SAVE_PLAYER);
         return;
