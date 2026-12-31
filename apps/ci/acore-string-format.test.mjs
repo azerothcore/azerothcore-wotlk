@@ -25,6 +25,9 @@ test('allows reordering, escaped braces and literal percentages', () => {
     assert.deepEqual(check(source, `100 %sûr, Quête 100 ${field}sec`), []);
     assert.deepEqual(check(source, `Quête 100 ${field}sec, 100 %sûr`), []);
   }
+  const mixed = '100% finished, 50% available, Quest 100 %dms';
+  assert.deepEqual(check(mixed, 'Quête 100 %dms, 100 %fini, 50 %disponible'), []);
+  assert.deepEqual(check(mixed, '50 %disponible, 100 %fini, Quête 100 %dms'), []);
   assert.deepEqual(check('100% sure', '100%su\u0302r'), []);
   assert.deepEqual(check('100% free', '100%libre'), []);
   assert.deepEqual(check('100% sure', '100%ig sicher'), []);
@@ -42,6 +45,8 @@ test('reports missing, extra, repeated and old printf arguments', () => {
   const repeated = '100% complete, Quest 100';
   assert.match(check(repeated, '100% complete, Quest 100 %dms')[0], /%d/);
   assert.match(check(repeated, 'Quest 100 %dms, 100 % complete')[0], /%d/);
+  assert.match(check(repeated, '100 %prêt, Quête 100 %dms')[0], /%d/);
+  assert.match(check(repeated, 'Quête 100 %dms, 100 %prêt')[0], /%d/);
   assert.match(check('100% sure, %d seconds', '100 %sûr, %dsec, %dsec')[0], /%d/);
   assert.match(check('100% complete, Quest 10', 'Quest 10 %dms, 100 %fini')[0], /%d/);
   assert.match(check('Quest {}', 'Quest {0} {{%s}}')[0], /%s/);
