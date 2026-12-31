@@ -34,13 +34,17 @@
 #include "Position.h"
 #include "SpellDefines.h"
 #include "UnitDefines.h"
-#include "UpdateData.h"
 #include "UpdateFields.h"
 #include "UpdateMask.h"
+#include <cstddef>
+#include <cstring>
+#include <list>
 #include <memory>
 #include <set>
 #include <sstream>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 class ALEEventProcessor;
 

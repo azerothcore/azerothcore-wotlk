@@ -34,6 +34,7 @@
 #include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
 #include "gtest/gtest.h"
+#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -71,6 +72,14 @@ namespace
         uint16 Opcode = 0;
         ObjectGuid UnitGuid;
         float Value = 0.0f;
+    };
+
+    struct ForceRootEvent
+    {
+        ObjectGuid ReceiverGuid;
+        ObjectGuid UnitGuid;
+        uint32 Counter = 0;
+        std::size_t ControlUpdateCount = 0;
     };
 
     class ControlledUnitPacketCapture : public ServerScript
@@ -121,6 +130,15 @@ namespace
                 copy >> guid.ReadAsPacked();
                 RelayedHeartbeats.push_back(guid);
             }
+            else if (opcode == SMSG_FORCE_MOVE_ROOT)
+            {
+                WorldPacket copy(packet);
+                ObjectGuid guid;
+                copy >> guid.ReadAsPacked();
+                uint32 counter = copy.read<uint32>();
+                ForceRoots.push_back(ForceRootEvent{ session->GetPlayer()->GetGUID(), guid, counter,
+                    ControlUpdates.size() });
+            }
         }
 
         static void Start()
@@ -137,6 +155,7 @@ namespace
             ControlUpdates.clear();
             RelayedValues.clear();
             RelayedHeartbeats.clear();
+            ForceRoots.clear();
         }
 
         static void Stop()
@@ -150,6 +169,7 @@ namespace
         inline static std::vector<ControlUpdateEvent> ControlUpdates;
         inline static std::vector<RelayFloatEvent> RelayedValues;
         inline static std::vector<ObjectGuid> RelayedHeartbeats;
+        inline static std::vector<ForceRootEvent> ForceRoots;
     };
 
     class AckMountHookCapture : public PlayerScript
@@ -339,7 +359,21 @@ namespace
             Controller->GetSession()->HandleForceSpeedChangeAck(packet);
         }
 
-        void SendHeartbeat(Unit const* unit, Position const& pos)
+        void SendRootAck(Player* sender, Unit const* unit, uint32 counter)
+        {
+            WorldPacket packet(CMSG_FORCE_MOVE_ROOT_ACK, 64);
+            packet << unit->GetPackGUID();
+            packet << counter;
+            packet << uint32(MOVEMENTFLAG_NONE);
+            packet << uint16(0);
+            packet << uint32(1000);
+            packet << StartPos.GetPositionX() << StartPos.GetPositionY() << StartPos.GetPositionZ();
+            packet << StartPos.GetOrientation();
+            packet << uint32(0); // fallTime
+            sender->GetSession()->HandleMoveRootAck(packet);
+        }
+
+        void SendHeartbeat(Unit const* unit, Position const& pos, Player* sender = nullptr)
         {
             MovementInfo mi;
             mi.guid = unit->GetGUID();
@@ -347,9 +381,10 @@ namespace
             mi.time = 1000;
             mi.pos.Relocate(pos);
 
+            Player* sessionOwner = sender ? sender : Controller;
             WorldPacket packet(MSG_MOVE_HEARTBEAT, 64);
-            Controller->GetSession()->WriteMovementInfo(&packet, &mi);
-            Controller->GetSession()->HandleMovementOpcodes(packet);
+            sessionOwner->GetSession()->WriteMovementInfo(&packet, &mi);
+            sessionOwner->GetSession()->HandleMovementOpcodes(packet);
         }
 
         std::unique_ptr<SpellInfo> FearSpell;
@@ -606,6 +641,78 @@ TEST_F(ControlledUnitSpeedFearTest, PlayerRootedDuringFearCanTurnAfterIt)
 
     EXPECT_FLOAT_EQ(Controller->GetOrientation(), 2.0f);
     Controller->SetControlled(false, UNIT_STATE_ROOT);
+}
+
+TEST_F(ControlledUnitSpeedFearTest, CharmerRootedDuringPossessCanTurnAfterIt)
+{
+    ASSERT_TRUE(Victim->SetCharmedBy(Controller, CHARM_TYPE_POSSESS));
+    Controller->SetControlled(true, UNIT_STATE_ROOT);
+    ASSERT_TRUE(Controller->HasUnitState(UNIT_STATE_ROOT));
+    ASSERT_TRUE(Controller->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    ControlledUnitPacketCapture::Clear();
+
+    Victim->RemoveCharmedBy(Controller);
+
+    ASSERT_TRUE(Controller->HasUnitState(UNIT_STATE_ROOT));
+    EXPECT_FALSE(Controller->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    ASSERT_EQ(ControlledUnitPacketCapture::ForceRoots.size(), 1u);
+    ForceRootEvent const& root = ControlledUnitPacketCapture::ForceRoots[0];
+    EXPECT_EQ(root.ReceiverGuid, Controller->GetGUID());
+    EXPECT_EQ(root.UnitGuid, Controller->GetGUID());
+    ASSERT_GE(root.ControlUpdateCount, 2u);
+    EXPECT_EQ(ControlledUnitPacketCapture::ControlUpdates[root.ControlUpdateCount - 1].Receiver, Controller);
+    EXPECT_EQ(ControlledUnitPacketCapture::ControlUpdates[root.ControlUpdateCount - 1].UnitGuid,
+        Controller->GetGUID());
+    EXPECT_EQ(ControlledUnitPacketCapture::ControlUpdates[root.ControlUpdateCount - 1].AllowMove, 1u);
+    EXPECT_TRUE(Controller->GetMovementMgr().MatchesPendingRoot(root.Counter));
+
+    SendRootAck(Controller, Controller, root.Counter);
+    EXPECT_FALSE(Controller->GetMovementMgr().MatchesPendingRoot(root.Counter));
+
+    ControlledUnitPacketCapture::Clear();
+    Position turned = Controller->GetPosition();
+    turned.SetOrientation(2.0f);
+    SendHeartbeat(Controller, turned);
+
+    EXPECT_FLOAT_EQ(Controller->GetOrientation(), 2.0f);
+    EXPECT_EQ(ControlledUnitPacketCapture::RelayedHeartbeats, std::vector<ObjectGuid>{ Controller->GetGUID() });
+    Controller->SetControlled(false, UNIT_STATE_ROOT);
+}
+
+TEST_F(ControlledUnitSpeedFearTest, CharmedPlayerRootedDuringCharmCanTurnAfterIt)
+{
+    ASSERT_TRUE(Victim->SetCharmedBy(EnemyCaster, CHARM_TYPE_CHARM));
+    Victim->SetControlled(true, UNIT_STATE_ROOT);
+    ASSERT_TRUE(Victim->HasUnitState(UNIT_STATE_ROOT));
+    ASSERT_TRUE(Victim->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    ControlledUnitPacketCapture::Clear();
+
+    Victim->RemoveCharmedBy(EnemyCaster);
+
+    ASSERT_TRUE(Victim->HasUnitState(UNIT_STATE_ROOT));
+    EXPECT_FALSE(Victim->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    ASSERT_EQ(ControlledUnitPacketCapture::ForceRoots.size(), 1u);
+    ForceRootEvent const& root = ControlledUnitPacketCapture::ForceRoots[0];
+    EXPECT_EQ(root.ReceiverGuid, Victim->GetGUID());
+    EXPECT_EQ(root.UnitGuid, Victim->GetGUID());
+    ASSERT_EQ(root.ControlUpdateCount, 1u);
+    EXPECT_EQ(ControlledUnitPacketCapture::ControlUpdates[0].Receiver, Victim);
+    EXPECT_EQ(ControlledUnitPacketCapture::ControlUpdates[0].UnitGuid, Victim->GetGUID());
+    EXPECT_EQ(ControlledUnitPacketCapture::ControlUpdates[0].AllowMove, 1u);
+    EXPECT_TRUE(Victim->GetMovementMgr().MatchesPendingRoot(root.Counter));
+
+    SendRootAck(Victim, Victim, root.Counter);
+    EXPECT_FALSE(Victim->GetMovementMgr().MatchesPendingRoot(root.Counter));
+
+    ControlledUnitPacketCapture::Clear();
+    Position turned = Victim->GetPosition();
+    turned.SetOrientation(2.0f);
+    SendHeartbeat(Victim, turned, Victim);
+
+    EXPECT_FLOAT_EQ(Victim->GetOrientation(), 2.0f);
+    EXPECT_EQ(ControlledUnitPacketCapture::RelayedHeartbeats,
+        std::vector<ObjectGuid>({ Victim->GetGUID(), Victim->GetGUID() }));
+    Victim->SetControlled(false, UNIT_STATE_ROOT);
 }
 
 TEST_F(ControlledUnitSpeedFearTest, FearStopsTurningOfRootedCreature)

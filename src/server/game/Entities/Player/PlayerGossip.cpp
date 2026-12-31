@@ -17,6 +17,7 @@
 
 #include "BattlegroundMgr.h"
 #include "Chat.h"
+#include "ConditionMgr.h"
 #include "GossipDef.h"
 #include "Language.h"
 #include "ObjectMgr.h"

@@ -21,6 +21,7 @@
 
 #include "WorldSession.h"
 #include "AccountMgr.h"
+#include "AddonMgr.h"
 #include "BanMgr.h"
 #include "BattlegroundMgr.h"
 #include "CharacterPackets.h"

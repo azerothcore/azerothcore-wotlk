@@ -24,8 +24,9 @@
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
-#include "WorldSession.h"
 #include "sunwell_plateau.h"
+#include "UpdateData.h"
+#include "WorldSession.h"
 
 enum Quotes
 {
