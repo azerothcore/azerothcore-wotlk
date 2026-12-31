@@ -27,7 +27,6 @@
 #include "DBCStores.h"
 #include "DynamicObject.h"
 #include "GameEventMgr.h"
-#include "Group.h"
 #include "InstanceScript.h"
 #include "LFG.h"
 #include "Log.h"
