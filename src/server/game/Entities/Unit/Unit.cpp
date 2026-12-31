@@ -15320,7 +15320,8 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
             SetStunned(true);
         else
         {
-            if (HasUnitState(UNIT_STATE_ROOT) || HasRootAura())
+            bool const hasRoot = HasUnitState(UNIT_STATE_ROOT) || HasRootAura();
+            if (hasRoot)
                 SetRooted(true);
 
             if (HasUnitState(UNIT_STATE_CONFUSED) || HasConfuseAura())
@@ -15341,6 +15342,9 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
 
                 SetFeared(true, source, isFear);
             }
+            else if (!hasRoot && (state == UNIT_STATE_CONFUSED || state == UNIT_STATE_FLEEING)
+                     && HasUnitState(UNIT_STATE_LOGOUT_TIMER))
+                SetRooted(true, true, true); // the client has the control back and needs its own root
         }
 
         UpdateFearAndConfuseFlags();
