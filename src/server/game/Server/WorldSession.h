@@ -23,27 +23,33 @@
 #define __WORLDSESSION_H
 
 #include "AccountMgr.h"
-#include "AddonMgr.h"
+#include "AsyncCallbackProcessor.h"
 #include "AuthDefines.h"
 #include "CircularBuffer.h"
 #include "Common.h"
 #include "DatabaseEnv.h"
+#include "Define.h"
 #include "Duration.h"
 #include "GossipDef.h"
+#include "LockedQueue.h"
+#include "ObjectGuid.h"
 #include "Optional.h"
 #include "Packet.h"
 #include "QueryHolder.h"
 #include "SharedDefines.h"
-#include "World.h"
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <list>
 #include <map>
 #include <memory>
 #include <set>
+#include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+class ByteBuffer;
 class Creature;
 class GameObject;
 class Group;
@@ -61,12 +67,14 @@ class Warden;
 class WorldPacket;
 class WorldSocket;
 class AsynchPetSummon;
+struct AddonInfo;
 struct AreaTableEntry;
 struct AuctionEntry;
 struct DeclinedName;
 struct ItemTemplate;
 struct MovementInfo;
 struct TradeStatusInfo;
+enum InventoryResult : uint8;
 
 namespace lfg
 {
@@ -1362,6 +1370,8 @@ private:
 
     bool CanUseBank(ObjectGuid bankerGUID = ObjectGuid::Empty) const;
 
+    void ReleaseLogoutHold();
+
     // logging helper
     void LogUnexpectedOpcode(WorldPacket* packet, char const* status, char const* reason);
     void LogUnprocessedTail(WorldPacket* packet);
@@ -1442,6 +1452,7 @@ private:
     int64 _timeSyncClockDelta;
     void ComputeNewClockDelta();
     void ChangeGroupRaidDifficulty(Group* group, Difficulty newDifficulty, bool isDynamicRequest);
+    InventoryResult SwapEquipItem(Item* pSrcItem, uint16 dest, bool suppressInventoryFull = false);
 
     std::map<uint32, uint32> _pendingTimeSyncRequests; // key: counter. value: server time when packet with that counter was sent.
     uint32 _timeSyncNextCounter;

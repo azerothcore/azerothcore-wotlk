@@ -19,6 +19,7 @@
 #include "AreaDefines.h"
 #include "ArenaTeamMgr.h"
 #include "AuctionHouseMgr.h"
+#include "Bag.h"
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
 #include "CalendarMgr.h"
@@ -35,6 +36,7 @@
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "InstanceSaveMgr.h"
+#include "Item.h"
 #include "ItemTemplate.h"
 #include "Language.h"
 #include "Log.h"
@@ -47,6 +49,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "PlayerDump.h"
+#include "PlayerMovementMgr.h"
 #include "QueryHolder.h"
 #include "RaceMgr.h"
 #include "RBAC.h"
@@ -70,7 +73,10 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
+#include <array>
 #include <limits>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -846,14 +852,14 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
             }
 
             uint8 limitA = 10, limitB = 10, limitC = 10; // pussywizard: this somehow froze (probably, ahh crash logs ...), and while (far) have never frozen in LogoutPlayer o_O maybe it's the combination of while(far); while(near);
-            while (sess->GetPlayer() && (sess->GetPlayer()->IsBeingTeleportedFar() || (sess->GetPlayer()->IsInWorld() && sess->GetPlayer()->IsBeingTeleportedNear())))
+            while (sess->GetPlayer() && (sess->GetPlayer()->GetMovementMgr().IsBeingTeleportedFar() || (sess->GetPlayer()->IsInWorld() && sess->GetPlayer()->GetMovementMgr().IsBeingTeleportedNear())))
             {
                 if (limitA == 0 || --limitA == 0)
                 {
                     LOG_INFO("misc", "HandlePlayerLoginOpcode A");
                     break;
                 }
-                while (sess->GetPlayer() && sess->GetPlayer()->IsBeingTeleportedFar())
+                while (sess->GetPlayer() && sess->GetPlayer()->GetMovementMgr().IsBeingTeleportedFar())
                 {
                     if (limitB == 0 || --limitB == 0)
                     {
@@ -862,7 +868,7 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
                     }
                     sess->HandleMoveWorldportAck();
                 }
-                while (sess->GetPlayer() && sess->GetPlayer()->IsInWorld() && sess->GetPlayer()->IsBeingTeleportedNear())
+                while (sess->GetPlayer() && sess->GetPlayer()->IsInWorld() && sess->GetPlayer()->GetMovementMgr().IsBeingTeleportedNear())
                 {
                     if (limitC == 0 || --limitC == 0)
                     {
@@ -880,7 +886,7 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
             }
 
             // The new client has no teleport to ack
-            p->SetNearTeleportAckOverdue(false);
+            p->GetMovementMgr().SetNearTeleportAckOverdue(false);
 
             sess->SetPlayer(nullptr);
             SetPlayer(p);
@@ -1016,11 +1022,11 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     {
         AreaTriggerTeleport const* at = sObjectMgr->GetGoBackTrigger(pCurrChar->GetMapId());
         if (at)
-            pCurrChar->TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, pCurrChar->GetOrientation());
+            pCurrChar->GetMovementMgr().TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, pCurrChar->GetOrientation());
         else if (GraveyardStruct const* graveyard = pCurrChar->GetReleaseGraveyard(false)) // no exit trigger, e.g. The Eye of Eternity
-            pCurrChar->TeleportTo(graveyard->Map, graveyard->x, graveyard->y, graveyard->z, pCurrChar->GetOrientation());
+            pCurrChar->GetMovementMgr().TeleportTo(graveyard->Map, graveyard->x, graveyard->y, graveyard->z, pCurrChar->GetOrientation());
         else
-            pCurrChar->TeleportTo(pCurrChar->m_homebindMapId, pCurrChar->m_homebindX, pCurrChar->m_homebindY, pCurrChar->m_homebindZ, pCurrChar->GetOrientation());
+            pCurrChar->GetMovementMgr().TeleportTo(pCurrChar->m_homebindMapId, pCurrChar->m_homebindX, pCurrChar->m_homebindY, pCurrChar->m_homebindZ, pCurrChar->GetOrientation());
 
         // Probably a hackfix, but currently the best workaround to prevent character names showing as Unknown after teleport out from instances at login.
         pCurrChar->GetSession()->SendNameQueryOpcode(pCurrChar->GetGUID());
@@ -1367,7 +1373,7 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
             pCurrChar->RemoveUnitFlag(UNIT_FLAG_STUNNED);
     }
 
-    if (pCurrChar->GetPendingFlightChange() <= pCurrChar->GetMapChangeOrderCounter())
+    if (pCurrChar->GetMovementMgr().GetPendingFlightChange() <= pCurrChar->GetMovementMgr().GetMapChangeOrderCounter())
     {
         if (!pCurrChar->HasIncreaseMountedFlightSpeedAura() && !pCurrChar->HasFlyAura())
             pCurrChar->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_CAN_FLY);
@@ -2125,109 +2131,203 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
 {
     LOG_DEBUG("network", "CMSG_EQUIPMENT_SET_USE");
 
-    std::vector<std::unique_ptr<SavedItem>> savedItems;
-    uint8 errorId = 0;
+    std::array<ObjectGuid, EQUIPMENT_SLOT_END> itemGuids;
     for (uint32 i = 0; i < EQUIPMENT_SLOT_END; ++i)
     {
-        ObjectGuid itemGuid;
-        recvData >> itemGuid.ReadAsPacked();
+        recvData >> itemGuids[i].ReadAsPacked();
 
-        uint8 srcbag, srcslot;
+        uint8 srcbag = 0;
+        uint8 srcslot = 0;
         recvData >> srcbag >> srcslot;
 
-        LOG_DEBUG("entities.player.items", "Item {}: srcbag {}, srcslot {}", itemGuid.ToString(), srcbag, srcslot);
+        LOG_DEBUG("entities.player.items", "Item {}: srcbag {}, srcslot {}", itemGuids[i].ToString(), srcbag, srcslot);
+    }
 
-        // check if item slot is set to "ignored" (raw value == 1), must not be unequipped then
-        if (itemGuid.GetRawValue() == 1)
-            continue;
+    struct UnequippedSlot
+    {
+        ObjectGuid itemGuid;
+        uint16 dstpos = 0;
+    };
 
-        // Only equip weapons in combat
-        if (_player->IsInCombat() && i != EQUIPMENT_SLOT_MAINHAND && i != EQUIPMENT_SLOT_OFFHAND &&
-            i != EQUIPMENT_SLOT_RANGED)
+    std::vector<UnequippedSlot> savedItems;
+    std::vector<uint32> slots(EQUIPMENT_SLOT_END);
+    for (uint32 i = 0; i < EQUIPMENT_SLOT_END; ++i)
+        slots[i] = i;
+
+    // Only weapon slots can be changed in combat
+    auto isBlockedInCombat = [this](uint32 slot)
+    {
+        return _player->IsInCombat() && slot != EQUIPMENT_SLOT_MAINHAND && slot != EQUIPMENT_SLOT_OFFHAND &&
+            slot != EQUIPMENT_SLOT_RANGED;
+    };
+
+    auto rollbackSaved = [&]()
+    {
+        for (auto it = savedItems.rbegin(); it != savedItems.rend(); ++it)
+            if (Item* saved = _player->GetItemByGuid(it->itemGuid))
+                _player->SwapItem(saved->GetPos(), it->dstpos);
+    };
+
+    uint8 errorId = 0;
+    // A slot that has to wait for another slot of the set is tried again, as long as the others make progress
+    bool allowDefer = true;
+
+    while (!slots.empty())
+    {
+        std::vector<uint32> left;
+
+        for (uint32 i : slots)
         {
-            Item* uItem = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
-            if ((uItem ? uItem->GetGUID() : ObjectGuid::Empty) != itemGuid)
-                errorId = 1;
+            ObjectGuid const itemGuid = itemGuids[i];
 
-            continue;
-        }
-
-        Item* item = nullptr;
-        if (itemGuid)
-        {
-            item = _player->GetItemByGuid(itemGuid);
-            // the client leaves bank items out unless the bank is open
-            if (!item || (_player->IsBankPos(item->GetPos()) && !CanUseBank()))
-            {
-                errorId = 1;
+            // Raw GUID 1 means the slot is ignored by the set
+            if (itemGuid.GetRawValue() == 1)
                 continue;
-            }
-        }
 
-        uint16 dstpos = i | (INVENTORY_SLOT_BAG_0 << 8);
+            if (isBlockedInCombat(i))
+                continue;
 
-        if (item && item->GetPos() == dstpos)
-            continue;
-
-        InventoryResult msg;
-        Item* uItem = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
-        if (uItem)
-        {
-            if (uItem->IsEquipped())
+            Item* item = nullptr;
+            if (itemGuid)
             {
-                msg = _player->CanUnequipItem(dstpos, true);
-                if (msg != EQUIP_ERR_OK)
+                item = _player->GetItemByGuid(itemGuid);
+                // The client leaves bank items out unless the bank is open
+                if (!item || (_player->IsBankPos(item->GetPos()) && !CanUseBank()))
                 {
-                    _player->SendEquipError(msg, uItem, nullptr);
                     errorId = 1;
                     continue;
                 }
             }
 
-            if (!item)
+            uint16 const dstpos = i | (INVENTORY_SLOT_BAG_0 << 8);
+            if (item && item->GetPos() == dstpos)
+                continue;
+
+            InventoryResult msg;
+            Item* uItem = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
+            bool specialtyBagMismatch = false;
+            if (uItem && item && !item->IsEquipped())
             {
-                ItemPosCountVec sDest;
-                msg = _player->CanStoreItem(NULL_BAG, NULL_SLOT, sDest, uItem, false);
-                if (msg == EQUIP_ERR_OK)
+                uint8 const srcbag = item->GetBagSlot();
+                Bag* srcBagObj = (srcbag != INVENTORY_SLOT_BAG_0) ? _player->GetBagByPos(srcbag) : nullptr;
+                specialtyBagMismatch = srcBagObj && srcBagObj->GetTemplate() && uItem->GetTemplate() &&
+                    !ItemCanGoIntoBag(uItem->GetTemplate(), srcBagObj->GetTemplate());
+            }
+
+            if (uItem)
+            {
+                if ((!item || specialtyBagMismatch) && allowDefer)
                 {
-                    savedItems.emplace_back(std::make_unique<SavedItem>(uItem, dstpos));
-                    _player->RemoveItem(INVENTORY_SLOT_BAG_0, i, true);
-                    _player->StoreItem(sDest, uItem, true);
+                    bool wantedElsewhere = false;
+                    for (uint32 j = 0; j < EQUIPMENT_SLOT_END; ++j)
+                    {
+                        if (j == i || itemGuids[j] != uItem->GetGUID() || isBlockedInCombat(j))
+                            continue;
+
+                        // Waiting only helps when the item in that slot can take this one's place
+                        Item const* other = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, j);
+                        wantedElsewhere = !other || _player->FindEquipSlot(other->GetTemplate(), i, true) != NULL_SLOT;
+                        break;
+                    }
+
+                    if (wantedElsewhere)
+                    {
+                        left.push_back(i);
+                        continue;
+                    }
+                }
+
+                if (uItem->IsEquipped())
+                {
+                    msg = _player->CanUnequipItem(dstpos, true);
+                    if (msg != EQUIP_ERR_OK)
+                    {
+                        _player->SendEquipError(msg, uItem, nullptr);
+                        errorId = 1;
+                        continue;
+                    }
+                }
+
+                if (!item)
+                {
+                    ItemPosCountVec sDest;
+                    msg = _player->CanStoreItem(NULL_BAG, NULL_SLOT, sDest, uItem, false);
+                    if (msg == EQUIP_ERR_OK)
+                    {
+                        ObjectGuid const uGuid = uItem->GetGUID();
+                        _player->RemoveItem(INVENTORY_SLOT_BAG_0, i, true);
+                        // StoreItem deletes uItem on a stack merge; only record it when it stayed its own item
+                        if (_player->StoreItem(sDest, uItem, true) == uItem)
+                            savedItems.push_back({ uGuid, dstpos });
+
+                        _player->UpdateTitansGrip();
+                    }
+                    else
+                    {
+                        errorId = 4;
+                        rollbackSaved();
+                        left.clear();
+                        break;
+                    }
+
+                    continue;
+                }
+            }
+
+            if (item)
+            {
+                if (!item->IsEquipped())
+                {
+                    uint16 candidatePos = 0;
+                    uint32 limitCategory = 0;
+                    msg = _player->CanEquipItem(static_cast<uint8>(i), candidatePos, item, true, true, &limitCategory);
+                    if (msg != EQUIP_ERR_OK)
+                    {
+                        bool const deferrable = msg == EQUIP_ERR_ITEM_UNIQUE_EQUIPABLE ||
+                            msg == EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED ||
+                            msg == EQUIP_ERR_CANT_EQUIP_WITH_TWOHANDED ||
+                            (i == EQUIPMENT_SLOT_OFFHAND && msg == EQUIP_ERR_ITEM_CANT_BE_EQUIPPED);
+                        if (allowDefer && deferrable)
+                        {
+                            left.push_back(i);
+                            continue;
+                        }
+
+                        _player->SendEquipError(msg, item, nullptr, 0, limitCategory);
+                        errorId = 1;
+                        continue;
+                    }
+                }
+
+                if (specialtyBagMismatch)
+                {
+                    msg = SwapEquipItem(item, dstpos, true);
+                    if (msg == EQUIP_ERR_INVENTORY_FULL)
+                    {
+                        errorId = 4;
+                        rollbackSaved();
+                        left.clear();
+                        break;
+                    }
+
+                    if (msg != EQUIP_ERR_OK)
+                        errorId = 1;
                 }
                 else
-                {
-                    errorId = 4;
-                    for (uint8_t j = 0; j < savedItems.size(); ++j)
-                    {
-                        _player->SwapItem(savedItems[j].get()->item->GetPos(), savedItems[j].get()->dstpos);
-                    }
-                    break;
-                }
-
-                continue;
+                    _player->SwapItem(item->GetPos(), dstpos);
             }
         }
 
-        if (item)
-        {
-            if (!item->IsEquipped())
-            {
-                uint16 _candidatePos;
-                uint32 limitCategory = 0;
-                msg = _player->CanEquipItem(static_cast<uint8>(i), _candidatePos, item, true, true, &limitCategory);
-                if (msg != EQUIP_ERR_OK)
-                {
-                    _player->SendEquipError(msg, item, nullptr, 0, limitCategory);
-                    errorId = 1;
-                    continue;
-                }
-            }
+        allowDefer = left.size() < slots.size();
+        slots = std::move(left);
+    }
 
-            _player->SwapItem(item->GetPos(), dstpos);
-            Item* equipped = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
-            if (!equipped || equipped->GetGUID() != itemGuid)
-                errorId = 1;
-        }
+    // A later slot can take an item off again, for example a two-handed weapon the shield
+    for (uint32 i = 0; i < EQUIPMENT_SLOT_END && !errorId; ++i)
+    {
+        Item const* equipped = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
+        if (itemGuids[i].GetRawValue() != 1 && (equipped ? equipped->GetGUID() : ObjectGuid::Empty) != itemGuids[i])
+            errorId = 1;
     }
 
     WorldPacket data(SMSG_EQUIPMENT_SET_USE_RESULT, 1);

@@ -28,6 +28,7 @@
 #include "MapMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SpellAuras.h"
 #include "TemporarySummon.h"
@@ -631,7 +632,7 @@ void BattlefieldWG::RelocateDeadPlayers(uint8 graveyardId, TeamId losingTeam)
         if (!safeLoc)
             return;
 
-        player->TeleportTo(safeLoc->Map, safeLoc->x, safeLoc->y, safeLoc->z, player->GetOrientation());
+        player->GetMovementMgr().TeleportTo(safeLoc->Map, safeLoc->x, safeLoc->y, safeLoc->z, player->GetOrientation());
 
         // The spirit guides here are phased out for them now, so they can't queue themselves.
         AddPlayerToResurrectQueue(ObjectGuid::Empty, player->GetGUID());
@@ -937,13 +938,13 @@ void BattlefieldWG::OnPlayerJoinWar(Player* player)
     AddUpdateTenacity(player);
 
     if (player->GetTeamId() == GetDefenderTeam())
-        player->TeleportTo(MAP_NORTHREND, 5345, 2842, 410, 3.14f);
+        player->GetMovementMgr().TeleportTo(MAP_NORTHREND, 5345, 2842, 410, 3.14f);
     else
     {
         if (player->GetTeamId() == TEAM_HORDE)
-            player->TeleportTo(MAP_NORTHREND, 5025.857422f, 3674.628906f, 362.737122f, 4.135169f);
+            player->GetMovementMgr().TeleportTo(MAP_NORTHREND, 5025.857422f, 3674.628906f, 362.737122f, 4.135169f);
         else
-            player->TeleportTo(MAP_NORTHREND, 5101.284f, 2186.564f, 365.549f, 3.812f);
+            player->GetMovementMgr().TeleportTo(MAP_NORTHREND, 5101.284f, 2186.564f, 365.549f, 3.812f);
     }
 
     if (player->GetTeamId() == GetAttackerTeam())

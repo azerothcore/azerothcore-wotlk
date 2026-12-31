@@ -24,6 +24,7 @@
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptDefines/AllBattlegroundScript.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptMgr.h"
@@ -465,7 +466,7 @@ TEST_F(SpiritHealerChecksTest, ResurrectResponseRejectsEarlyAcceptDuringCorpseDe
     SendResurrectResponse(Actor, casterGuid, 1);
 
     EXPECT_TRUE(ResurrectTracker::ResurrectedPlayers.empty());
-    EXPECT_FALSE(Actor->IsBeingTeleported());
+    EXPECT_FALSE(Actor->GetMovementMgr().IsBeingTeleported());
     EXPECT_FALSE(Actor->isResurrectRequested());
 }
 
@@ -480,7 +481,7 @@ TEST_F(SpiritHealerChecksTest, ResurrectResponseAllowsAcceptWhenDelayIsZero)
 
     SendResurrectResponse(Actor, casterGuid, 1);
 
-    EXPECT_TRUE(Actor->IsBeingTeleported() || !ResurrectTracker::ResurrectedPlayers.empty());
+    EXPECT_TRUE(Actor->GetMovementMgr().IsBeingTeleported() || !ResurrectTracker::ResurrectedPlayers.empty());
 }
 
 TEST_F(SpiritHealerChecksTest, ResurrectResponseAllowsNoTimerSpellDuringCorpseDelay)
@@ -494,7 +495,7 @@ TEST_F(SpiritHealerChecksTest, ResurrectResponseAllowsNoTimerSpellDuringCorpseDe
 
     SendResurrectResponse(Actor, casterGuid, 1);
 
-    EXPECT_TRUE(Actor->IsBeingTeleported() || !ResurrectTracker::ResurrectedPlayers.empty());
+    EXPECT_TRUE(Actor->GetMovementMgr().IsBeingTeleported() || !ResurrectTracker::ResurrectedPlayers.empty());
 }
 
 TEST_F(SpiritHealerChecksTest, ResurrectResponseAllowsAcceptInArenaDuringCorpseDelay)
@@ -509,7 +510,7 @@ TEST_F(SpiritHealerChecksTest, ResurrectResponseAllowsAcceptInArenaDuringCorpseD
 
     SendResurrectResponse(Actor, casterGuid, 1);
 
-    EXPECT_TRUE(Actor->IsBeingTeleported() || !ResurrectTracker::ResurrectedPlayers.empty());
+    EXPECT_TRUE(Actor->GetMovementMgr().IsBeingTeleported() || !ResurrectTracker::ResurrectedPlayers.empty());
 }
 
 // Spirit healer activation ghost checks

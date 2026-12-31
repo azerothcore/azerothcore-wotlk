@@ -18,13 +18,17 @@
 #ifndef ACORE_INSTANCE_DATA_H
 #define ACORE_INSTANCE_DATA_H
 
+#include "Common.h"
 #include "CreatureAI.h"
 #include "Log.h"
+#include "ObjectGuid.h"
+#include "SharedDefines.h"
 #include "TaskScheduler.h"
-#include "World.h"
 #include "WorldStatePackets.h"
 #include "ZoneScript.h"
+#include <map>
 #include <set>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 

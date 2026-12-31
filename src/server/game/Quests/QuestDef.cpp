@@ -255,7 +255,7 @@ int32 Quest::GetRewOrReqMoney(uint8 playerLevel) const
         }
     }
 
-    return static_cast<int32>(rewardedMoney * sWorld->getRate(RATE_REWARD_QUEST_MONEY));
+    return static_cast<int32>(rewardedMoney * sWorld->getFloatConfig(RATE_REWARD_QUEST_MONEY));
 }
 
 uint32 Quest::GetRewMoneyMaxLevel() const
@@ -267,7 +267,7 @@ uint32 Quest::GetRewMoneyMaxLevel() const
 
     rewMoney = (XPValue(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)) * (6 * COPPER));
     // https://wowpedia.fandom.com/wiki/Quest?oldid=1035002 Formula is XP gained * 6c
-    return static_cast<int32>(rewMoney * sWorld->getRate(RATE_REWARD_BONUS_MONEY));
+    return static_cast<int32>(rewMoney * sWorld->getFloatConfig(RATE_REWARD_BONUS_MONEY));
 }
 
 bool Quest::IsAutoAccept() const

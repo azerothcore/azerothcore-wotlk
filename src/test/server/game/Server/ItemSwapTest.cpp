@@ -629,7 +629,7 @@ TEST_F(ItemSwapTest, PartialStackMergeAcrossFullStoragePreservesTotalAndGuards)
     EXPECT_EQ(bankStack->GetCount(), 3u);
     EXPECT_EQ(herbBagStack->GetCount(), 20u);
     ASSERT_EQ(ItemSwapErrorCapture::EquipErrors.size(), 1u);
-    EXPECT_EQ(ItemSwapErrorCapture::EquipErrors[0], uint8(EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG));
+    EXPECT_EQ(ItemSwapErrorCapture::EquipErrors[0], uint8(EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG2));
 
     // 6) Bound item owned by another player cannot merge onto own stack.
     bpStack->SetCount(5);

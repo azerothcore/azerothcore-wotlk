@@ -295,7 +295,8 @@ TEST_F(MeleeRageGainTest, FullyAbsorbedSwingGivesRageOnce)
         // part (3.4 * 3.5), which a critical hit doubles
         float const speedPart = 11.9f * (swing.HitInfo & HITINFO_CRITICALHIT ? 2.0f : 1.0f);
         float const expected = (swing.Absorb * 7.5f / 453.32f + speedPart) / 2.0f * 10.0f;
-        EXPECT_NEAR(gained, expected, 1.0f);
+        // The server drops the fraction, and rounding of the floats can add a little to that
+        EXPECT_NEAR(gained, expected, 1.01f);
     }
 
     EXPECT_TRUE(absorbed);

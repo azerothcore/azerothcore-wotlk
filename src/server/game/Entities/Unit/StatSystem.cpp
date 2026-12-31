@@ -1055,8 +1055,8 @@ void Player::UpdatePowerRegenFlatModifier(Powers power)
         return;
 
     float const rate = power == POWER_RAGE
-        ? sWorld->getRate(RATE_POWER_RAGE_LOSS)
-        : sWorld->getRate(RATE_POWER_RUNICPOWER_LOSS);
+        ? sWorld->getFloatConfig(RATE_POWER_RAGE_LOSS)
+        : sWorld->getFloatConfig(RATE_POWER_RUNICPOWER_LOSS);
     float const mult = GetTotalAuraMultiplierByMiscValue(SPELL_AURA_MOD_POWER_REGEN_PERCENT, power);
     float const flatPerSecond = GetTotalAuraModifierByMiscValue(SPELL_AURA_MOD_POWER_REGEN, power) / 5.0f;
 
@@ -1179,7 +1179,7 @@ void Creature::UpdateMaxPower(Powers power)
 
 void Creature::UpdateFocusRegen()
 {
-    float regenPerSecond = 5.0f * sWorld->getRate(RATE_POWER_FOCUS);
+    float regenPerSecond = 5.0f * sWorld->getFloatConfig(RATE_POWER_FOCUS);
     regenPerSecond *= GetTotalAuraMultiplierByMiscValue(SPELL_AURA_MOD_POWER_REGEN_PERCENT, POWER_FOCUS);
     regenPerSecond += GetTotalAuraModifierByMiscValue(SPELL_AURA_MOD_POWER_REGEN, POWER_FOCUS) / 5.0f;
 

@@ -19,6 +19,7 @@
 #define __SPELL_H
 
 #include "ConditionMgr.h"
+#include "Duration.h"
 #include "GridDefines.h"
 #include "LootMgr.h"
 #include "PathGenerator.h"
@@ -463,8 +464,9 @@ public:
     SpellCastResult prepare(SpellCastTargets const* targets, AuraEffect const* triggeredByAura = nullptr);
     void cancel(bool bySelf = false);
     void update(uint32 difftime);
-    void cast(bool skipCheck = false);
-    void _cast(bool skipCheck);
+    // Returns false when the client was told that the cast failed
+    bool cast(bool skipCheck = false);
+    bool _cast(bool skipCheck);
     void finish(bool ok = true);
     void TakePower();
     void TakeAmmo();
@@ -535,7 +537,7 @@ public:
     static void SendCastResult(Player* caster, SpellInfo const* spellInfo, uint8 castCount, SpellCastResult result,
         SpellCustomErrors customError = SPELL_CUSTOM_ERROR_NONE, uint32* param1 = nullptr, uint32* param2 = nullptr);
     void SendCastResult(SpellCastResult result, uint32* param1 = nullptr, uint32* param2 = nullptr);
-    void SendPetCastResult(SpellCastResult result);
+    void SendPetCastResult(SpellCastResult result, uint32* param1 = nullptr, uint32* param2 = nullptr);
     void SendSpellStart();
     void SendSpellGo();
 
@@ -601,6 +603,7 @@ public:
     [[nodiscard]] bool IsFromPreDeathAura() const { return _fromPreDeathAura; }
     void SetFromClient(bool fromClient = true) { _fromClient = fromClient; }
     [[nodiscard]] bool IsFromClient() const { return _fromClient; }
+    void SetFromController(bool fromController = true) { _fromController = fromController; }
     bool IsChannelActive() const { return m_caster->GetUInt32Value(UNIT_CHANNEL_SPELL) != 0; }
     bool IsAutoActionResetSpell() const;
     bool IsIgnoringCooldowns() const;
@@ -887,7 +890,12 @@ public:
     ByteBuffer* m_effectExecuteData[MAX_SPELL_EFFECTS];
 
  private:
+    // The client drops its global cooldown when it is told that a cast failed
+    [[nodiscard]] bool DropsGlobalCooldownOnFail() const;
+
     uint32 _castResultParam = 0;    // first extra value of a cast result that a script returns
+    bool _fromController = false;
+    SystemTimePoint _globalCooldownEnd; // of the global cooldown this spell started
 };
 
 namespace Acore

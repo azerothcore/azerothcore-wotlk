@@ -16,15 +16,15 @@
  */
 
 #include "CreatureScript.h"
+#include "MoveSpline.h"
 #include "MoveSplineInit.h"
-#include "ScriptedCreature.h"
-#include "SpellScriptLoader.h"
-#include "WaypointMgr.h"
-#include "the_eye.h"
-#include <cmath>
-
 #include "Player.h"
+#include "ScriptedCreature.h"
 #include "SpellScript.h"
+#include "SpellScriptLoader.h"
+#include "the_eye.h"
+#include "WaypointMgr.h"
+#include <cmath>
 
 enum Spells
 {

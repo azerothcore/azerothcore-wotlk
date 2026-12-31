@@ -29,6 +29,7 @@
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "PoolMgr.h"
 #include "QuestPackets.h"
 #include "ReputationMgr.h"
@@ -43,6 +44,14 @@
 
 namespace
 {
+void SendQuestGiverQuestFailed(Player* player, uint32 questId, InventoryResult reason)
+{
+    WorldPackets::Quest::QuestGiverQuestFailed questFailed;
+    questFailed.QuestId = questId;
+    questFailed.FailureReason = reason;
+    player->SendDirectMessage(questFailed.Write());
+}
+
 // Such an item is kept when the quest is accepted or abandoned
 bool IsSourceItemQuestStarter(Quest const* quest)
 {
@@ -196,11 +205,12 @@ void Player::SendPreparedQuest(ObjectGuid guid)
             else
             {
                 GossipTextOption const& option = gossiptext->Options[0];
-                qe = option.Emotes[0];
+                BroadcastText const* bct = sObjectMgr->GetBroadcastText(option.BroadcastTextID);
+                qe = ObjectMgr::GetGossipTextEmotes(option, bct)[0];
 
                 LocaleConstant locale = GetSession()->GetSessionDbLocaleIndex();
 
-                if (BroadcastText const* bct = sObjectMgr->GetBroadcastText(option.BroadcastTextID))
+                if (bct)
                 {
                     title = bct->GetText(locale, GENDER_MALE, true);
 
@@ -305,8 +315,9 @@ bool Player::CanAddQuest(Quest const* quest, bool msg)
             return true;
         else if (msg2 != EQUIP_ERR_OK)
         {
-            SendEquipError(msg2, nullptr, nullptr, srcitem);
-            PlayDirectSound(QUEST_SOUND_FAILURE, this); // Play failure sound
+            if (msg)
+                SendQuestGiverQuestFailed(this, quest->GetQuestId(), msg2);
+
             return false;
         }
     }
@@ -519,7 +530,9 @@ bool Player::CanRewardQuest(Quest const* quest, uint32 reward, bool msg)
             InventoryResult res = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, quest->RewardChoiceItemId[reward], quest->RewardChoiceItemCount[reward]);
             if (res != EQUIP_ERR_OK)
             {
-                SendEquipError(res, nullptr, nullptr, quest->RewardChoiceItemId[reward]);
+                if (msg)
+                    SendQuestGiverQuestFailed(this, quest->GetQuestId(), res);
+
                 return false;
             }
         }
@@ -534,7 +547,9 @@ bool Player::CanRewardQuest(Quest const* quest, uint32 reward, bool msg)
                 InventoryResult res = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, quest->RewardItemId[i], quest->RewardItemIdCount[i]);
                 if (res != EQUIP_ERR_OK)
                 {
-                    SendEquipError(res, nullptr, nullptr, quest->RewardItemId[i]);
+                    if (msg)
+                        SendQuestGiverQuestFailed(this, quest->GetQuestId(), res);
+
                     return false;
                 }
             }
@@ -712,7 +727,7 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
 {
     //this THING should be here to protect code from quest, which cast on player far teleport as a reward
     //should work fine, cause far teleport will be executed in Player::Update()
-    SetMustDelayTeleport(true);
+    _movementMgr->SetMustDelayTeleport(true);
 
     uint32 quest_id = quest->GetQuestId();
 
@@ -931,7 +946,7 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     SendQuestGiverStatusMultiple();
 
     //lets remove flag for delayed teleports
-    SetMustDelayTeleport(false);
+    _movementMgr->SetMustDelayTeleport(false);
 
     // Xinef: area auras may change on quest completion!
     UpdateZoneDependentAuras(GetZoneId());
