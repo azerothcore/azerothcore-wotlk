@@ -22,6 +22,7 @@
 #include "BattlegroundMgr.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "ConditionMgr.h"
 #include "CreatureTextMgr.h"
 #include "DisableMgr.h"
 #include "GameGraveyard.h"
