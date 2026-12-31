@@ -42,6 +42,7 @@
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "TC9Sidecar.h"
+#include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "Util.h"
 #include "World.h"
