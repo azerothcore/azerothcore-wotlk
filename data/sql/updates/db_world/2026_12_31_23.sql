@@ -1,3 +1,4 @@
+-- DB update 2026_12_31_22 -> 2026_12_31_23
 --
 -- The Halls of Reflection instance script tracks the wave trash and the Spiritual Reflections by GUID
 -- and respawns them after a wipe. Compatibility mode respawns them in place, so the GUIDs stay valid.
