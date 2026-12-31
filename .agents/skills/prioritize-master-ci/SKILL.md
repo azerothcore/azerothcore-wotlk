@@ -28,8 +28,10 @@ script checks this.
      by default they land behind the re-run PRs.
    - `--timeout <minutes>`: re-run after this long even if master still waits.
 4. On `NOT FINISHED`, `FAILED to re-run` or a killed script: `<script> requeue <dir>`, with the folder
-   printed as "Record of this run"; safe to repeat. Done when every cancelled run is re-run or listed
-   with the reason it was not; never leave runs cancelled without telling the user which.
+   printed as "Record of this run"; safe to repeat, with `--me-first` if the user asked for it. A run
+   still listed as `NOT RE-RUN YET` after a second `requeue` is stuck: stop and give the user its link.
+   Done when every cancelled run is re-run or listed with the reason it was not; never leave runs
+   cancelled without telling the user which.
 5. Report the counts per group, every run the script lists by link and why, and that merging to master
    before its builds finish cancels them again.
 

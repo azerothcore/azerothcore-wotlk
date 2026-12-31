@@ -136,12 +136,25 @@ running_jobs() {
     END { if (n) print newest, repo, id, n, attempt }'
 }
 
+# Prints "<repo> <id> <state>". GitHub calls a run queued while any of its jobs waits, also when others
+# are already running. A run without jobs takes no place in the queue.
+queued_state() {
+  local jobs
+  jobs=$(job_states "$1" "$2") || return 1
+  awk -F'\t' -v run="$1 $2" '
+    NF { n++; if ($2 == "in_progress") running++ }
+    END { print run, (running ? "in_progress" : n ? "queued" : "empty") }' <<< "$jobs"
+}
+
+# Runs, not requests: the cancel of a run that does not stop is sent again and accepted again
+count_accepted() { sort -u "$DIR/accepted.ids" | awk 'END { print NR }'; }
+
 cancel_file() {
   local before after
   touch "$DIR/cancelled.ids" "$DIR/accepted.ids" "$DIR/cancel-failed.tsv"
-  before=$(count "$DIR/accepted.ids")
+  before=$(count_accepted)
   each 6 cancel_one "$1"
-  after=$(count "$DIR/accepted.ids")
+  after=$(count_accepted)
   CANCELLED=$((after - before))
 }
 
@@ -154,7 +167,14 @@ refresh_active() {
   # Skip what GitHub refused before
   touch "$DIR/cancel-failed.tsv"
   awk -F'\t' 'FILENAME == ARGV[1] { bad[$1, $2, $3] = 1; next } !(($1, $2, $10) in bad)' \
-    "$DIR/cancel-failed.tsv" "$DIR/competing.tsv" > "$DIR/todo.tsv"
+    "$DIR/cancel-failed.tsv" "$DIR/competing.tsv" > "$DIR/candidates.tsv"
+  # Look into the queued ones. If that fails, treat the run as running: those are stopped last.
+  awk -F'\t' '$3 != "in_progress" { print $1, $2 }' "$DIR/candidates.tsv" > "$DIR/queued"
+  each 12 queued_state "$DIR/queued" > "$DIR/queued.state" || true
+  awk -F'\t' -v OFS='\t' '
+    FILENAME == ARGV[1] { split($0, f, " "); state[f[1], f[2]] = f[3]; next }
+    $3 != "in_progress" { $3 = (($1, $2) in state) ? state[$1, $2] : "in_progress" }
+    $3 != "empty"' "$DIR/queued.state" "$DIR/candidates.tsv" > "$DIR/todo.tsv"
   return $rc
 }
 
@@ -186,7 +206,7 @@ show_plan() {
     "$DIR/todo.tsv" | sort | uniq -c
   say "Left alone:"
   awk -F'\t' 'FILENAME == ARGV[1] { c[$1, $2] = 1; next } !(($1, $2) in c) { print "  " $1 ", " $4 ", " $11 }' \
-    "$DIR/competing.tsv" "$DIR/active.tsv" | sort | uniq -c
+    "$DIR/todo.tsv" "$DIR/active.tsv" | sort | uniq -c
 }
 
 # Cancel in two steps. Queued runs lose no work, so all of them go at once. If master still waits a
@@ -195,8 +215,10 @@ free_runners() {
   awk -F'\t' '$3 != "in_progress" { print $1, $2, $10 }' "$DIR/todo.tsv" > "$DIR/batch"
   if [ -s "$DIR/batch" ]; then
     cancel_file "$DIR/batch"
-    say "  cancelled $CANCELLED queued run(s)"
-    [ "$CANCELLED" -eq 0 ] || return 0
+    if [ "$CANCELLED" -gt 0 ]; then
+      say "  cancelled $CANCELLED queued run(s)"
+      return 0
+    fi
   fi
   # Runners need some time to stop, so do not cancel more before the last batch had an effect
   [ $((SECONDS - LAST_STOP)) -ge 60 ] || return 0
@@ -234,9 +256,10 @@ wait_for_master() {
   done
 }
 
-# Prints the run as it is now, once the cancelled attempt stopped or the time for that is up
+# Prints the run as it is now, once the cancelled attempt stopped or the time for that is up. The last
+# column counts newer runs of the same workflow and commit: a re-run would cancel those.
 settled() {
-  local line
+  local line newer
   while :; do
     line=$(get "repos/$1/actions/runs/$2" --jq "[.status, (.conclusion // \"-\"), $RUN_COLUMNS_ARRAY] | flatten | @tsv") || return 1
     case $line in completed*) break ;; esac
@@ -244,7 +267,11 @@ settled() {
     [ "$(date +%s)" -lt "$SETTLE_UNTIL" ] || break
     sleep 5
   done
-  printf '%s\n' "$line"
+  newer=$(get "repos/$1/actions/runs?head_sha=$(cut -f 8 <<< "$line")&per_page=100" --jq "
+    (.workflow_runs | map(select(.id == $2))[0]) as \$run | [.workflow_runs[] | select(.id > $2
+      and .workflow_id == \$run.workflow_id and .event == \$run.event and .head_branch == \$run.head_branch
+      and .head_repository.id == \$run.head_repository.id and .conclusion != \"skipped\")] | length") || return 1
+  printf '%s\t%s\n' "$line" "$newer"
 }
 RUN_COLUMNS_ARRAY=${RUN_COLUMNS% | @tsv}
 
@@ -291,6 +318,7 @@ requeue() {
       if ($12 != attempt[$3, $4])           { print "skip", "restarted by someone since", $3, $4; next }
       if ($1 != "completed")                { print "active", $1, $3, $4; next }
       if ($2 != "cancelled")                { print "skip", "it ended as " $2, $3, $4; next }
+      if ($14 > 0)                          { print "skip", "a newer run of the same commit exists", $3, $4; next }
       if ($6 == "pull_request") {
         if (!(k in sha))                  { print "skip", "PR is closed", $3, $4; next }
         if (sha[k] != $8)                 { print "skip", "PR has newer commits", $3, $4; next }
@@ -336,7 +364,7 @@ on_exit() {
   [ "$DONE" = 1 ] || [ ! -s "$DIR/cancelled.ids" ] && return
   say ""
   say "NOT FINISHED: cancelled runs still have to be re-run. Do that with:"
-  say "  bash \"$0\" requeue \"$DIR\""
+  if [ "$ME_FIRST" = 1 ]; then say "  bash \"$0\" requeue \"$DIR\" --me-first"; else say "  bash \"$0\" requeue \"$DIR\""; fi
 }
 
 COMMAND=${1:-}
@@ -365,7 +393,7 @@ done
 mkdir -p "$DIR" || die "cannot create $DIR"
 # shellcheck disable=SC2090
 export DIR MAIN ACTIVE_RUNS RUN_COLUMNS_ARRAY
-export -f get list_repo job_states cancel_one running_jobs settled open_prs rerun_one
+export -f get list_repo job_states queued_state cancel_one running_jobs settled open_prs rerun_one
 preflight
 
 case $COMMAND in
