@@ -23,6 +23,7 @@
 #include "PlayerScript.h"
 #include "World.h"
 #include "WorldConfig.h"
+#include "WorldSession.h"
 
 enum IPLoggingTypes
 {
