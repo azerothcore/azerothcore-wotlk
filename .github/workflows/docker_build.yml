@@ -3,9 +3,6 @@ on:
   push:
     branches:
       - 'master'
-  schedule:
-    # A full run of master every night, merges do not cancel it. Times are UTC.
-    - cron: '17 4 * * *'
   pull_request:
     types:
       - labeled
@@ -21,8 +18,7 @@ concurrency:
   #   refs/pull/<N>/merge and the master push on refs/heads/master, so they
   #   never share a group. See the cancel-pr-runs-on-close workflow.
   # - Branch pushes are isolated by ref.
-  # - The nightly run has its own group, so no push cancels it.
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -32,10 +28,8 @@ permissions:
 env:
   COMPOSE_DOCKER_CLI_BUILD: 1
   DOCKER_BUILDKIT: 1
-  # The nightly run only checks the images. It can end after the run of a newer push
-  # and would then replace newer images with older ones.
   RUNNING_ON_PRIMARY_BRANCH: |
-    ${{ (github.repository == 'azerothcore/azerothcore-wotlk' && github.ref_name == 'master' && github.event_name != 'schedule') && 'true' || 'false' }}
+    ${{ (github.repository == 'azerothcore/azerothcore-wotlk' && github.ref_name == 'master') && 'true' || 'false' }}
 
 jobs:
   build-containers:
@@ -67,7 +61,7 @@ jobs:
           path: modules/mod-ale
 
       - name: Login to Docker Hub
-        if: github.repository == 'azerothcore/azerothcore-wotlk' && github.ref_name == 'master' && github.event_name != 'schedule'
+        if: github.repository == 'azerothcore/azerothcore-wotlk' && github.ref_name == 'master'
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -79,9 +73,9 @@ jobs:
           version="$(jq -r '.version' acore.json)"
           echo "version=$version" >> $GITHUB_OUTPUT
 
-      # arm64 emulation, so the labeled-PR and nightly checks can boot the arm64 DB image.
+      # arm64 emulation, so the labeled-PR check can boot the arm64 DB image.
       - name: Set up QEMU
-        if: github.event_name == 'pull_request' || github.event_name == 'schedule'
+        if: github.event_name == 'pull_request'
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
 
       - name: Set up Docker Buildx
@@ -179,7 +173,7 @@ jobs:
           dockerfile: apps/docker/Dockerfile.dev-server
 
       - name: Trigger acore-docker CI
-        if: github.repository == 'azerothcore/azerothcore-wotlk' && github.ref_name == 'master' && github.event_name != 'schedule'
+        if: github.repository == 'azerothcore/azerothcore-wotlk' && github.ref_name == 'master'
         uses: peter-evans/repository-dispatch@ff45666b9427631e3450c54a1bcbee4d9ff4d7c0 # v3.0.0
         with:
           token: ${{ secrets.ACORE_DOCKER_REPO_ACCESS_TOKEN }}
@@ -248,8 +242,8 @@ jobs:
 
           # Import with the published db-import image (includes Eluna, no test
           # modules). AutoSetup creates the acore_* databases. On master this is
-          # the image pushed earlier in this same job; on a labeled PR and nightly it is
-          # the current published :master, validating the pipeline mechanics (per-PR
+          # the image pushed earlier in this same job; on a labeled PR it is the
+          # current published :master, validating the pipeline mechanics (per-PR
           # SQL content is already covered by the core builds' dry runs).
           docker pull "acore/ac-wotlk-db-import:master"
           DB_IMPORT_DIGEST="$(docker image inspect -f '{{index .RepoDigests 0}}' \
@@ -351,18 +345,17 @@ jobs:
 
           trap 'docker rm -f -v acdb-test >/dev/null 2>&1 || true' EXIT
 
-          # Push only on master of the canonical repo, except nightly (same condition as
+          # Push only on master of the canonical repo (same condition as
           # RUNNING_ON_PRIMARY_BRANCH, computed here to avoid its trailing newline).
           if [ "${{ github.repository }}" = "azerothcore/azerothcore-wotlk" ] \
-             && [ "${{ github.ref_name }}" = "master" ] \
-             && [ "${{ github.event_name }}" != "schedule" ]; then
+             && [ "${{ github.ref_name }}" = "master" ]; then
             # A multi-arch --push build cannot be --load'ed, so booting the native
             # arch first is the only chance to catch a bad datadir before users pull
             # it. The multi-arch pass then reuses this build's cache for amd64.
             smoke amd64 60
 
             # The datadir is arch-neutral, and only amd64 was booted above:
-            # arm64 is covered by the labeled-PR and nightly checks, not by this path.
+            # arm64 is covered by the labeled-PR check, not by this path.
             docker buildx build --platform linux/amd64,linux/arm64 \
               -f apps/docker/Dockerfile.db --build-arg "MYSQL_IMAGE=${MYSQL_REF}" \
               "${LABELS[@]}" \
@@ -371,7 +364,7 @@ jobs:
               -t "acore/ac-wotlk-db:${{ github.sha }}" \
               --push db-ctx
           else
-            # PR and nightly check only, no push: there is no Docker Hub login there.
+            # PR validation only, no push: there is no Docker Hub login on PRs.
             smoke amd64 60
             # docker rmi drops only the daemon's copy; the buildx container keeps
             # its own layers, so without this both arches sit on the runner at once.

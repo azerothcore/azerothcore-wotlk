@@ -11,9 +11,6 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/FUNDING.yml'
       - '.github/labeler.yml'
-  schedule:
-    # A full run of master every night, merges do not cancel it. Times are UTC.
-    - cron: '17 4 * * *'
   pull_request:
     types:
       - opened
@@ -37,8 +34,7 @@ concurrency:
   #   refs/pull/<N>/merge and the master push on refs/heads/master, so they
   #   never share a group. See the cancel-pr-runs-on-close workflow.
   # - Branch pushes are isolated by ref.
-  # - The nightly run has its own group, so no push cancels it.
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

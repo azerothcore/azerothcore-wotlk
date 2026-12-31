@@ -429,7 +429,6 @@ Details live in the workflow files only:
 |-----|--------|
 | Non-draft PR in **azerothcore/azerothcore-wotlk** | nopch `ubuntu-24.04`/clang-18 compiles + dry-run, then **full** e2e reuses those binaries |
 | Merge to `master` | same clang-18 nopch build, then **full** e2e again (flake + merge-base drift) |
-| Every night on `master` | the same as after a merge, but a new merge does not cancel it |
 | Actions → **e2e-live** → Run workflow (official repo; needs workflow on default branch, or `gh workflow run … --ref e2e`) | Compiles on the runner; choose scope (smoke/full) |
 
 Day-to-day development should use a **local** stack and the committed suites, not CI setup docs.

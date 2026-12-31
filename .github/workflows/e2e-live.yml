@@ -1,6 +1,6 @@
 # Live e2e (native only): start auth + world, then go test.
 #
-#   PR / master / nightly: nopch-build (ubuntu-24.04 clang-18) compiles + dry-run,
+#   PR / master: nopch-build (ubuntu-24.04 clang-18) compiles + dry-run,
 #       uploads binaries; this workflow is called with artifact_run_id, scope=full.
 #   Dispatch: compile via linux-build, or nopch-build -f scope=smoke|full.
 #
