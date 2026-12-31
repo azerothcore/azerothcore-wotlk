@@ -111,6 +111,5 @@ git clone --depth=1 --branch=master https://github.com/azerothcore/mod-transmog 
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-weapon-visual modules/mod-weapon-visual
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-weekend-xp modules/mod-weekend-xp
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-who-logged modules/mod-who-logged
-# NOTE: disabled because it does not compile (missing includes of Player.h and Log.h)
-# git clone --depth=1 --branch=master https://github.com/azerothcore/mod-world-chat modules/mod-world-chat
+git clone --depth=1 --branch=master https://github.com/azerothcore/mod-world-chat modules/mod-world-chat
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-zone-difficulty modules/mod-zone-difficulty
