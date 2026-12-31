@@ -68,15 +68,19 @@ ACTIVE_RUNS=".workflow_runs[] | select(.status != \"completed\")
     | select((.created_at | fromdateiso8601) > now - 2505600) | $RUN_COLUMNS"
 
 list_repo() {
-    local status
-    if [ "$1" = "$MAIN" ]; then
-        for status in queued in_progress pending; do
-            get --paginate "repos/$1/actions/runs?status=$status&per_page=100" --jq "$ACTIVE_RUNS" || return 1
-        done
-    else
-        # One request finds all of them for most repos, so ask by age instead of once per status
-        get --paginate "repos/$1/actions/runs?created=%3E%3D$SINCE&per_page=100" --jq "$ACTIVE_RUNS"
+    local status page
+    if [ "$1" != "$MAIN" ]; then
+        # One request shows all recent runs of most repos. Only a repo with more of them is asked per status:
+        # GitHub returns at most 1000 results for a search, and those must not be all finished runs.
+        page=$(get "repos/$1/actions/runs?created=%3E%3D$SINCE&per_page=100" --jq ".total_count, ($ACTIVE_RUNS)") || return 1
+        if [ "${page%%$'\n'*}" -le 100 ]; then
+            tail -n +2 <<< "$page"
+            return 0
+        fi
     fi
+    for status in queued in_progress pending; do
+        get --paginate "repos/$1/actions/runs?status=$status&per_page=100" --jq "$ACTIVE_RUNS" || return 1
+    done
 }
 
 # Competing runs: PR builds of every repo, and the builds of the modules
