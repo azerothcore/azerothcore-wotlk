@@ -19,7 +19,9 @@
 #include "Group.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "Transport.h"
+#include "Unit.h"
 #include "UpdateData.h"
 #include "WorldPacket.h"
 
@@ -515,31 +517,20 @@ bool AnyDeadUnitSpellTargetInRangeCheck::operator()(Creature* u)
 bool MostHPMissingGroupInRange::operator()(Unit* u)
 {
     if (i_obj == u)
-    {
         return false;
-    }
 
     Player* player = nullptr;
     if (u->IsPlayer())
-    {
         player = u->ToPlayer();
-    }
-
     else if (u->IsPet() && u->GetOwner())
-    {
         player = u->GetOwner()->ToPlayer();
-    }
 
     if (!player)
-    {
         return false;
-    }
 
     Group* group = player->GetGroup();
     if (!group || !group->IsMember(i_obj->IsPet() ? i_obj->GetOwnerGUID() : i_obj->GetGUID()))
-    {
         return false;
-    }
 
     // can't assist player which is dueling someone
     if (i_assister && player != i_assister && player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS)
