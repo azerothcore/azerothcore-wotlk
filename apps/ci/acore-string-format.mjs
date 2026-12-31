@@ -9,31 +9,49 @@ function normalizePercentSpacing(english, localized) {
   if (!/\d\p{Zs}+%\p{Script=Latin}{2}/u.test(localized))
     return localized;
 
-  // Count every number followed by a percent sign before deciding what
-  // it means. "100 %prêt" already accounts for the 100% in English, so a
-  // second "Quest 100 %dms" must remain visible, in either word order.
-  const tokens = /(?<!\d)(\d+)\p{Zs}*%/gu;
-  const balance = new Map();
-  for (const [, number] of english.matchAll(tokens))
-    balance.set(number, (balance.get(number) ?? 0) + 1);
-  for (const [, number] of localized.matchAll(tokens))
-    balance.set(number, (balance.get(number) ?? 0) - 1);
+  // A field may move next to a number in translation. Count literal
+  // percentages separately from printf fields, using Wraith for both sides.
+  const tokens = /(?<!\d)(\d+)(\p{Zs}*)%([\p{Script=Latin}\d.+#-]*)/gu;
+  const missing = new Map();
+  const candidates = new Map();
+  for (const [text, delta] of [[english, 1], [localized, -1]]) {
+    for (const match of text.matchAll(tokens)) {
+      const [, number, space, word] = match;
+      const [field] = extractPlaceholders('%' + word, syntax).names;
+      const letters = word.match(/^\p{Script=Latin}+/u)?.[0] ?? '';
+      if (!field) {
+        missing.set(number, (missing.get(number) ?? 0) + delta);
+      } else if (delta < 0 && space && letters.length >= 2 && !conversion.test(letters)) {
+        if (!candidates.has(number))
+          candidates.set(number, []);
+        candidates.get(number).push({ index: match.index, field });
+      }
+    }
+  }
 
-  // A field like "%d seconds" can become "%dsec". Only reinterpret
-  // surplus conversions, and only for a literal percentage in English.
-  const literals = english.matchAll(/(?<!\d)(\d+)\p{Zs}*%(?![\p{Script=Latin}\d])/gu);
-  const percentages = new Set(Array.from(literals, match => match[1]));
+  // Only surplus conversions can be literals. If too many compete for
+  // one number, revisit it after resolving the other percentages.
   const source = extractPlaceholders(english, syntax).counts;
   const target = extractPlaceholders(localized, syntax).counts;
-  return localized.replace(/(?<!\d)(\d+)\p{Zs}+%(\p{Script=Latin}{2,})/gu, (match, number, word) => {
-    if (!percentages.has(number) || balance.get(number) < 0 || conversion.test(word))
-      return match;
-    const [field] = extractPlaceholders('%' + word, syntax).names;
-    if (!field || target[field] <= (source[field] ?? 0))
-      return match;
-    --target[field];
-    return `${number}% ${word}`;
-  });
+  const replacements = new Set();
+  let previous;
+  do {
+    previous = candidates.size;
+    for (const [number, matches] of candidates) {
+      const remaining = { ...target };
+      const extra = matches.filter(({ field }) => remaining[field]-- > (source[field] ?? 0));
+      if (extra.length > (missing.get(number) ?? 0))
+        continue;
+      for (const { index, field } of extra) {
+        replacements.add(index);
+        --target[field];
+      }
+      candidates.delete(number);
+    }
+  } while (candidates.size < previous);
+
+  return localized.replace(tokens, (match, number, space, word, index) =>
+    replacements.has(index) ? `${number}% ${word}` : match);
 }
 
 function normalize(text) {

@@ -19,6 +19,8 @@ test('allows reordering, escaped braces and literal percentages', () => {
     const source = `100% sure, Quest 100 ${field}`;
     assert.deepEqual(check(source, `100 %sûr, Quest 100 ${field}`), []);
     assert.deepEqual(check(source, `Quest 100 ${field}, 100 %sûr`), []);
+    assert.deepEqual(check(`100% sure, ${field} for Quest 100`, `100 %sûr, Quête 100 ${field}`), []);
+    assert.deepEqual(check(source, `100 %sûr, ${field} pour Quête 100`), []);
   }
   for (const field of ['%d', '%s']) {
     const source = `100% sure, Quest 100 ${field} seconds`;
@@ -47,6 +49,8 @@ test('reports missing, extra, repeated and old printf arguments', () => {
   assert.match(check(repeated, 'Quest 100 %dms, 100 % complete')[0], /%d/);
   assert.match(check(repeated, '100 %prêt, Quête 100 %dms')[0], /%d/);
   assert.match(check(repeated, 'Quête 100 %dms, 100 %prêt')[0], /%d/);
+  for (const field of ['%lldms', '%s', '%d', '%dms', '%02d'])
+    assert.match(check(`${repeated} ${field}`, `100% complete, ${field} pour Quête 100 %dms`)[0], /%d/);
   assert.match(check('100% sure, %d seconds', '100 %sûr, %dsec, %dsec')[0], /%d/);
   assert.match(check('100% complete, Quest 10', 'Quest 10 %dms, 100 %fini')[0], /%d/);
   assert.match(check('Quest {}', 'Quest {0} {{%s}}')[0], /%s/);
