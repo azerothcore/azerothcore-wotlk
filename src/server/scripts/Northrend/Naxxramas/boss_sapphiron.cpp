@@ -197,17 +197,13 @@ public:
             me->CastSpell(me, SPELL_FROST_AURA, true);
             events.ScheduleEvent(EVENT_BERSERK, 15min);
             events.ScheduleEvent(EVENT_CLEAVE, 5700ms, 7500ms);
-            events.ScheduleEvent(EVENT_TAIL_SWEEP, RAID_MODE(8100ms, 6200ms), RAID_MODE(11600ms, 14200ms));
+            events.ScheduleEvent(EVENT_TAIL_SWEEP, RAID_MODE(5300ms, 6200ms), RAID_MODE(11600ms, 14200ms));
             events.ScheduleEvent(EVENT_LIFE_DRAIN, RAID_MODE(10000ms, 11300ms), RAID_MODE(11700ms, 12300ms));
             events.ScheduleEvent(EVENT_BLIZZARD, RAID_MODE(16100ms, 10100ms), RAID_MODE(16500ms, 11100ms));
-            ScheduleFlight();
+            // the liftoff emote comes 47.1-52.4 s (10) / 47.8-52.6 s (25) after the pull. Taken off here:
+            // the walk to the center (0-1.9 s, 0.6 s on average) and 1.9 s from there to the emote
+            events.ScheduleEvent(EVENT_FLIGHT_START, RAID_MODE(44600ms, 45300ms), RAID_MODE(49900ms, 50100ms));
             events.ScheduleEvent(EVENT_HUNDRED_CLUB, 5000ms, 6500ms);
-        }
-
-        // the walk to the center is part of the sniffed ground phase (47-66 s from the pull or landing to the emote)
-        void ScheduleFlight()
-        {
-            events.ScheduleEvent(EVENT_FLIGHT_START, 45s, RAID_MODE(62s, 58s));
         }
 
         void JustDied(Unit*  killer) override
@@ -423,7 +419,9 @@ public:
                     events.ScheduleEvent(EVENT_LIFE_DRAIN, 0ms, 3s);
                     events.ScheduleEvent(EVENT_BLIZZARD, RAID_MODE(21000ms, 15800ms));
                     events.ScheduleEvent(EVENT_HUNDRED_CLUB, 1000ms, 1400ms);
-                    ScheduleFlight();
+                    // the liftoff emote comes 60.1-66.7 s (10) / 58.3-62.1 s (25) after this Blizzard.
+                    // She rarely leaves the center, so only the 1.9 s before the emote are taken off
+                    events.ScheduleEvent(EVENT_FLIGHT_START, RAID_MODE(58200ms, 56400ms), RAID_MODE(64800ms, 60200ms));
                     return;
                 case EVENT_HUNDRED_CLUB:
                     DoCastAOE(SPELL_ACHIEVEMENT_CHECK, true);
