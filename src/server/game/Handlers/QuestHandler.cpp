@@ -302,8 +302,17 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                            _player->GetName(), _player->GetGUID().ToString(), questId);
             return;
         }
-        if (_player->CanRewardQuest(quest, reward, true))
+        if (_player->CanRewardQuest(quest, true))
         {
+            if (!_player->CanRewardQuest(quest, reward, true))
+            {
+                // Missing bag space closes the window, the limit of the play time does not
+                if (_player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
+                    _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
+
+                return;
+            }
+
             _player->RewardQuest(quest, reward, object);
 
             if (Battleground* bg = _player->GetBattleground())
@@ -331,7 +340,7 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                                     if (nextQuest->IsAutoAccept())
                                     {
                                         // QUEST_FLAGS_AUTO_ACCEPT was not used by Blizzard.
-                                        if (_player->CanAddQuest(nextQuest, false))
+                                        if (_player->CanAddQuest(nextQuest, true))
                                         {
                                             _player->AddQuestAndCheckCompletion(nextQuest, object);
                                         }
