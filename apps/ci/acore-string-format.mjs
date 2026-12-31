@@ -17,13 +17,11 @@ function matchPercentages(candidates, missing, source, target) {
   // A field can have more than one possible percentage. If a number is full,
   // try moving one of its matches to another number before giving up.
   function assign(field, visited) {
-    if (visited.has(field))
-      return false;
-    visited.add(field);
     for (const match of candidates.get(field)) {
       const slots = chosen.get(match.number);
-      if (!slots || slots.has(match))
+      if (!slots || slots.has(match) || visited.has(match.number))
         continue;
+      visited.add(match.number);
       if (slots.size === missing.get(match.number)) {
         const movable = Array.from(slots).find(other => assign(other.field, visited));
         if (!movable)
@@ -44,18 +42,18 @@ function matchPercentages(candidates, missing, source, target) {
       const visited = new Set();
       if (!assign(field, visited)) {
         // Keep the competing fields visible without undoing unrelated matches.
-        for (const involved of visited)
-          conflicts.add(involved);
+        for (const number of visited)
+          conflicts.add(number);
         break;
       }
     }
   }
   const replacements = new Set();
-  for (const slots of chosen.values()) {
-    for (const match of slots) {
-      if (!conflicts.has(match.field))
-        replacements.add(match.index);
-    }
+  for (const [number, slots] of chosen) {
+    if (conflicts.has(number))
+      continue;
+    for (const match of slots)
+      replacements.add(match.index);
   }
   return replacements;
 }

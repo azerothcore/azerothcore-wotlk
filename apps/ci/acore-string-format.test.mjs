@@ -61,9 +61,11 @@ test('reports missing, extra, repeated and old printf arguments', () => {
   assert.match(check('100% sure, %d seconds', '100 %sûr, %dsec, %dsec')[0], /%d/);
   assert.match(check('100% complete, Quest 10', 'Quest 10 %dms, 100 %fini')[0], /%d/);
   for (const text of ['100 %sûr, 50 %fini, Quête 100 %dms', 'Quête 100 %dms, 50 %fini, 100 %sûr']) {
-    const issues = check('100% sure, 50% finished, Quest 100', text).join(' ');
-    assert.match(issues, /%d/);
-    assert.doesNotMatch(issues, /%f/);
+    const issues = check('100% sure, 50% finished, Quest 100', text);
+    assert.match(issues.join(' '), /%d/);
+    assert.doesNotMatch(issues.join(' '), /%f/);
+    const shared = check('100% sure, 50% saved, Quest 100', text.replace('fini', 'sauvé'));
+    assert.deepEqual(shared, issues);
   }
   assert.match(check('Quest {}', 'Quest {0} {{%s}}')[0], /%s/);
   assert.match(check('{} seconds', '{}%lldms')[0], /%lld/);
