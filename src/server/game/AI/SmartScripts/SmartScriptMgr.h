@@ -182,7 +182,9 @@ enum SMART_EVENT
 
     SMART_EVENT_SUMMONED_UNIT_DIES       = 82,      // CreatureId(0 all), CooldownMin, CooldownMax
 
-    SMART_EVENT_TC_END                   = 83,
+    SMART_EVENT_SEND_EVENT_TRIGGER       = 87,      // Delay (ms)
+
+    SMART_EVENT_TC_END                   = 88,
 
     /* AC Custom Events */
     SMART_EVENT_AC_START                 = 100,
@@ -511,6 +513,11 @@ struct SmartEvent
 
         struct
         {
+            uint32 delay;
+        } sendEvent;
+
+        struct
+        {
             uint32 param1;
             uint32 param2;
             uint32 param3;
@@ -727,8 +734,9 @@ enum SMART_ACTION
     SMART_ACTION_SET_GOSSIP_MENU                    = 240,    // gossipMenuId
     SMART_ACTION_SUMMON_GAMEOBJECT_GROUP            = 241,    // group
     SMART_ACTION_INC_DATA                           = 242,    // field, increment (uses aiDataSet, wipe-safe across evade)
+    SMART_ACTION_SET_INTERACTION_PAUSE              = 244,    // 0/1 (1 = a player's interaction also pauses the SmartAI script, 0 = only the movement, default)
 
-    SMART_ACTION_AC_END                             = 243,    // placeholder
+    SMART_ACTION_AC_END                             = 245,    // placeholder
 };
 
 enum class SmartActionSummonCreatureFlags
@@ -1527,6 +1535,11 @@ struct SmartAction
 
         struct
         {
+            SAIBool enable;
+        } interactionPause;
+
+        struct
+        {
             uint32 groupId;
             uint32 ignoreRespawn;
             uint32 force;
@@ -1804,7 +1817,7 @@ enum SmartScriptType
     SMART_SCRIPT_TYPE_CREATURE = 0, //done
     SMART_SCRIPT_TYPE_GAMEOBJECT = 1, //done
     SMART_SCRIPT_TYPE_AREATRIGGER = 2, //done
-    SMART_SCRIPT_TYPE_EVENT = 3, //
+    SMART_SCRIPT_TYPE_EVENT = 3, //done
     SMART_SCRIPT_TYPE_GOSSIP = 4, //
     SMART_SCRIPT_TYPE_QUEST = 5, //
     SMART_SCRIPT_TYPE_SPELL = 6, //
@@ -1931,7 +1944,7 @@ const uint32 SmartAIEventMask[SMART_EVENT_AC_END][2] =
     { 0, 0 }, // 84
     { 0, 0 }, // 85
     { 0, 0 }, // 86
-    { 0, 0 }, // 87
+    {SMART_EVENT_SEND_EVENT_TRIGGER,        SMART_SCRIPT_TYPE_MASK_EVENT },
     { 0, 0 }, // 88
     { 0, 0 }, // 89
     { 0, 0 }, // 90
@@ -2136,6 +2149,10 @@ public:
 
         return empty;
     }
+
+    // For unit testing - allows populating scripts without database
+    void AddScriptForTest(SmartScriptHolder const& holder) { mEventMap[holder.GetScriptType()][holder.entryOrGuid].push_back(holder); }
+    void RemoveScriptForTest(int32 entry, SmartScriptType type) { mEventMap[uint32(type)].erase(entry); }
 
 private:
     //event stores

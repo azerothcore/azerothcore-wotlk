@@ -19,12 +19,11 @@
 #define _PLAYER_H
 
 #include "ArenaTeam.h"
-#include "Battleground.h"
-#include "CharacterCache.h"
 #include "CharmInfo.h"
 #include "CinematicMgr.h"
 #include "DatabaseEnvFwd.h"
-#include "DBCStores.h"
+#include "DBCStructure.h"
+#include "Duration.h"
 #include "EnumFlag.h"
 #include "GameTime.h"
 #include "GroupReference.h"
@@ -37,11 +36,12 @@
 #include "PlayerSettings.h"
 #include "PlayerTaxi.h"
 #include "QuestDef.h"
+#include "SharedDefines.h"
 #include "SpellAuras.h"
-#include "SpellInfo.h"
 #include "TradeData.h"
 #include "Unit.h"
-#include "WorldSession.h"
+#include "UpdateFields.h"
+#include "WorldPacket.h"
 #include <atomic>
 #include <map>
 #include <memory>
@@ -50,29 +50,40 @@
 #include <vector>
 
 struct AreaTrigger;
+struct CharacterCustomizeInfo;
 struct CreatureTemplate;
+struct GraveyardStruct;
 struct Mail;
 struct TrainerSpell;
 struct VendorItem;
 
 class AchievementMgr;
+class Battleground;
 class ReputationMgr;
 class Channel;
 class CharacterCreateInfo;
 class Creature;
 class DynamicObject;
+class GameObject;
 class Group;
 class Guild;
 class OutdoorPvP;
 class Pet;
 class PlayerMenu;
+class PlayerMovementMgr;
 class PlayerSocial;
 class SpellCastTargets;
+class SpellInfo;
 class UpdateMask;
 
 namespace Acore
 {
     class VisibilityUpdateBatch;
+}
+
+namespace WorldPackets::WorldState
+{
+    class InitWorldStates;
 }
 
 typedef std::deque<Mail*> PlayerMails;
@@ -748,14 +759,6 @@ struct EquipmentSet
 
 typedef std::map<uint32, EquipmentSet> EquipmentSets;
 
-struct SavedItem
-{
-    Item* item;
-    uint16 dstpos;
-
-    SavedItem(Item* _item, uint16 dstpos) : item(_item), dstpos(dstpos) {}
-};
-
 enum TransferAbortReason
 {
     TRANSFER_ABORT_NONE                     = 0x00,
@@ -1055,15 +1058,14 @@ struct PendingSpellCastRequest
     SystemTimePoint QueuedTime;
 
     PendingSpellCastRequest(uint32 spellId, uint32 category, uint8 castCount, WorldPacket&& packet, bool item = false,
-        uint32 itemEntry = 0)
-        : spellId(spellId), category(category), CastCount(castCount), requestPacket(std::move(packet)), isItem(item),
-          ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime()) {}
+        uint32 itemEntry = 0);
 };
 
 class Player : public Unit, public GridObject<Player>
 {
     friend class WorldSession;
     friend class CinematicMgr;
+    friend class PlayerMovementMgr;
     friend void Item::AddToUpdateQueueOf(Player* player);
     friend void Item::RemoveFromUpdateQueueOf(Player* player);
 public:
@@ -1078,20 +1080,9 @@ public:
     void SetObjectScale(float scale) override;
     void SendCollisionHeight();
 
-    // instanceId: the dungeon copy the destination must still be in when the client finishes loading (0: any)
-    bool TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options = 0, Unit* target = nullptr, bool newInstance = false, uint32 instanceId = 0);
-    bool TeleportTo(WorldLocation const& loc, uint32 options = 0, Unit* target = nullptr, uint32 instanceId = 0)
-    {
-        return TeleportTo(loc.GetMapId(), loc.GetPositionX(), loc.GetPositionY(), loc.GetPositionZ(), loc.GetOrientation(), options, target, false, instanceId);
-    }
-    bool TeleportToEntryPoint();
-
-    void SetSummonPoint(WorldObject const* summoner, uint32 delay = 0, bool asSpectator = false);
-    [[nodiscard]] bool IsSummonAsSpectator() const;
-    void SetSummonAsSpectator(bool on) { m_summon_asSpectator = on; }
-    void SummonIfPossible(bool agree, ObjectGuid summoner_guid);
-    void CancelSummonTo(uint32 mapId, uint32 instanceId);
-    [[nodiscard]] time_t GetSummonExpireTimer() const { return m_summon_expire; }
+    // Teleports, summon offers, falls and movement acks
+    [[nodiscard]] PlayerMovementMgr& GetMovementMgr() { return *_movementMgr; }
+    [[nodiscard]] PlayerMovementMgr const& GetMovementMgr() const { return *_movementMgr; }
 
     bool Create(ObjectGuid::LowType guidlow, CharacterCreateInfo* createInfo);
 
@@ -1110,6 +1101,7 @@ public:
     void SetInWater(bool apply);
 
     [[nodiscard]] bool IsInWater() const override { return m_isInWater; }
+    // Hides Unit::IsFalling, which checks something else
     [[nodiscard]] bool IsFalling() const;
     bool IsInAreaTriggerRadius(AreaTrigger const* trigger, float delta = 0.f) const;
 
@@ -1259,8 +1251,9 @@ public:
     [[nodiscard]] uint32 GetFreeInventorySpace() const;
     [[nodiscard]] inline Item* GetUseableItemByPos(uint8 bag, uint8 slot) const //Does additional check for disarmed weapons
     {
-        if (!CanUseAttackType(GetAttackBySlot(slot)))
+        if (bag == INVENTORY_SLOT_BAG_0 && !CanUseAttackType(GetAttackBySlot(slot)))
             return nullptr;
+
         return GetItemByPos(bag, slot);
     }
     [[nodiscard]] Item* GetWeaponForAttack(WeaponAttackType attackType, bool useable = false) const;
@@ -1314,7 +1307,8 @@ public:
     InventoryResult CanEquipUniqueItem(ItemTemplate const* itemProto, uint8 except_slot = NULL_SLOT, uint32 limit_count = 1) const;
     [[nodiscard]] InventoryResult CanUnequipItems(uint32 item, uint32 count) const;
     [[nodiscard]] InventoryResult CanUnequipItem(uint16 src, bool swap) const;
-    InventoryResult CanBankItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* pItem, bool swap, bool not_loading = true) const;
+    InventoryResult CanBankItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* pItem, bool swap,
+        bool not_loading = true, uint32 count = 0) const;
     InventoryResult CanUseItem(Item* pItem, bool not_loading = true) const;
     [[nodiscard]] bool HasItemTotemCategory(uint32 TotemCategory) const;
     bool IsTotemCategoryCompatiableWith(ItemTemplate const* pProto, uint32 requiredTotemCategoryId) const;
@@ -1376,7 +1370,7 @@ public:
     void RemoveItemFromBuyBackSlot(uint32 slot, bool del);
     [[nodiscard]] uint32 GetMaxKeyringSize() const { return KEYRING_SLOT_END - KEYRING_SLOT_START; }
     void SendEquipError(InventoryResult msg, Item* pItem, Item* pItem2 = nullptr, uint32 itemid = 0,
-        uint32 itemLimitCategory = 0);
+        uint32 itemLimitCategory = 0, uint8 bagSlot = INVENTORY_SLOT_BAG_0);
     void SendBuyError(BuyResult msg, Creature* creature, uint32 item, uint32 param);
     void SendSellError(SellResult msg, Creature* creature, ObjectGuid guid, uint32 param);
     void AddWeaponProficiency(uint32 newflag) { m_WeaponProficiency |= newflag; }
@@ -1639,7 +1633,16 @@ public:
     void RegenerateAll();
     void Regenerate(Powers power);
     void RegenerateHealth();
-    void setRegenTimerCount(uint32 time) {m_regenTimerCount = time;}
+    void setRegenTimerCount(uint32 time)
+    {
+        m_regenTimerCount = time;
+        _regenTimerCountTime = GameTime::GetGameTimeMS().count();
+    }
+    // game time (ms) of the next 2 s regen tick
+    [[nodiscard]] uint64 GetNextRegenTick() const
+    {
+        return _regenTimerCountTime + 2000 - std::min<uint32>(m_regenTimerCount, 2000);
+    }
     void setWeaponChangeTimer(uint32 time) {m_weaponChangeTimer = time;}
     void RestartRangedTimer();
 
@@ -1922,15 +1925,7 @@ public:
     void RemoveFromGroup(RemoveMethod method = GROUP_REMOVEMETHOD_DEFAULT) { RemoveFromGroup(GetGroup(), GetGUID(), method); }
     void SendUpdateToOutOfRangeGroupMembers();
 
-    void SetInGuild(uint32 GuildId)
-    {
-        SetUInt32Value(PLAYER_GUILDID, GuildId);
-        if (!GuildId)
-            SetUInt32Value(PLAYER_GUILD_TIMESTAMP, 0);
-
-        // xinef: update global storage
-        sCharacterCache->UpdateCharacterGuildId(GetGUID(), GetGuildId());
-    }
+    void SetInGuild(uint32 GuildId);
     void SetRank(uint8 rankId) { SetUInt32Value(PLAYER_GUILDRANK, rankId); }
     [[nodiscard]] uint8 GetRank() const { return uint8(GetUInt32Value(PLAYER_GUILDRANK)); }
     void SetGuildTimestamp(uint32 timestamp) { SetUInt32Value(PLAYER_GUILD_TIMESTAMP, timestamp); }
@@ -1963,6 +1958,8 @@ public:
     void SetRaidDifficulty(Difficulty raid_difficulty) { m_raidDifficulty = raid_difficulty; }
     void StoreRaidMapDifficulty() { m_raidMapDifficulty = GetMap()->GetDifficulty(); }
     void SetStoredRaidDifficulty(Difficulty difficulty) { m_raidMapDifficulty = difficulty; }
+    [[nodiscard]] bool HasPendingDynamicDifficultyChange() const { return _pendingDynamicDifficultyChange; }
+    void SetPendingDynamicDifficultyChange(bool pending) { _pendingDynamicDifficultyChange = pending; }
 
     bool UpdateSkill(uint32 skill_id, uint32 step);
     bool UpdateSkillPro(uint16 SkillId, int32 Chance, uint32 step);
@@ -2071,7 +2068,7 @@ public:
     void SendMessageToSet(WorldPacket const* data, bool self) const override;
     void SendMessageToSetInRange(WorldPacket const* data, float dist, bool self) const override;
     void SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const override;
-    void SendTeleportAckPacket();
+    [[nodiscard]] bool HasBroadcastRecipients(Player const* skipped_rcvr) const override;
 
     [[nodiscard]] Corpse* GetCorpse() const;
     void SpawnCorpseBones(bool triggerSave = true, bool leaveBones = true);
@@ -2142,15 +2139,6 @@ public:
     [[nodiscard]] bool HasSkill(uint32 skill) const;
     void learnSkillRewardedSpells(uint32 id, uint32 value);
 
-    WorldLocation& GetTeleportDest() { return teleportStore_dest; }
-    [[nodiscard]] uint32 GetTeleportDestInstanceId() const { return _teleportDestInstanceId; }
-    [[nodiscard]] bool IsBeingTeleported() const { return mSemaphoreTeleport_Near != 0 || mSemaphoreTeleport_Far != 0; }
-    [[nodiscard]] bool IsBeingTeleportedNear() const { return mSemaphoreTeleport_Near != 0; }
-    [[nodiscard]] bool IsBeingTeleportedFar() const { return mSemaphoreTeleport_Far != 0; }
-    void SetSemaphoreTeleportNear(time_t tm) { mSemaphoreTeleport_Near = tm; }
-    void SetSemaphoreTeleportFar(time_t tm) { mSemaphoreTeleport_Far = tm; }
-    [[nodiscard]] time_t GetSemaphoreTeleportNear() const { return mSemaphoreTeleport_Near; }
-    [[nodiscard]] time_t GetSemaphoreTeleportFar() const { return mSemaphoreTeleport_Far; }
     void ProcessDelayedOperations();
     [[nodiscard]] uint32 GetDelayedOperations() const { return m_DelayedOperations; }
     void ScheduleDelayedOperation(uint32 operation)
@@ -2177,7 +2165,11 @@ public:
 
     bool GetsRecruitAFriendBonus(bool forXP);
     [[nodiscard]] uint8 GetGrantableLevels() const { return m_grantableLevels; }
-    void SetGrantableLevels(uint8 val) { m_grantableLevels = val; }
+    void SetGrantableLevels(uint8 val)
+    {
+        m_grantableLevels = val;
+        SetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_RAF_GRANTABLE_LEVEL, val > 0 ? 1 : 0);
+    }
     [[nodiscard]] ReferAFriendError GetLevelGrantError(Player const* target) const;
     void SetPendingLevelGrant(ObjectGuid granterGuid, Milliseconds duration = Minutes(1));
     bool ConsumePendingLevelGrant(ObjectGuid granterGuid);
@@ -2400,21 +2392,9 @@ public:
     /*********************************************************/
     /***                 VARIOUS SYSTEMS                   ***/
     /*********************************************************/
-    void UpdateFallInformationIfNeed(MovementInfo const& minfo, uint16 opcode);
     SafeUnitPointer m_mover;
     WorldObject* m_seer;
     std::set<Unit*> m_isInSharedVisionOf;
-    void SetFallInformation(uint32 time, float z)
-    {
-        m_lastFallTime = time;
-        m_lastFallZ = z;
-        m_lastFallFromClient = false;
-        _lastFallServerTime = getMSTime();
-        _clientFallSplineId.reset();
-    }
-    void HandleFall(MovementInfo const& movementInfo);
-    // The client's last movement status was falling, and no server spline has moved the player since
-    [[nodiscard]] bool IsFallingByClient() const;
 
     [[nodiscard]] bool canFlyInZone(uint32 mapid, uint32 zone, SpellInfo const* bySpell);
 
@@ -2432,14 +2412,6 @@ public:
 
     [[nodiscard]] uint32 GetSaveTimer() const { return m_nextSave; }
     void SetSaveTimer(uint32 timer) { m_nextSave = timer; }
-
-    // Recall position
-    uint32 m_recallMap;
-    float  m_recallX;
-    float  m_recallY;
-    float  m_recallZ;
-    float  m_recallO;
-    void   SaveRecallPosition();
 
     void SetHomebind(WorldLocation const& loc, uint32 areaId);
 
@@ -2492,7 +2464,7 @@ public:
     void SetTemporaryUnsummonedPetNumber(uint32 petnumber) { m_temporaryUnsummonedPetNumber = petnumber; }
     void UnsummonPetTemporaryIfAny();
     void ResummonPetTemporaryUnSummonedIfAny();
-    [[nodiscard]] bool IsPetNeedBeTemporaryUnsummoned() const { return GetSession()->PlayerLogout() || !IsInWorld() || !IsAlive() || IsMounted()/*+in flight*/ || GetVehicle() || IsBeingTeleported(); }
+    [[nodiscard]] bool IsPetNeedBeTemporaryUnsummoned() const;
     bool CanResummonPet(uint32 spellid);
     void TeleportControllableGuardiansToSelf();
 
@@ -2552,6 +2524,8 @@ public:
     [[nodiscard]] uint8 GetSubGroup() const { return m_group.getSubGroup(); }
     [[nodiscard]] uint32 GetGroupUpdateFlag() const { return m_groupUpdateMask; }
     void SetGroupUpdateFlag(uint32 flag) { m_groupUpdateMask |= flag; }
+    // Unit reported in this member's party pet fields (active charm if any, otherwise own pet)
+    [[nodiscard]] Unit* GetGroupPet() const;
     [[nodiscard]] uint64 GetAuraUpdateMaskForRaid() const { return m_auraRaidUpdateMask; }
     void SetAuraUpdateMaskForRaid(uint8 slot) { m_auraRaidUpdateMask |= (uint64(1) << slot); }
     // Aura list last sent to out-of-range group members in SMSG_PARTY_MEMBER_STATS
@@ -2559,6 +2533,12 @@ public:
     void SetSentPartyAuras(PartyMemberAuraList const& auras) { _sentPartyAuras = auras; }
     // The next update resends every entry, clearing what the viewers may still hold
     void ResetSentPartyAuras() { _sentPartyAuras.fill(PARTY_MEMBER_AURA_UNKNOWN); }
+    // Aura list last sent for the pet fields to out-of-range group members in SMSG_PARTY_MEMBER_STATS
+    [[nodiscard]] PartyMemberAuraList const& GetSentPartyPetAuras() const { return _sentPartyPetAuras; }
+    void SetSentPartyPetAuras(PartyMemberAuraList const& auras) { _sentPartyPetAuras = auras; }
+    void ResetSentPartyPetAuras() { _sentPartyPetAuras.fill(PARTY_MEMBER_AURA_UNKNOWN); }
+    // Another unit stands in the pet fields now
+    void ResendGroupPet();
     // On joining a group: the next update resends this player's and its pet's whole aura lists
     void ResendPartyAuras();
     Player* GetNextRandomRaidMember(float radius);
@@ -2580,11 +2560,6 @@ public:
     // Set map to player and add reference
     void SetMap(Map* map) override;
     void ResetMap() override;
-
-    bool CanTeleport() { return m_canTeleport; }
-    void SetCanTeleport(bool value) { m_canTeleport = value; }
-    bool CanKnockback() { return m_canKnockback; }
-    void SetCanKnockback(bool value) { m_canKnockback = value; }
 
     bool isAllowedToLoot(Creature const* creature);
 
@@ -2722,40 +2697,6 @@ public:
     void SendSystemMessage(std::string_view msg, bool escapeCharacters = false);
 
     std::string GetDebugInfo() const override;
-
-    bool IsExpectingChangeTransport() const { return _expectingChangeTransport; }
-    void SetExpectingChangeTransport(bool state) { _expectingChangeTransport = state; }
-
-    uint32 GetPendingFlightChange() const { return _pendingFlightChangeCounter; }
-    void SetPendingFlightChange(uint32 counter) { _pendingFlightChangeCounter = counter; }
-
-    [[nodiscard]] Optional<bool> GetPendingCanFlyResync() const { return _pendingCanFlyResync; }
-    void SetPendingCanFlyResync(bool enable) { _pendingCanFlyResync = enable; }
-    void ClearPendingCanFlyResync() { _pendingCanFlyResync.reset(); }
-    void ResyncCanFlyToClient();
-
-    void SetMapChangeOrderCounter() { _mapChangeOrderCounter = GetSession()->GetOrderCounter(); }
-    uint32 GetMapChangeOrderCounter() { return _mapChangeOrderCounter; }
-    [[nodiscard]] uint32 GetNearTeleportAckCounter() const { return _nearTeleportAckCounter; }
-    static constexpr time_t NEAR_TELEPORT_ACK_TIMEOUT = 10; // seconds
-    void UpdateNearTeleportTimeout();
-    // A teleport is pending, or the server finished a near teleport the client has not acked yet
-    [[nodiscard]] bool IsAwaitingTeleportAck() const { return IsBeingTeleported() || _nearTeleportAckOverdue; }
-    [[nodiscard]] bool IsNearTeleportAckOverdue() const { return _nearTeleportAckOverdue; }
-    void SetNearTeleportAckOverdue(bool overdue) { _nearTeleportAckOverdue = overdue; }
-
-    static constexpr uint32 ROOT_ACK_GRACE_MS = 1000;
-    static constexpr uint32 ROOT_LANDING_GRACE_MS = 5000;
-    void OnMoveRootSent(bool apply, Optional<uint32> counter);
-    void OnMoveRootAcked(bool pendingLanding);
-    void OnKnockbackSent();
-    void OnMoveLanding();
-    [[nodiscard]] bool MatchesPendingRoot(uint32 counter) const { return _pendingRootCounter == counter; }
-    [[nodiscard]] bool MatchesPendingUnroot(uint32 counter) const { return _pendingUnrootCounter == counter; }
-    void ClearPendingUnroot() { _pendingUnrootCounter.reset(); }
-    void SetPendingKnockback(Optional<uint32> counter);
-    [[nodiscard]] bool MatchesPendingKnockback(uint32 counter) const { return _pendingKnockbackCounter == counter; }
-    [[nodiscard]] bool IsRootEnforced() const;
 
     /*********************************************************/
     /***               SPELL QUEUE SYSTEM                  ***/
@@ -3043,15 +2984,6 @@ protected:
     // last used pet number (for BG's)
     uint32 m_lastpetnumber;
 
-    // Player summoning
-    time_t m_summon_expire;
-    uint32 m_summon_mapid;
-    uint32 SummonInstanceId;
-    float  m_summon_x;
-    float  m_summon_y;
-    float  m_summon_z;
-    bool   m_summon_asSpectator;
-
     DeclinedName* m_declinedname;
     Runes* m_runes;
     EquipmentSets m_EquipmentSets;
@@ -3063,7 +2995,9 @@ protected:
     bool m_needZoneUpdate;
 
 private:
+    uint64 _regenTimerCountTime{0}; // game time of the last m_regenTimerCount update
     PartyMemberAuraList _sentPartyAuras;
+    PartyMemberAuraList _sentPartyPetAuras;
     std::vector<uint64> _deletedEquipmentSets;
 
     /// Leaves only the highest known rank active, returns false if the client needs no learn packet
@@ -3082,6 +3016,7 @@ private:
         CharacterDatabaseTransaction trans, bool& guildRefused);
 
     CinematicMgr _cinematicMgr;
+    std::unique_ptr<PlayerMovementMgr> _movementMgr;
 
     typedef GuidSet RefundableItemsSet;
     RefundableItemsSet m_refundableItems;
@@ -3093,40 +3028,18 @@ private:
 
     void AdjustQuestReqItemCount(Quest const* quest, QuestStatusData& questStatusData);
 
-    [[nodiscard]] bool MustDelayTeleport() const { return m_bMustDelayTeleport; } // pussywizard: must delay teleports during player update to the very end
-    void SetMustDelayTeleport(bool setting) { m_bMustDelayTeleport = setting; }
-    [[nodiscard]] bool HasDelayedTeleport() const { return m_bHasDelayedTeleport; }
-    void SetHasDelayedTeleport(bool setting) { m_bHasDelayedTeleport = setting; }
-
     uint8 GetLearnSpellSpecMask(uint32 spellId) const;
 
     MapReference m_mapRef;
 
     void UpdateCharmedAI();
 
-    uint32 m_lastFallTime;
-    float  m_lastFallZ;
-    bool   m_lastFallFromClient;
-    uint32 _lastFallServerTime = 0;
-    Optional<uint32> _clientFallSplineId;
-
     int32 m_MirrorTimer[MAX_TIMERS];
     uint8 m_MirrorTimerFlags;
     uint8 m_MirrorTimerFlagsLast;
     bool m_isInWater;
 
-    // Current teleport data
-    WorldLocation teleportStore_dest;
-    uint32 teleportStore_options;
-    uint32 _teleportDestInstanceId;
-    time_t mSemaphoreTeleport_Near;
-    time_t mSemaphoreTeleport_Far;
-
     uint32 m_DelayedOperations;
-    bool m_bMustDelayTeleport;
-    bool m_bHasDelayedTeleport;
-    bool m_canTeleport;
-    bool m_canKnockback;
 
     std::unique_ptr<PetStable> m_petStable;
 
@@ -3176,23 +3089,12 @@ private:
 
     Seconds m_creationTime;
 
-    bool _expectingChangeTransport;
-    uint32 _pendingFlightChangeCounter;
-    Optional<bool> _pendingCanFlyResync = { };
     Optional<SystemTimePoint> _executingCastRequestQueuedTime = { };
-    uint32 _mapChangeOrderCounter;
-    uint32 _nearTeleportAckCounter = 0;
-    bool _nearTeleportAckOverdue = false;
-    Optional<uint32> _rootAppliedTime;
-    Optional<uint32> _rootLandingGraceStartTime;
-    Optional<uint32> _pendingRootCounter;
-    Optional<uint32> _pendingUnrootCounter;
-    bool _rootAcked = false;
-    Optional<uint32> _pendingKnockbackCounter;
 
     // Defers zone channel changes during taxi flights, so a path zig-zagging between zones swaps channels at most once
     int32 _suppressZoneChannelChangesTimer;
     uint32 _builtInChannelMask = 0;
+    bool _pendingDynamicDifficultyChange = false;
 };
 
 void AddItemsSetItem(Player* player, Item* item);

@@ -97,9 +97,9 @@ public:
 
     WorldObject* GetSummoner() const;
 
-    explicit CreatureAI(Creature* creature) : UnitAI(creature), me(creature), _boundary(nullptr), _negateBoundary(false), _isEngaged(false), m_MoveInLineOfSight_locked(false) { }
+    explicit CreatureAI(Creature* creature);
 
-    ~CreatureAI() override {}
+    ~CreatureAI() override;
 
     /// @brief Check if creature is currently engaged in combat
     bool IsEngaged() const { return _isEngaged; }
@@ -270,6 +270,10 @@ public:
 
     // Called when an aura is removed or expires.
     virtual void OnAuraRemove(AuraApplication* /*aurApp*/, AuraRemoveMode /*mode*/) { }
+
+    // Whether the creature fights at range, even while it is temporarily chasing into melee.
+    // False by default: AIs that switch from a ranged chase to a melee one should override it.
+    [[nodiscard]] virtual bool IsRangedUnit() const { return false; }
 
     virtual void DistancingStarted() {}
     virtual void DistancingEnded() {}

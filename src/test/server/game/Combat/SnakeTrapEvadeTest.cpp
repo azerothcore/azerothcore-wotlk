@@ -14,11 +14,12 @@
  */
 
 #include "CombatManager.h"
-#include "ThreatManager.h"
 #include "CreatureAI.h"
 #include "DBCStores.h"
 #include "TestCreature.h"
 #include "TestMap.h"
+#include "ThreatManager.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"

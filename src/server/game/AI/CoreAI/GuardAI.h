@@ -30,6 +30,5 @@ public:
     static int32 Permissible(Creature const* creature);
 
     void Reset() override;
-    void JustDied(Unit* killer) override;
 };
 #endif

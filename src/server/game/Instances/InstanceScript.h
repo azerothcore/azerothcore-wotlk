@@ -18,13 +18,17 @@
 #ifndef ACORE_INSTANCE_DATA_H
 #define ACORE_INSTANCE_DATA_H
 
+#include "Common.h"
 #include "CreatureAI.h"
 #include "Log.h"
+#include "ObjectGuid.h"
+#include "SharedDefines.h"
 #include "TaskScheduler.h"
-#include "World.h"
 #include "WorldStatePackets.h"
 #include "ZoneScript.h"
+#include <map>
 #include <set>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -144,9 +148,9 @@ typedef std::map<ObjectGuid::LowType /*spawnId*/, uint8 /*state*/> ObjectStateMa
 class InstanceScript : public ZoneScript
 {
 public:
-    explicit InstanceScript(Map* map) : instance(map), completedEncounters(0), _teamIdInInstance(TEAM_NEUTRAL) {}
+    explicit InstanceScript(Map* map);
 
-    ~InstanceScript() override {}
+    ~InstanceScript() override;
 
     Map* instance;
 
@@ -248,7 +252,7 @@ public:
     void DoCastSpellOnPlayer(Player* player, uint32 spell, bool includePets /*= false*/, bool includeControlled /*= false*/);
 
     // Return wether server allow two side groups or not
-    bool ServerAllowsTwoSideGroups() { return sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP); }
+    bool ServerAllowsTwoSideGroups();
 
     virtual bool SetBossState(uint32 id, EncounterState state);
     EncounterState GetBossState(uint32 id) const { return id < bosses.size() ? bosses[id].state : TO_BE_DECIDED; }
@@ -311,7 +315,7 @@ public:
     TaskScheduler scheduler;
 protected:
     void SetHeaders(std::string const& dataHeaders);
-    void SetBossNumber(uint32 number) { bosses.resize(number); }
+    void SetBossNumber(uint32 number);
     void SetPersistentDataCount(uint32 number) { persistentData.resize(number); }
     void LoadBossBoundaries(BossBoundaryData const& data);
     void LoadDoorData(DoorData const* data);

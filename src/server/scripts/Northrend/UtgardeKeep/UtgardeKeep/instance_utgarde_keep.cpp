@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "GameObject.h"
 #include "InstanceMapScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -229,7 +230,7 @@ public:
                             c->loot.FillLoot(lootid, LootTemplates_Creature, c->GetLootRecipient(), false, false, c->GetLootMode(), c);
                         if (c->GetLootMode())
                             c->loot.generateMoneyLoot(c->GetCreatureTemplate()->mingold, c->GetCreatureTemplate()->maxgold);
-                        c->DestroyForVisiblePlayers();
+                        c->DestroyForVisiblePlayers(true);
                         c->SetVisible(true);
                     }
                     break;
@@ -244,7 +245,7 @@ public:
                             c->loot.FillLoot(lootid, LootTemplates_Creature, c->GetLootRecipient(), false, false, c->GetLootMode(), c);
                         if (c->GetLootMode())
                             c->loot.generateMoneyLoot(c->GetCreatureTemplate()->mingold, c->GetCreatureTemplate()->maxgold);
-                        c->DestroyForVisiblePlayers();
+                        c->DestroyForVisiblePlayers(true);
                         c->SetVisible(true);
                     }
                     break;

@@ -16,13 +16,21 @@
  */
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
+#include "BattlegroundMgr.h"
+#include "BattlegroundQueue.h"
+#include "DBCStructure.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
+#include "Player.h"
+#include "ScriptDefines/AllBattlegroundScript.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "ScriptMgr.h"
 #include "Spell.h"
+#include "UpdateFields.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
@@ -52,7 +60,8 @@ public:
             return;
 
         uint16 opcode = packet.GetOpcode();
-        if (opcode != SMSG_PROPOSE_LEVEL_GRANT && opcode != SMSG_REFER_A_FRIEND_FAILURE)
+        if (opcode != SMSG_PROPOSE_LEVEL_GRANT && opcode != SMSG_REFER_A_FRIEND_FAILURE &&
+            opcode != SMSG_BATTLEFIELD_STATUS && opcode != SMSG_REMOVED_FROM_PVP_QUEUE)
             return;
 
         CapturedPacket cap;
@@ -146,8 +155,12 @@ protected:
         GiveLevelTracker::Tracking = false;
         GiveLevelTracker::GrantedLevels.clear();
 
+        BattlegroundQueue& wsQueue = sBattlegroundMgr->GetBattlegroundQueue(BATTLEGROUND_QUEUE_WS);
         for (TestPlayer* player : _rafPlayers)
         {
+            if (wsQueue.m_QueuedPlayers.count(player->GetGUID()))
+                wsQueue.RemovePlayer(player->GetGUID(), false);
+
             player->SetGroup(nullptr);
             ObjectAccessor::RemoveObject<Player>(player);
             if (player->IsInWorld())
@@ -497,4 +510,77 @@ TEST_F(ReferAFriendTest, SummonFriendReachesEveryLinkedFriendUpToLevelSixty)
     EXPECT_TRUE(fromMiddle.CheckEffectTarget(Recruiter, EFFECT_0));
     EXPECT_TRUE(fromRecruiter.CheckEffectTarget(middle, EFFECT_0));
     EXPECT_FALSE(fromMiddle.CheckEffectTarget(OtherRecruit, EFFECT_0));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ReferAFriendTest, GrantingLastLevelClearsGrantableFlag)
+{
+    Group group;
+    Recruiter->SetGroup(&group, 0);
+    Recruit->SetGroup(&group, 0);
+
+    Recruit->SetGrantableLevels(2);
+
+    SendGrantLevel(Recruit, Recruiter->GetGUID());
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    EXPECT_EQ(Recruit->GetGrantableLevels(), 1u);
+    EXPECT_EQ(Recruit->GetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_RAF_GRANTABLE_LEVEL), 1u);
+
+    SendGrantLevel(Recruit, Recruiter->GetGUID());
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    EXPECT_EQ(Recruit->GetGrantableLevels(), 0u);
+    EXPECT_EQ(Recruit->GetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_RAF_GRANTABLE_LEVEL), 0u);
+
+    Recruit->SetGrantableLevels(1);
+    EXPECT_EQ(Recruit->GetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_RAF_GRANTABLE_LEVEL), 1u);
+
+    Recruiter->SetGroup(nullptr);
+    Recruit->SetGroup(nullptr);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ReferAFriendTest, AcceptGrantLevelRemovesRecipientFromPvPQueues)
+{
+    ScriptRegistry<BGScript>::InitEnabledHooksIfNeeded(ALLBATTLEGROUNDHOOK_END);
+
+    Group group;
+    Recruiter->SetGroup(&group, 0);
+    Recruit->SetGroup(&group, 0);
+
+    PvPDifficultyEntry bracket(489, 0, 40, 49, 0);
+
+    auto& wsQueue = sBattlegroundMgr->GetBattlegroundQueue(BATTLEGROUND_QUEUE_WS);
+    GroupQueueInfo* info = wsQueue.AddGroup(Recruiter, nullptr, BATTLEGROUND_WS, &bracket, 0, false, false, 0, 0);
+    info->Players.insert(Recruit->GetGUID());
+    wsQueue.m_QueuedPlayers[Recruit->GetGUID()] = info;
+    ASSERT_EQ(Recruiter->AddBattlegroundQueueId(BATTLEGROUND_QUEUE_WS), 0u);
+    ASSERT_EQ(Recruit->AddBattlegroundQueueId(BATTLEGROUND_QUEUE_WS), 0u);
+
+    SendGrantLevel(Recruit, Recruiter->GetGUID());
+    RafPacketCapture::Packets.clear();
+
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+
+    EXPECT_FALSE(Recruiter->InBattlegroundQueue());
+    EXPECT_EQ(wsQueue.m_QueuedPlayers.count(Recruiter->GetGUID()), 0u);
+    EXPECT_TRUE(Recruit->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_WS));
+
+    ASSERT_EQ(RafPacketCapture::Packets.size(), 2u);
+    EXPECT_EQ(RafPacketCapture::Packets[0].Session, Recruiter->GetSession());
+    EXPECT_EQ(RafPacketCapture::Packets[0].Opcode, SMSG_BATTLEFIELD_STATUS);
+    EXPECT_EQ(RafPacketCapture::Packets[1].Session, Recruiter->GetSession());
+    EXPECT_EQ(RafPacketCapture::Packets[1].Opcode, SMSG_REMOVED_FROM_PVP_QUEUE);
+    ASSERT_EQ(RafPacketCapture::Packets[1].Data.size(), 4u);
+    ByteBuffer reasonBuf;
+    reasonBuf.append(RafPacketCapture::Packets[1].Data.data(), RafPacketCapture::Packets[1].Data.size());
+    EXPECT_EQ(reasonBuf.read<uint32>(), 0u);
+
+    // Accepting another granted level while not queued sends no removal notice.
+    SendGrantLevel(Recruit, Recruiter->GetGUID());
+    RafPacketCapture::Packets.clear();
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    EXPECT_TRUE(RafPacketCapture::Packets.empty());
+
+    Recruiter->SetGroup(nullptr);
+    Recruit->SetGroup(nullptr);
 }

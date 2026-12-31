@@ -23,6 +23,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldStateDefines.h"
 
@@ -427,7 +428,7 @@ void BattlegroundWS::HandleAreaTrigger(Player* player, uint32 trigger)
 
 bool BattlegroundWS::SetupBattleground()
 {
-    _wsReputationRate = sWorld->getRate(RATE_REPUTATION_GAIN_WSG);
+    _wsReputationRate = sWorld->getFloatConfig(RATE_REPUTATION_GAIN_WSG);
 
     if (sBattlegroundMgr->IsBGWeekend(GetBgTypeID(true)))
     {

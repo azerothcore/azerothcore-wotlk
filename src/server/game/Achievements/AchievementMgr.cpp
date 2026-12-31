@@ -25,8 +25,8 @@
 #include "Chat.h"
 #include "ChatTextBuilder.h"
 #include "Common.h"
-#include "DBCEnums.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
 #include "DisableMgr.h"
 #include "Duration.h"
 #include "GameEventMgr.h"
@@ -40,14 +40,15 @@
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Player.h"
-#include "RBAC.h"
 #include "RaceMgr.h"
+#include "RBAC.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSessionMgr.h"
 #include <algorithm>
@@ -549,15 +550,22 @@ void AchievementMgr::Reset()
         _player->SendDirectMessage(&data);
     }
 
-    for (CriteriaProgressMap::const_iterator iter = _criteriaProgress.begin(); iter != _criteriaProgress.end(); ++iter)
+    while (!_criteriaProgress.empty())
     {
-        WorldPacket data(SMSG_CRITERIA_DELETED, 4);
-        data << uint32(iter->first);
-        _player->SendDirectMessage(&data);
+        uint32 const criteriaId = _criteriaProgress.begin()->first;
+        if (AchievementCriteriaEntry const* entry = sAchievementCriteriaStore.LookupEntry(criteriaId))
+            RemoveCriteriaProgress(entry);
+        else
+        {
+            WorldPacket data(SMSG_CRITERIA_DELETED, 4);
+            data << criteriaId;
+            _player->SendDirectMessage(&data);
+            _criteriaProgress.erase(_criteriaProgress.begin());
+        }
     }
 
     _completedAchievements.clear();
-    _criteriaProgress.clear();
+    _timedAchievements.clear();
     DeleteFromDB(_player->GetGUID().GetCounter());
 
     // re-fill data
@@ -590,6 +598,8 @@ void AchievementMgr::ResetAchievementCriteria(AchievementCriteriaCondition condi
             continue;
 
         RemoveCriteriaProgress(achievementCriteria);
+        if (achievementCriteria->timeLimit)
+            _timedAchievements.erase(achievementCriteria->ID);
     }
 }
 
@@ -2220,9 +2230,18 @@ void AchievementMgr::RemoveCriteriaProgress(AchievementCriteriaEntry const* entr
     if (criteriaProgress == _criteriaProgress.end())
         return;
 
-    WorldPacket data(SMSG_CRITERIA_DELETED, 4);
-    data << uint32(entry->ID);
-    _player->SendDirectMessage(&data);
+    if (entry->timeLimit)
+    {
+        criteriaProgress->second.counter = 0;
+        criteriaProgress->second.date = GameTime::GetGameTime().count();
+        SendCriteriaUpdate(entry, &criteriaProgress->second, entry->timeLimit, false);
+    }
+    else
+    {
+        WorldPacket data(SMSG_CRITERIA_DELETED, 4);
+        data << uint32(entry->ID);
+        _player->SendDirectMessage(&data);
+    }
 
     _criteriaProgress.erase(criteriaProgress);
 }
@@ -2650,6 +2669,21 @@ void AchievementGlobalMgr::SetRealmCompleted(AchievementEntry const* achievement
 void AchievementGlobalMgr::LoadAchievementCriteriaList()
 {
     uint32 oldMSTime = getMSTime();
+
+    // need for reload case
+    for (AchievementCriteriaEntryList& criteriaList : _achievementCriteriasByType)
+        criteriaList.clear();
+
+    for (AchievementCriteriaEntryList& criteriaList : _achievementCriteriasByTimedType)
+        criteriaList.clear();
+
+    for (std::map<uint32, AchievementCriteriaEntryList>& criteriaMap : _specialList)
+        criteriaMap.clear();
+
+    for (std::map<uint32, AchievementCriteriaEntryList>& criteriaMap : _achievementCriteriasByCondition)
+        criteriaMap.clear();
+
+    _achievementCriteriaListByAchievement.clear();
 
     if (sAchievementCriteriaStore.GetNumRows() == 0)
     {

@@ -139,7 +139,7 @@ public:
     bool IsThreateningTo(ObjectGuid const& who, bool includeOffline = false) const;
     // is there a threat list entry on who's threat list for this.owner?
     bool IsThreateningTo(Unit const* who, bool includeOffline = false) const;
-    auto const& GetThreatenedByMeList() const { return _threatenedByMe; }
+    auto const& GetThreatenedByMeList() const { return _threatenedByMe ? *_threatenedByMe : _emptyThreatenedByMe; }
 
     // Notify the ThreatManager that its owner may now be suppressed on others' threat lists
     void EvaluateSuppressed(bool canExpire = false);
@@ -192,14 +192,23 @@ public:
     void RegisterRedirectThreat(uint32 spellId, ObjectGuid const& victim, uint32 pct);
     void UnregisterRedirectThreat(uint32 spellId);
     void UnregisterRedirectThreat(uint32 spellId, ObjectGuid const& victim);
-    bool HasRedirects() const { return !_redirectRegistry.empty(); }
-    void ResetAllRedirects() { _redirectRegistry.clear(); UpdateRedirectInfo(); }
+    bool HasRedirects() const { return _redirectState && !_redirectState->Registry.empty(); }
+    void ResetAllRedirects() { _redirectState.reset(); }
+    [[nodiscard]] bool HasAllocatedState() const { return _threatList || _threatenedByMe || _multiSchoolModifiers || _redirectState; }
 
 private:
-    Unit* const _owner;
-    bool _ownerCanHaveThreatList;
+    struct ThreatListState;
+    using ThreatenedByMeMap = std::unordered_map<ObjectGuid, ThreatReference*>;
+    using MultiSchoolModifierMap = std::unordered_map<std::underlying_type<SpellSchoolMask>::type, float>;
 
-    static const CompareThreatLessThan CompareThreat;
+    struct RedirectState
+    {
+        std::vector<std::pair<ObjectGuid, uint32>> Info;
+        std::unordered_map<uint32, std::unordered_map<ObjectGuid, uint32>> Registry;
+    };
+
+    static CompareThreatLessThan const CompareThreat;
+    static ThreatenedByMeMap const _emptyThreatenedByMe;
     static bool CompareReferencesLT(ThreatReference const* a, ThreatReference const* b, float aWeight);
     // spell_threat multiplier and threat modifiers
     static float CalculateModifiedThreat(float threat, Unit const* victim, SpellInfo const* spell);
@@ -212,33 +221,32 @@ private:
     void PutThreatListRef(ObjectGuid const& guid, ThreatReference* ref);
     void PurgeThreatListRef(ObjectGuid const& guid);
 
-    bool _needClientUpdate;
-    uint32 _updateTimer;
-    bool _victimUpdatePending;
-    std::unique_ptr<Heap> _sortedThreatList;
-    std::unordered_map<ObjectGuid, ThreatReference*> _myThreatListEntries;
-
     bool ProcessAIUpdates();
-    void RegisterForAIUpdate(ObjectGuid const& guid) { _needsAIUpdate.push_back(guid); }
-    std::vector<ObjectGuid> _needsAIUpdate;
+    void RegisterForAIUpdate(ObjectGuid const& guid);
 
     bool UpdateVictim();
     void FlagVictimUpdateIfOvertaken();
     void UpdateVictimIfChanged();
     ThreatReference const* ReselectVictim();
-    ThreatReference const* _currentVictimRef;
-    ThreatReference const* _fixateRef;
 
     ///== OTHERS' THREAT LISTS ==
     void PutThreatenedByMeRef(ObjectGuid const& guid, ThreatReference* ref);
     void PurgeThreatenedByMeRef(ObjectGuid const& guid);
-    std::unordered_map<ObjectGuid, ThreatReference*> _threatenedByMe;
-    std::array<float, MAX_SPELL_SCHOOL> _singleSchoolModifiers;
-    mutable std::unordered_map<std::underlying_type<SpellSchoolMask>::type, float> _multiSchoolModifiers;
 
     void UpdateRedirectInfo();
-    std::vector<std::pair<ObjectGuid, uint32>> _redirectInfo;
-    std::unordered_map<uint32, std::unordered_map<ObjectGuid, uint32>> _redirectRegistry;
+
+    Unit* const _owner;
+    ThreatReference const* _currentVictimRef;
+    ThreatReference const* _fixateRef;
+    std::unique_ptr<ThreatListState> _threatList;
+    std::unique_ptr<ThreatenedByMeMap> _threatenedByMe;
+    mutable std::unique_ptr<MultiSchoolModifierMap> _multiSchoolModifiers;
+    std::unique_ptr<RedirectState> _redirectState;
+    std::array<float, MAX_SPELL_SCHOOL> _singleSchoolModifiers;
+    uint32 _updateTimer;
+    bool _ownerCanHaveThreatList;
+    bool _needClientUpdate;
+    bool _victimUpdatePending;
 
 public:
     ThreatManager(ThreatManager const&) = delete;
@@ -251,13 +259,14 @@ public:
         ThreatReference const* _current;
 
         friend ThreatManager;
+        ThreatListIterator() : _current(nullptr) {}
         explicit ThreatListIterator(std::function<ThreatReference const* ()>&& generator)
             : _generator(std::move(generator)), _current(_generator()) {}
 
     public:
         ThreatReference const* operator*() const { return _current; }
         ThreatReference const* operator->() const { return _current; }
-        ThreatListIterator& operator++() { _current = _generator(); return *this; }
+        ThreatListIterator& operator++() { _current = _generator ? _generator() : nullptr; return *this; }
         bool operator==(ThreatListIterator const& o) const { return _current == o._current; }
         bool operator!=(ThreatListIterator const& o) const { return _current != o._current; }
         bool operator==(std::nullptr_t) const { return _current == nullptr; }

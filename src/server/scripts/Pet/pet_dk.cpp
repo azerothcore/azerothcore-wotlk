@@ -373,7 +373,7 @@ struct npc_pet_dk_ghoul : public CombatAI
     void JustDied(Unit* /*who*/) override
     {
         if (me->IsGuardian() || me->IsSummon())
-            me->ToTempSummon()->UnSummon();
+            me->DespawnOrUnsummon();
     }
 
 private:

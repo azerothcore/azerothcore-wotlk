@@ -1259,6 +1259,26 @@ enum BG_AV_CreatureIds
     AV_NPC_INFO_MAX        = 48
 };
 
+enum BG_AV_WildCreatures
+{
+    NPC_AV_SNOWBLIND_AMBUSHER       = 11678
+};
+
+struct BG_AV_PatrolInfo
+{
+    uint16 StaticPlace; // index in BG_AV_StaticCreaturePos
+    uint32 PathId;
+};
+
+BG_AV_PatrolInfo const BG_AV_Patrols[] =
+{
+    { 63,  1205101 }, // Frostwolf Legionnaire, Frostwolf Village
+    { 68,  1212701 }, // Stormpike Guardsman, road to the bridge
+    { 71,  1212702 }, // Stormpike Guardsman, Stonehearth road
+    { 76,  1212703 }, // Stormpike Guardsman, Dun Baldar slope
+    { 114, 1428401 }  // Stormpike Battleguard, Dun Baldar entrance
+};
+
 const uint32 BG_AV_CreatureInfo[AV_NPC_INFO_MAX] =
 {
     12050, // Stormpike Defender

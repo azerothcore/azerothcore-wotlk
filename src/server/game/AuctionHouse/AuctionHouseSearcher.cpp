@@ -22,11 +22,15 @@
 #include "GameTime.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "World.h"
+#include "WorldConfig.h"
 #include <algorithm>
 
 namespace
 {
     constexpr std::size_t PARTIAL_SORT_CUTOFF = 256;
+    constexpr std::size_t AUCTION_INFO_ENTRY_SIZE = 148;
+    constexpr std::size_t AUCTION_LIST_HEADER_SIZE = 4 + 4 + 4;
 }
 
 AuctionHouseWorkerThread::AuctionHouseWorkerThread(
@@ -243,8 +247,7 @@ void AuctionHouseWorkerThread::SearchListRequest(AuctionSearchListRequest const&
 
     AuctionSearcherResponse* searchResponse = new AuctionSearcherResponse();
     searchResponse->playerGuid = searchListRequest.playerInfo.playerGuid;
-    searchResponse->packet.Initialize(SMSG_AUCTION_LIST_RESULT, (4 + 4 + 4));
-    searchResponse->packet << (uint32)0;
+    searchResponse->requestType = AuctionSearcherRequest::Type::LIST;
 
     if (!searchListRequest.searchInfo.getAll)
     {
@@ -253,12 +256,21 @@ void AuctionHouseWorkerThread::SearchListRequest(AuctionSearchListRequest const&
 
         std::size_t const totalEntries = auctionEntries.size();
         std::size_t const start = searchListRequest.searchInfo.listfrom;
+        std::size_t const end = (start < totalEntries)
+            ? std::min<std::size_t>(totalEntries, start + MAX_AUCTIONS_PER_PAGE)
+            : start;
+        std::size_t const expectedEntries = end - start;
+
+        searchResponse->packet.Initialize(SMSG_AUCTION_LIST_RESULT,
+            AUCTION_LIST_HEADER_SIZE + expectedEntries * AUCTION_INFO_ENTRY_SIZE);
+        searchResponse->packet << (uint32)0;
+
         if (start < totalEntries)
         {
-            std::size_t const end = std::min<std::size_t>(totalEntries, start + MAX_AUCTIONS_PER_PAGE);
             if (!searchListRequest.searchInfo.sorting.empty() && totalEntries > MAX_AUCTIONS_PER_PAGE)
             {
-                AuctionSorter sorter(&searchListRequest.searchInfo.sorting, searchListRequest.playerInfo.loc_idx);
+                AuctionSorter sorter(&searchListRequest.searchInfo.sorting, searchListRequest.playerInfo.loc_idx,
+                    searchListRequest.playerInfo.playerGuid);
                 if (end <= PARTIAL_SORT_CUTOFF)
                 {
                     std::partial_sort(auctionEntries.begin(), auctionEntries.begin() + end,
@@ -289,6 +301,11 @@ void AuctionHouseWorkerThread::SearchListRequest(AuctionSearchListRequest const&
     }
     else
     {
+        std::size_t const expectedEntries = std::min<std::size_t>(searchableAuctionMap.size(), MAX_GETALL_RETURN);
+        searchResponse->packet.Initialize(SMSG_AUCTION_LIST_RESULT,
+            AUCTION_LIST_HEADER_SIZE + expectedEntries * AUCTION_INFO_ENTRY_SIZE);
+        searchResponse->packet << (uint32)0;
+
         // getAll handling
         for (auto const& pair : searchableAuctionMap)
         {
@@ -316,15 +333,20 @@ void AuctionHouseWorkerThread::SearchOwnerListRequest(AuctionSearchOwnerListRequ
     SearchableAuctionEntriesMap const& searchableAuctionMap = _searchableAuctionMap[factionIdx];
     AuctionOwnerIndexMap const& ownerAuctionMap = _ownerAuctionMap[factionIdx];
 
+    auto ownerItr = ownerAuctionMap.find(searchOwnerListRequest.ownerGuid);
+    std::size_t const expectedEntries = (ownerItr != ownerAuctionMap.end()) ? ownerItr->second.size() : 0;
+
     AuctionSearcherResponse* searchResponse = new AuctionSearcherResponse();
     searchResponse->playerGuid = searchOwnerListRequest.ownerGuid;
-    searchResponse->packet.Initialize(SMSG_AUCTION_OWNER_LIST_RESULT, (4 + 4 + 4));
+    searchResponse->requestType = AuctionSearcherRequest::Type::OWNER_LIST;
+    searchResponse->packet.Initialize(SMSG_AUCTION_OWNER_LIST_RESULT,
+        AUCTION_LIST_HEADER_SIZE + expectedEntries * AUCTION_INFO_ENTRY_SIZE);
     searchResponse->packet << (uint32)0;                                     // amount place holder
 
     uint32 count = 0;
     uint32 totalcount = 0;
 
-    if (auto ownerItr = ownerAuctionMap.find(searchOwnerListRequest.ownerGuid); ownerItr != ownerAuctionMap.end())
+    if (ownerItr != ownerAuctionMap.end())
     {
         for (uint32 const auctionId : ownerItr->second)
         {
@@ -351,9 +373,15 @@ void AuctionHouseWorkerThread::SearchBidderListRequest(AuctionSearchBidderListRe
     SearchableAuctionEntriesMap const& searchableAuctionMap = _searchableAuctionMap[factionIdx];
     AuctionOwnerIndexMap const& bidderAuctionMap = _bidderAuctionMap[factionIdx];
 
+    auto bidderItr = bidderAuctionMap.find(searchBidderListRequest.ownerGuid);
+    std::size_t const expectedEntries = searchBidderListRequest.outbiddedAuctionIds.size()
+        + ((bidderItr != bidderAuctionMap.end()) ? bidderItr->second.size() : 0);
+
     AuctionSearcherResponse* searchResponse = new AuctionSearcherResponse();
     searchResponse->playerGuid = searchBidderListRequest.ownerGuid;
-    searchResponse->packet.Initialize(SMSG_AUCTION_BIDDER_LIST_RESULT, (4 + 4 + 4));
+    searchResponse->requestType = AuctionSearcherRequest::Type::BIDDER_LIST;
+    searchResponse->packet.Initialize(SMSG_AUCTION_BIDDER_LIST_RESULT,
+        AUCTION_LIST_HEADER_SIZE + expectedEntries * AUCTION_INFO_ENTRY_SIZE);
     searchResponse->packet << (uint32)0;                                     //add 0 as count
 
     uint32 count = 0;
@@ -371,7 +399,7 @@ void AuctionHouseWorkerThread::SearchBidderListRequest(AuctionSearchBidderListRe
         ++totalcount;
     }
 
-    if (auto bidderItr = bidderAuctionMap.find(searchBidderListRequest.ownerGuid); bidderItr != bidderAuctionMap.end())
+    if (bidderItr != bidderAuctionMap.end())
     {
         for (uint32 const auctionId : bidderItr->second)
         {
@@ -429,11 +457,11 @@ void AuctionHouseWorkerThread::BuildListAuctionItems(AuctionSearchListRequest co
         if (searchRequest.searchInfo.quality != 0xffffffff && proto->Quality < searchRequest.searchInfo.quality)
             continue;
 
-        if (searchRequest.searchInfo.levelmin != 0x00 && (proto->RequiredLevel < searchRequest.searchInfo.levelmin
-            || (searchRequest.searchInfo.levelmax != 0x00 && proto->RequiredLevel > searchRequest.searchInfo.levelmax)))
-        {
+        if (searchRequest.searchInfo.levelmin != 0x00 && proto->RequiredLevel < searchRequest.searchInfo.levelmin)
             continue;
-        }
+
+        if (searchRequest.searchInfo.levelmax != 0x00 && proto->RequiredLevel > searchRequest.searchInfo.levelmax)
+            continue;
 
         if (searchRequest.searchInfo.usable != 0x00)
         {
@@ -474,16 +502,132 @@ void AuctionHouseSearcher::Update()
     AuctionSearcherResponse* response = nullptr;
     while (_responseQueue.Dequeue(response))
     {
+        ReleaseInFlightRequest(response->playerGuid, response->requestType);
+
         Player* player = ObjectAccessor::FindConnectedPlayer(response->playerGuid);
         if (player)
             player->SendDirectMessage(&response->packet);
 
         delete response;
     }
+
+    PruneExpiredGetAllQueries(std::chrono::steady_clock::now());
+}
+
+std::size_t AuctionHouseSearcher::RequestTypeIndex(AuctionSearcherRequest::Type requestType)
+{
+    return static_cast<std::size_t>(requestType);
+}
+
+bool AuctionHouseSearcher::HasInFlightCapacity(ObjectGuid playerGuid, AuctionSearcherRequest::Type requestType) const
+{
+    return GetInFlightCount(playerGuid, requestType) < MAX_IN_FLIGHT_REQUESTS_PER_TYPE;
+}
+
+uint8 AuctionHouseSearcher::GetInFlightCount(ObjectGuid playerGuid, AuctionSearcherRequest::Type requestType) const
+{
+    std::size_t const typeIdx = RequestTypeIndex(requestType);
+    if (typeIdx >= 3)
+        return MAX_IN_FLIGHT_REQUESTS_PER_TYPE;
+
+    std::lock_guard<std::mutex> lock(_playerStateLock);
+    auto itr = _inFlightRequests.find(playerGuid);
+    if (itr == _inFlightRequests.end())
+        return 0;
+
+    return itr->second.byType[typeIdx];
+}
+
+void AuctionHouseSearcher::ReleaseInFlightRequest(ObjectGuid playerGuid, AuctionSearcherRequest::Type requestType)
+{
+    std::size_t const typeIdx = RequestTypeIndex(requestType);
+    if (typeIdx >= 3)
+        return;
+
+    std::lock_guard<std::mutex> lock(_playerStateLock);
+    auto itr = _inFlightRequests.find(playerGuid);
+    if (itr == _inFlightRequests.end())
+        return;
+
+    uint8& count = itr->second.byType[typeIdx];
+    if (count > 0)
+        --count;
+
+    if (itr->second.byType[0] == 0 && itr->second.byType[1] == 0 && itr->second.byType[2] == 0)
+        _inFlightRequests.erase(itr);
+}
+
+void AuctionHouseSearcher::PruneExpiredGetAllQueries(std::chrono::steady_clock::time_point now)
+{
+    int64 const nowTicks = now.time_since_epoch().count();
+    if (nowTicks < _nextGetAllPruneTicks.load(std::memory_order_relaxed))
+        return;
+
+    std::lock_guard<std::mutex> lock(_playerStateLock);
+    PruneExpiredGetAllQueriesLocked(now);
+}
+
+void AuctionHouseSearcher::PruneExpiredGetAllQueriesLocked(std::chrono::steady_clock::time_point now)
+{
+    int64 const nowTicks = now.time_since_epoch().count();
+    if (nowTicks < _nextGetAllPruneTicks.load(std::memory_order_relaxed))
+        return;
+
+    _nextGetAllPruneTicks.store((now + GETALL_COOLDOWN_PRUNE_INTERVAL).time_since_epoch().count(),
+        std::memory_order_relaxed);
+
+    for (auto itr = _lastGetAllQueryTime.begin(); itr != _lastGetAllQueryTime.end();)
+    {
+        if (now - itr->second >= GETALL_COOLDOWN)
+            itr = _lastGetAllQueryTime.erase(itr);
+        else
+            ++itr;
+    }
+}
+
+bool AuctionHouseSearcher::TryBeginGetAllQuery(ObjectGuid playerGuid, std::chrono::steady_clock::time_point now)
+{
+    std::lock_guard<std::mutex> lock(_playerStateLock);
+    PruneExpiredGetAllQueriesLocked(now);
+
+    if (auto itr = _lastGetAllQueryTime.find(playerGuid); itr != _lastGetAllQueryTime.end())
+    {
+        if (now - itr->second < GETALL_COOLDOWN)
+            return false;
+
+        itr->second = now;
+        return true;
+    }
+
+    _lastGetAllQueryTime.emplace(playerGuid, now);
+    return true;
 }
 
 void AuctionHouseSearcher::QueueSearchRequest(AuctionSearcherRequest* searchRequestInfo)
 {
+    if (!searchRequestInfo)
+        return;
+
+    std::size_t const typeIdx = RequestTypeIndex(searchRequestInfo->requestType);
+    if (typeIdx >= 3)
+    {
+        delete searchRequestInfo;
+        return;
+    }
+
+    if (searchRequestInfo->playerGuid)
+    {
+        std::lock_guard<std::mutex> lock(_playerStateLock);
+        uint8& count = _inFlightRequests[searchRequestInfo->playerGuid].byType[typeIdx];
+        if (count >= MAX_IN_FLIGHT_REQUESTS_PER_TYPE)
+        {
+            delete searchRequestInfo;
+            return;
+        }
+
+        ++count;
+    }
+
     _requestQueue.Push(searchRequestInfo);
 }
 
@@ -520,7 +664,7 @@ void AuctionHouseSearcher::AddAuction(AuctionEntry const* auctionEntry)
     searchableAuctionEntry->item.randomPropertyId = item->GetItemRandomPropertyId();
     searchableAuctionEntry->item.suffixFactor = item->GetItemSuffixFactor();
     searchableAuctionEntry->item.count = item->GetCount();
-    searchableAuctionEntry->item.spellCharges = item->GetSpellCharges();
+    searchableAuctionEntry->item.spellCharges = item->GetOnUseSpellCharges();
     searchableAuctionEntry->item.itemTemplate = item->GetTemplate();
 
     searchableAuctionEntry->SetItemNames();
@@ -633,19 +777,22 @@ void SearchableAuctionEntry::SetItemNames()
     }
 }
 
-int SearchableAuctionEntry::CompareAuctionEntry(uint32 column, SearchableAuctionEntry const& auc, int loc_idx) const
+int SearchableAuctionEntry::CompareAuctionEntry(uint32 column, SearchableAuctionEntry const& auc, int loc_idx,
+    ObjectGuid playerGuid) const
 {
     switch (column)
     {
     case AUCTION_SORT_MINLEVEL:                                             // level = 0
     {
-        ItemTemplate const* itemProto1 = item.itemTemplate;
-        ItemTemplate const* itemProto2 = auc.item.itemTemplate;
+        // Items with required level 0 display and sort as level 1
+        uint32 level1 = std::max<uint32>(1, item.itemTemplate->RequiredLevel);
+        uint32 level2 = std::max<uint32>(1, auc.item.itemTemplate->RequiredLevel);
 
-        if (itemProto1->RequiredLevel > itemProto2->RequiredLevel)
+        if (level1 > level2)
             return -1;
-        else if (itemProto1->RequiredLevel < itemProto2->RequiredLevel)
+        else if (level1 < level2)
             return +1;
+
         break;
     }
     case AUCTION_SORT_RARITY:                                             // quality = 1
@@ -657,36 +804,48 @@ int SearchableAuctionEntry::CompareAuctionEntry(uint32 column, SearchableAuction
             return -1;
         else if (itemProto1->Quality > itemProto2->Quality)
             return +1;
+
         break;
     }
-    case AUCTION_SORT_BUYOUT:                                             // buyoutthenbid = 2 (UNUSED?)
-        if (buyout != auc.buyout)
-        {
-            if (buyout < auc.buyout)
-                return -1;
-            else if (buyout > auc.buyout)
-                return +1;
-        }
-        else
-        {
-            if (bid < auc.bid)
-                return -1;
-            else if (bid > auc.bid)
-                return +1;
-        }
+    case AUCTION_SORT_BUYOUT:                                             // buyoutthenbid = 2
+    {
+        uint32 bid1 = bid ? bid : startbid;
+        uint32 bid2 = auc.bid ? auc.bid : auc.startbid;
+        uint32 buyout1 = buyout ? buyout : bid1;
+        uint32 buyout2 = auc.buyout ? auc.buyout : bid2;
+
+        if (buyout1 > buyout2)
+            return -1;
+        else if (buyout1 < buyout2)
+            return +1;
+
+        if (bid1 > bid2)
+            return -1;
+        else if (bid1 < bid2)
+            return +1;
+
         break;
+    }
     case AUCTION_SORT_TIMELEFT:                                             // duration = 3
-        if (expire_time < auc.expire_time)
+        if (expire_time > auc.expire_time)
             return -1;
-        else if (expire_time > auc.expire_time)
+        else if (expire_time < auc.expire_time)
             return +1;
+
         break;
-    case AUCTION_SORT_UNK4:                                             // status = 4 (WRONG)
-        if (bidderGuid.GetCounter() < auc.bidderGuid.GetCounter())
+    case AUCTION_SORT_UNK4:                                             // status = 4
+    {
+        // Higher bidder priority: searching player first, then another bidder, then no bid
+        uint8 status1 = bidderGuid ? (bidderGuid == playerGuid ? 2 : 1) : 0;
+        uint8 status2 = auc.bidderGuid ? (auc.bidderGuid == playerGuid ? 2 : 1) : 0;
+
+        if (status1 < status2)
             return -1;
-        else if (bidderGuid.GetCounter() > auc.bidderGuid.GetCounter())
+        else if (status1 > status2)
             return +1;
+
         break;
+    }
     case AUCTION_SORT_ITEM:                                             // name = 5
     {
         int comparison = item.itemName[loc_idx].compare(auc.item.itemName[loc_idx]);
@@ -699,20 +858,15 @@ int SearchableAuctionEntry::CompareAuctionEntry(uint32 column, SearchableAuction
     }
     case AUCTION_SORT_MINBIDBUY:                                             // minbidbuyout = 6
     {
-        if (buyout != auc.buyout)
-        {
-            if (buyout > auc.buyout)
-                return -1;
-            else if (buyout < auc.buyout)
-                return +1;
-        }
-        else
-        {
-            if (bid < auc.bid)
-                return -1;
-            else if (bid > auc.bid)
-                return +1;
-        }
+        // Auctions without buyout sort by their current or starting bid; ties fall through to later columns
+        uint32 buyout1 = buyout ? buyout : (bid ? bid : startbid);
+        uint32 buyout2 = auc.buyout ? auc.buyout : (auc.bid ? auc.bid : auc.startbid);
+
+        if (buyout1 > buyout2)
+            return -1;
+        else if (buyout1 < buyout2)
+            return +1;
+
         break;
     }
     case AUCTION_SORT_OWNER:                                             // seller = 7
@@ -734,21 +888,22 @@ int SearchableAuctionEntry::CompareAuctionEntry(uint32 column, SearchableAuction
             return -1;
         else if (bid1 < bid2)
             return +1;
+
         break;
     }
     case AUCTION_SORT_STACK:                                             // quantity = 9
-    {
-        if (item.count < auc.item.count)
+        if (item.count > auc.item.count)
             return -1;
-        else if (item.count > auc.item.count)
+        else if (item.count < auc.item.count)
             return +1;
+
         break;
-    }
-    case AUCTION_SORT_BUYOUT_2:                                            // buyout = 10 (UNUSED?)
-        if (buyout < auc.buyout)
+    case AUCTION_SORT_BUYOUT_2:                                            // buyout = 10
+        if (buyout > auc.buyout)
             return -1;
-        else if (buyout > auc.buyout)
+        else if (buyout < auc.buyout)
             return +1;
+
         break;
     default:
         break;
@@ -764,7 +919,7 @@ bool AuctionSorter::operator()(SearchableAuctionEntry const* auc1, SearchableAuc
 
     for (AuctionSortOrderVector::const_iterator itr = _sort->begin(); itr != _sort->end(); ++itr)
     {
-        int res = auc1->CompareAuctionEntry(itr->sortOrder, *auc2, _loc_idx);
+        int res = auc1->CompareAuctionEntry(itr->sortOrder, *auc2, _loc_idx, _playerGuid);
         // "equal" by used column
         if (res == 0)
             continue;
@@ -779,6 +934,12 @@ bool AuctionSorter::operator()(SearchableAuctionEntry const* auc1, SearchableAuc
 // Slightly simplified version of Player::CanUseItem. Only checks relevant to auctionhouse items
 bool AuctionHouseUsablePlayerInfo::PlayerCanUseItem(ItemTemplate const* proto) const
 {
+    if (proto->HasFlag2(ITEM_FLAG2_FACTION_HORDE) && teamId != TEAM_HORDE)
+        return false;
+
+    if (proto->HasFlag2(ITEM_FLAG2_FACTION_ALLIANCE) && teamId != TEAM_ALLIANCE)
+        return false;
+
     uint32 itemSkill = proto->GetSkill();
     if (itemSkill != 0)
     {
@@ -788,6 +949,40 @@ bool AuctionHouseUsablePlayerInfo::PlayerCanUseItem(ItemTemplate const* proto) c
 
     if ((proto->AllowableClass & classMask) == 0 || (proto->AllowableRace & raceMask) == 0)
         return false;
+
+    if (proto->InventoryType == INVTYPE_RELIC)
+    {
+        switch (proto->SubClass)
+        {
+            case ITEM_SUBCLASS_ARMOR_LIBRAM:
+                if (!(classMask & (1u << (CLASS_PALADIN - 1))))
+                    return false;
+
+                break;
+            case ITEM_SUBCLASS_ARMOR_IDOL:
+                if (!(classMask & (1u << (CLASS_DRUID - 1))))
+                    return false;
+
+                break;
+            case ITEM_SUBCLASS_ARMOR_TOTEM:
+                if (!(classMask & (1u << (CLASS_SHAMAN - 1))))
+                    return false;
+
+                break;
+            case ITEM_SUBCLASS_ARMOR_MISC:
+                if (!(classMask & (1u << (CLASS_WARLOCK - 1))))
+                    return false;
+
+                break;
+            case ITEM_SUBCLASS_ARMOR_SIGIL:
+                if (!(classMask & (1u << (CLASS_DEATH_KNIGHT - 1))))
+                    return false;
+
+                break;
+            default:
+                break;
+        }
+    }
 
     if (proto->RequiredSkill != 0)
     {
@@ -801,6 +996,10 @@ bool AuctionHouseUsablePlayerInfo::PlayerCanUseItem(ItemTemplate const* proto) c
         return false;
 
     if (level < proto->RequiredLevel)
+        return false;
+
+    if (proto->RequiredReputationFaction &&
+        uint32(GetReputationRank(proto->RequiredReputationFaction)) < proto->RequiredReputationRank)
         return false;
 
     if (proto->Spells[0].SpellId)
@@ -836,4 +1035,13 @@ bool AuctionHouseUsablePlayerInfo::HasSpell(uint32 spell) const
 {
     AuctionPlayerSpells::const_iterator itr = spells.find(spell);
     return (itr != spells.end());
+}
+
+ReputationRank AuctionHouseUsablePlayerInfo::GetReputationRank(uint32 faction) const
+{
+    AuctionPlayerReputations::const_iterator itr = reputations.find(faction);
+    if (itr == reputations.end())
+        return REP_NEUTRAL;
+
+    return itr->second;
 }

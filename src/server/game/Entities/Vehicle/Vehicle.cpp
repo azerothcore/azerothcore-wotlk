@@ -18,11 +18,13 @@
 #include "Vehicle.h"
 #include "AreaDefines.h"
 #include "BattlefieldWG.h"
+#include "Group.h"
 #include "Log.h"
 #include "MoveSplineInit.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "TemporarySummon.h"
 #include "Unit.h"
@@ -523,7 +525,7 @@ bool Vehicle::AddPassenger(Unit* unit, int8 seatId, bool createdSeated)
         unit->SendClearTarget();                                // SMSG_BREAK_TARGET
         unit->SetControlled(true, UNIT_STATE_ROOT);             // SMSG_FORCE_ROOT - In some cases we send SMSG_SPLINE_MOVE_ROOT here (for creatures)
         if (unit->IsPlayer())
-            unit->ToPlayer()->SetExpectingChangeTransport(true);
+            unit->ToPlayer()->GetMovementMgr().SetExpectingChangeTransport(true);
 
         if (!createdSeated)
         {
@@ -562,6 +564,11 @@ bool Vehicle::AddPassenger(Unit* unit, int8 seatId, bool createdSeated)
 
     // Remove parachute on vehicle switch
     unit->RemoveAurasDueToSpell(VEHICLE_SPELL_PARACHUTE);
+
+    if (Player* player = unit->ToPlayer())
+        if (player->GetGroup())
+            player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS | GROUP_UPDATE_FLAG_VEHICLE_SEAT);
+
     return true;
 }
 
@@ -611,6 +618,10 @@ void Vehicle::RemovePassenger(Unit* unit)
         else
             unit->m_movementInfo.transport = _me->m_movementInfo.transport;
     }
+
+    if (Player* player = unit->ToPlayer())
+        if (player->GetGroup())
+            player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS | GROUP_UPDATE_FLAG_VEHICLE_SEAT);
 
     // only for flyable vehicles
     if (canFly && !_me->GetInstanceId() && unit->IsPlayer() && !(unit->ToPlayer()->GetDelayedOperations() & DELAYED_VEHICLE_TELEPORT) && _me->GetEntry() != 30275 /*NPC_WILD_WYRM*/)
@@ -680,7 +691,7 @@ bool Vehicle::IsControllableVehicle() const
 void Vehicle::TeleportVehicle(float x, float y, float z, float ang)
 {
     // Snapshot passenger GUIDs and cache the base BEFORE teleporting.
-    // Teleporting the base (Player::TeleportTo) may drop the mount/vehicle aura
+    // Teleporting the base (PlayerMovementMgr::TeleportTo) may drop the mount/vehicle aura
     // on a long hop (>100 yd) and call ExitVehicle() -> Unit::RemoveVehicleKit()
     // -> delete m_vehicleKit, freeing THIS Vehicle (and its Seats) mid-call.
     // Reading Seats after that is a use-after-free (see upstream PR #26116 review).

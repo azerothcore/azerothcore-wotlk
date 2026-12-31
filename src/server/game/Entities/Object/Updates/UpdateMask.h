@@ -126,6 +126,7 @@ public:
 
     [[nodiscard]] uint32 GetBlockCount() const { return _blockCount; }
     [[nodiscard]] uint32 GetCount() const { return _fieldCount; }
+    [[nodiscard]] ClientUpdateMaskType const* GetBlocks() const { return Data(); }
 
     void SetCount(uint32 valuesCount)
     {

@@ -16,6 +16,7 @@
  */
 
 #include "WandCombatTestFixture.h"
+#include "WorldConfig.h"
 
 #include <cmath>
 

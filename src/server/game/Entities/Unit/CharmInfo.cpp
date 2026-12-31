@@ -18,6 +18,7 @@
 #include "CharmInfo.h"
 #include "Creature.h"
 #include "Map.h"
+#include "MoveSpline.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
@@ -85,10 +86,14 @@ void CharmInfo::InitPossessCreateSpells()
             uint32 spellId = _unit->ToCreature()->m_spells[i];
             SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
             if (spellInfo)
+            {
                 if (spellInfo->IsPassive())
                     _unit->CastSpell(_unit, spellInfo, true);
-
-            AddSpellToActionBar(spellInfo, ACT_PASSIVE, i);
+                else
+                    AddSpellToActionBar(spellInfo, ActiveStates(i + 8), i);
+            }
+            else if (i == ACTION_BAR_INDEX_START)
+                SetActionBar(ACTION_BAR_INDEX_START, COMMAND_ATTACK, ACT_COMMAND);
         }
     }
     else

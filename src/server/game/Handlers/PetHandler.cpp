@@ -36,6 +36,7 @@
 #include "SpellMgr.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -91,7 +92,22 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
         || (spell && spell->HasAttribute(SPELL_ATTR0_ALLOW_CAST_WHILE_DEAD));
 
     if (!pet->IsAlive() && !allowWhileDead)
+    {
+        if (spell && !spell->IsPassive() && pet->HasSpell(spellId))
+        {
+            WorldPacket data(SMSG_PET_CAST_FAILED, 1 + 4 + 1);
+            Spell::WriteCastResultInfo(data, _player, spell, 0, SPELL_FAILED_CASTER_DEAD, SPELL_CUSTOM_ERROR_NONE);
+            SendPacket(&data);
+        }
+        else if ((flag == ACT_REACTION && spellId <= REACT_AGGRESSIVE) ||
+                 (flag == ACT_COMMAND && spellId <= COMMAND_ATTACK))
+        {
+            pet->SendPetActionFeedback(FEEDBACK_PET_DEAD);
+            _player->SendPetMode(pet);
+        }
+
         return;
+    }
 
     // Xinef: allow to controll players
     if (pet->IsPlayer() && flag != ACT_COMMAND && flag != ACT_REACTION)
@@ -331,6 +347,9 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                     pet->AttackStop();
                     if (pet->ToPet())
                         pet->ToPet()->ClearCastWhenWillAvailable();
+
+                    charmInfo->SetForcedSpell(0);
+                    charmInfo->SetForcedTargetGUID();
                     pet->ClearInPetCombat();
                     [[fallthrough]]; /// @todo: Not sure whether the fallthrough was a mistake (forgetting a break) or intended. This should be double-checked.
 
@@ -450,6 +469,10 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                         }
                     }
 
+                    // A retried order comes with the unit's own guid, only the selected unit reports a failure
+                    if (pet == GetPlayer()->GetFirstControlled() && spell->GetCaster() != GetPlayer())
+                        spell->SetFromController();
+
                     spell->prepare(&(spell->m_targets));
 
                     // Stop the current spline before the next movement update can interrupt a stationary channel.
@@ -488,10 +511,10 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                         }
                     }
 
-                    if (!fromAI)
+                    if (!fromAI && pet->GetGUID() == guid1)
                     {
                         if (pet->isPossessed() || pet->IsVehicle())
-                            Spell::SendCastResult(GetPlayer(), spellInfo, 0, result);
+                            Spell::SendCastResult(GetPlayer(), spellInfo, 0, result, spell->m_customError);
                         else if (charmInfo->HasCommandState(COMMAND_STAY))
                             spell->SendPetCastResult(result);
                         else if (GetPlayer()->IsFriendlyTo(unit_target) && !haspositiveeffect)
@@ -613,10 +636,10 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                 else
                 {
                     // dont spam alerts
-                    if (!fromAI)
+                    if (!fromAI && pet->GetGUID() == guid1)
                     {
                         if (pet->isPossessed() || pet->IsVehicle())
-                            Spell::SendCastResult(GetPlayer(), spellInfo, 0, result);
+                            Spell::SendCastResult(GetPlayer(), spellInfo, 0, result, spell->m_customError);
                         else
                             spell->SendPetCastResult(result);
 
@@ -923,9 +946,7 @@ void WorldSession::HandlePetRename(WorldPacket& recvData)
 
     pet->SetName(name);
 
-    Unit* owner = pet->GetOwner();
-    if (owner && (owner->IsPlayer()) && owner->ToPlayer()->GetGroup())
-        owner->ToPlayer()->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_NAME);
+    pet->SetGroupPetUpdateFlag(GROUP_UPDATE_FLAG_PET_NAME);
 
     pet->RemoveByteFlag(UNIT_FIELD_BYTES_2, 2, UNIT_CAN_BE_RENAMED);
 
@@ -1177,6 +1198,9 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
                     pet->SendPetAIReaction(guid);
             }
         }
+
+        if (spell->GetCaster() != GetPlayer())
+            spell->SetFromController();
 
         spell->prepare(&(spell->m_targets));
     }

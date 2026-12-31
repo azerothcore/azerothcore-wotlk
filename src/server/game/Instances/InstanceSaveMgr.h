@@ -41,7 +41,8 @@ struct InstancePlayerBind
     InstanceSave* save{nullptr};
     bool perm : 1;
     bool extended : 1;
-    InstancePlayerBind() :  perm(false), extended(false) {}
+    bool homebindPending : 1; // logged out in the instance without being allowed to stay, not saved to DB
+    InstancePlayerBind() :  perm(false), extended(false), homebindPending(false) {}
 };
 
 typedef std::unordered_map<uint32 /*mapId*/, InstancePlayerBind > BoundInstancesMap;

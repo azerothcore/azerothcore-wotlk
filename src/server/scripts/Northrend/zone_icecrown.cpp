@@ -18,6 +18,7 @@
 #include "AreaDefines.h"
 #include "CombatAI.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GameObjectScript.h"
 #include "MoveSplineInit.h"

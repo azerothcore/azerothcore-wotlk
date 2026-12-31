@@ -34,6 +34,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "Transaction.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"

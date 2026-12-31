@@ -21,6 +21,8 @@
 #include "Guild.h"
 #include "Player.h"
 #include "PlayerScript.h"
+#include "World.h"
+#include "WorldConfig.h"
 
 enum IPLoggingTypes
 {

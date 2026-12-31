@@ -33,6 +33,7 @@
 #include "UpdateTime.h"
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
+#include "WorldConfig.h"
 #include "WorldSessionMgr.h"
 #include <boost/version.hpp>
 #include <filesystem>
