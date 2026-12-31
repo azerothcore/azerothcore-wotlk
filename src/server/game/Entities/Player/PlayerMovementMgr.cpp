@@ -538,7 +538,7 @@ void PlayerMovementMgr::HandleFall(MovementInfo const& movementInfo)
 
         if (damageperc > 0 && !_player.IsImmunedToDamageOrSchool(SPELL_SCHOOL_MASK_NORMAL))
         {
-            uint32 damage = (uint32)(damageperc * _player.GetMaxHealth() * sWorld->getRate(RATE_DAMAGE_FALL));
+            uint32 damage = (uint32)(damageperc * _player.GetMaxHealth() * sWorld->getFloatConfig(RATE_DAMAGE_FALL));
 
             if (damage > 0)
             {

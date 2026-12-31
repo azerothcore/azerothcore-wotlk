@@ -951,8 +951,8 @@ uint32 Player::EnvironmentalDamage(EnviromentalDamage type, uint32 damage)
         if (type == DAMAGE_FALL)                               // DealDamage not apply item durability loss at self damage
         {
             LOG_DEBUG("entities.player", "Player::EnvironmentalDamage: Player '{}' ({}) fall to death, losing {} durability",
-                GetName(), GetGUID().ToString(), sWorld->getRate(RATE_DURABILITY_LOSS_ON_DEATH) / 100.0f);
-            DurabilityLossAll(sWorld->getRate(RATE_DURABILITY_LOSS_ON_DEATH) / 100.0f, false);
+                GetName(), GetGUID().ToString(), sWorld->getFloatConfig(RATE_DURABILITY_LOSS_ON_DEATH) / 100.0f);
+            DurabilityLossAll(sWorld->getFloatConfig(RATE_DURABILITY_LOSS_ON_DEATH) / 100.0f, false);
             // durability lost message
             SendDurabilityLoss();
         }
@@ -1766,10 +1766,10 @@ void Player::Regenerate(Powers power)
         case POWER_MANA:
             {
                 bool recentCast = IsUnderLastManaUseEffect();
-                float ManaIncreaseRate = sWorld->getRate(RATE_POWER_MANA);
+                float ManaIncreaseRate = sWorld->getFloatConfig(RATE_POWER_MANA);
 
                 if (sWorld->getBoolConfig(CONFIG_LOW_LEVEL_REGEN_BOOST) && GetLevel() < 15)
-                    ManaIncreaseRate = sWorld->getRate(RATE_POWER_MANA) * (2.066f - (GetLevel() * 0.066f));
+                    ManaIncreaseRate = sWorld->getFloatConfig(RATE_POWER_MANA) * (2.066f - (GetLevel() * 0.066f));
 
                 if (recentCast) // Trinity Updates Mana in intervals of 2s, which is correct
                     addvalue += GetFloatValue(UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER + AsUnderlyingType(POWER_MANA)) *  ManaIncreaseRate * 0.001f * m_regenTimer;
@@ -1781,7 +1781,7 @@ void Player::Regenerate(Powers power)
             {
                 if (!IsInCombat() && !HasInterruptRegenAura())
                 {
-                    float RageDecreaseRate = sWorld->getRate(RATE_POWER_RAGE_LOSS);
+                    float RageDecreaseRate = sWorld->getFloatConfig(RATE_POWER_RAGE_LOSS);
                     addvalue += -25 * RageDecreaseRate;               // 2.5 rage per 2 s tick (-1.25 rage/s)
                 }
             }
@@ -1794,13 +1794,13 @@ void Player::Regenerate(Powers power)
             // Milliseconds passed
             addvalue *= m_regenTimer;
             // Rate
-            addvalue *= sWorld->getRate(RATE_POWER_ENERGY);
+            addvalue *= sWorld->getFloatConfig(RATE_POWER_ENERGY);
             break;
         case POWER_RUNIC_POWER:
             {
                 if (!IsInCombat() && !HasInterruptRegenAura())
                 {
-                    float RunicPowerDecreaseRate = sWorld->getRate(RATE_POWER_RUNICPOWER_LOSS);
+                    float RunicPowerDecreaseRate = sWorld->getFloatConfig(RATE_POWER_RUNICPOWER_LOSS);
                     addvalue += -25 * RunicPowerDecreaseRate;         // 2.5 runic power per 2 s tick (-1.25/s)
                 }
             }
@@ -1881,10 +1881,10 @@ void Player::RegenerateHealth()
     if (curValue >= maxValue)
         return;
 
-    float HealthIncreaseRate = sWorld->getRate(RATE_HEALTH);
+    float HealthIncreaseRate = sWorld->getFloatConfig(RATE_HEALTH);
 
     if (sWorld->getBoolConfig(CONFIG_LOW_LEVEL_REGEN_BOOST) && GetLevel() < 15)
-        HealthIncreaseRate = sWorld->getRate(RATE_HEALTH) * (2.066f - (GetLevel() * 0.066f));
+        HealthIncreaseRate = sWorld->getFloatConfig(RATE_HEALTH) * (2.066f - (GetLevel() * 0.066f));
 
     float addvalue = 0.0f;
 
@@ -4828,7 +4828,7 @@ uint32 Player::_DurabilityRepair(uint16 pos, bool cost, float discountMod, bool 
             costs = uint32(std::lrint(float(costs) * discountMod));
 
             // Rate.RepairCost is not known to the client
-            costs = uint32(costs * sWorld->getRate(RATE_REPAIRCOST));
+            costs = uint32(costs * sWorld->getFloatConfig(RATE_REPAIRCOST));
 
             if (costs == 0)                                   // a Rate.RepairCost below 1
                 costs = 1;
@@ -5922,7 +5922,7 @@ void Player::CheckAreaExploreAndOutdoor()
                 uint32 XP = 0;
                 if (diff < -5)
                 {
-                    XP = uint32(sObjectMgr->GetBaseXP(playerLevel + 5) * sWorld->getRate(RATE_XP_EXPLORE));
+                    XP = uint32(sObjectMgr->GetBaseXP(playerLevel + 5) * sWorld->getFloatConfig(RATE_XP_EXPLORE));
                 }
                 else if (diff > 5)
                 {
@@ -5932,11 +5932,11 @@ void Player::CheckAreaExploreAndOutdoor()
                     else if (exploration_percent < 0)
                         exploration_percent = 0;
 
-                    XP = uint32(sObjectMgr->GetBaseXP(areaEntry->area_level) * exploration_percent / 100 * sWorld->getRate(RATE_XP_EXPLORE));
+                    XP = uint32(sObjectMgr->GetBaseXP(areaEntry->area_level) * exploration_percent / 100 * sWorld->getFloatConfig(RATE_XP_EXPLORE));
                 }
                 else
                 {
-                    XP = uint32(sObjectMgr->GetBaseXP(areaEntry->area_level) * sWorld->getRate(RATE_XP_EXPLORE));
+                    XP = uint32(sObjectMgr->GetBaseXP(areaEntry->area_level) * sWorld->getFloatConfig(RATE_XP_EXPLORE));
                 }
 
                 sScriptMgr->OnPlayerGiveXP(this, XP, nullptr, PlayerXPSource::XPSOURCE_EXPLORE);
@@ -6005,14 +6005,14 @@ float Player::CalculateReputationGain(ReputationSource source, uint32 creatureOr
     switch (source)
     {
         case REPUTATION_SOURCE_KILL:
-            rate = sWorld->getRate(RATE_REPUTATION_LOWLEVEL_KILL);
+            rate = sWorld->getFloatConfig(RATE_REPUTATION_LOWLEVEL_KILL);
             break;
         case REPUTATION_SOURCE_QUEST:
         case REPUTATION_SOURCE_DAILY_QUEST:
         case REPUTATION_SOURCE_WEEKLY_QUEST:
         case REPUTATION_SOURCE_MONTHLY_QUEST:
         case REPUTATION_SOURCE_REPEATABLE_QUEST:
-            rate = sWorld->getRate(RATE_REPUTATION_LOWLEVEL_QUEST);
+            rate = sWorld->getFloatConfig(RATE_REPUTATION_LOWLEVEL_QUEST);
             break;
         case REPUTATION_SOURCE_SPELL:
         default:
@@ -6063,7 +6063,7 @@ float Player::CalculateReputationGain(ReputationSource source, uint32 creatureOr
     }
 
     if (source != REPUTATION_SOURCE_SPELL && GetsRecruitAFriendBonus(false))
-        percent *= 1.0f + sWorld->getRate(RATE_REPUTATION_RECRUIT_A_FRIEND_BONUS);
+        percent *= 1.0f + sWorld->getFloatConfig(RATE_REPUTATION_RECRUIT_A_FRIEND_BONUS);
 
     return CalculatePct(rep, percent);
 }
@@ -6320,7 +6320,7 @@ bool Player::RewardHonor(Unit* uVictim, uint32 groupsize, int32 honor, bool awar
         AddPct(honor_f, GetMaxPositiveAuraModifier(SPELL_AURA_MOD_HONOR_GAIN_PCT));
     }
 
-    honor_f *= sWorld->getRate(RATE_HONOR);
+    honor_f *= sWorld->getFloatConfig(RATE_HONOR);
     // Back to int now
     honor = int32(honor_f);
     // honor - for show honor points in log
@@ -6350,7 +6350,7 @@ bool Player::RewardHonor(Unit* uVictim, uint32 groupsize, int32 honor, bool awar
             // Xinef: Only for BG activities
             if (!uVictim)
             {
-                uint32 xp = static_cast<uint32>(honor * (3 + GetLevel() * 0.30f) * sWorld->getRate(RATE_XP_BATTLEGROUND_BONUS));
+                uint32 xp = static_cast<uint32>(honor * (3 + GetLevel() * 0.30f) * sWorld->getFloatConfig(RATE_XP_BATTLEGROUND_BONUS));
                 sScriptMgr->OnPlayerGiveXP(this, xp, nullptr, PlayerXPSource::XPSOURCE_BATTLEGROUND);
                 GiveXP(xp, nullptr);
             }
@@ -8116,6 +8116,13 @@ void Player::RemovedInsignia(Player* looterPlr)
     playerSkinned.FreeSpirit = releasedSpirit;
     SendDirectMessage(playerSkinned.Write());
 
+    if (!releasedSpirit)
+    {
+        WorldPacket data(MSG_CORPSE_QUERY, 1);
+        data << uint8(0);
+        SendDirectMessage(&data);
+    }
+
     // Now we must make bones lootable, and send player loot
     bones->SetFlag(CORPSE_FIELD_DYNAMIC_FLAGS, CORPSE_DYNFLAG_LOOTABLE);
 
@@ -8374,7 +8381,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
 
             // It may need a better formula
             // Now it works like this: lvl10: ~6copper, lvl70: ~9silver
-            bones->loot.gold = uint32(urand(50, 150) * 0.016f * pow(float(pLevel) / 5.76f, 2.5f) * sWorld->getRate(RATE_DROP_MONEY));
+            bones->loot.gold = uint32(urand(50, 150) * 0.016f * pow(float(pLevel) / 5.76f, 2.5f) * sWorld->getFloatConfig(RATE_DROP_MONEY));
         }
 
         permission = OWNER_PERMISSION;
@@ -8413,7 +8420,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                     // Generate extra money for pick pocket loot
                     const uint32 a = urand(0, creature->GetLevel() / 2);
                     const uint32 b = urand(0, GetLevel() / 2);
-                    loot->gold = uint32(10 * (a + b) * sWorld->getRate(RATE_DROP_MONEY));
+                    loot->gold = uint32(10 * (a + b) * sWorld->getFloatConfig(RATE_DROP_MONEY));
                     permission = OWNER_PERMISSION;
                 }
                 else
@@ -10593,7 +10600,7 @@ void Player::SetRestBonus(float restBonusNew)
         restBonusNew = 0;
 
     // Fetch rest bonus multiplier from cached configuration
-    float restBonusMultiplier = sWorld->getRate(RATE_REST_MAX_BONUS);
+    float restBonusMultiplier = sWorld->getFloatConfig(RATE_REST_MAX_BONUS);
 
     // Calculate rest bonus max using the multiplier
     float restBonusMax = (float)GetUInt32Value(PLAYER_NEXT_LEVEL_XP) * restBonusMultiplier / 2;
@@ -14180,7 +14187,7 @@ uint32 Player::CalculateTalentsPoints() const
 
     talentPointsForLevel += m_extraBonusTalentCount;
     sScriptMgr->OnPlayerCalculateTalentsPoints(this, talentPointsForLevel);
-    return uint32(talentPointsForLevel * sWorld->getRate(RATE_TALENT));
+    return uint32(talentPointsForLevel * sWorld->getFloatConfig(RATE_TALENT));
 }
 
 bool Player::canFlyInZone(uint32 mapid, uint32 zone, SpellInfo const* bySpell)
@@ -16905,7 +16912,7 @@ uint16 Player::GetMaxSkillValueForLevel() const
 
 float Player::GetQuestRate(bool isDFQuest)
 {
-    float result = isDFQuest ? sWorld->getRate(RATE_XP_QUEST_DF) : sWorld->getRate(RATE_XP_QUEST);
+    float result = isDFQuest ? sWorld->getFloatConfig(RATE_XP_QUEST_DF) : sWorld->getFloatConfig(RATE_XP_QUEST);
 
     sScriptMgr->OnPlayerGetQuestRate(this, result);
 

@@ -16,6 +16,7 @@ env:
 jobs:
   assign_one_project:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     name: Assign to One Project
     steps:
 
