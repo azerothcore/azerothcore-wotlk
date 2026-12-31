@@ -16,6 +16,7 @@
  */
 
 #include "Common.h"
+#include "ConditionMgr.h"
 #include "Item.h"
 #include "ItemPackets.h"
 #include "ItemRecovery.h"
