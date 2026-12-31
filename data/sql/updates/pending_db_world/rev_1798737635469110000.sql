@@ -7,7 +7,7 @@ INSERT INTO `game_event` (`eventEntry`, `start_time`, `end_time`, `occurence`, `
 (201, '2026-12-31 17:55:00', '2030-12-31 12:00:00', 525600, 695, 0, 0, 'New Year\'s Eve Fireworks', 0, 2);
 
 -- firework show controllers, shared with Fireworks Spectacular (event 72)
-DELETE FROM `game_event_gameobject` WHERE (`eventEntry` = 201) AND (`guid` IN (64630, 64634, 64640, 64641, 64645, 64650, 64651, 64664, 64670));
+DELETE FROM `game_event_gameobject` WHERE (`eventEntry` = 201) AND (`guid` IN (64630, 64634, 64640, 64641, 64645, 64650, 64651, 64660, 64664, 64670));
 INSERT INTO `game_event_gameobject` (`eventEntry`, `guid`) VALUES
 (201, 64630),
 (201, 64634),
@@ -16,5 +16,6 @@ INSERT INTO `game_event_gameobject` (`eventEntry`, `guid`) VALUES
 (201, 64645),
 (201, 64650),
 (201, 64651),
+(201, 64660),
 (201, 64664),
 (201, 64670);
