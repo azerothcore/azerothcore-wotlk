@@ -18,12 +18,14 @@
 #include "VoiceChatMgr.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
+#include "ByteBuffer.h"
 #include "Channel.h"
 #include "ChannelMgr.h"
 #include "Chat.h"
 #include "Common.h"
 #include "Config.h"
 #include "CryptoRandom.h"
+#include "Define.h"
 #include "Duration.h"
 #include "GameTime.h"
 #include "Group.h"
@@ -42,6 +44,7 @@
 #include "WorldSessionMgr.h"
 #include <boost/asio/ip/address.hpp>
 #include <limits>
+#include <utility>
 
 namespace
 {
@@ -486,7 +489,7 @@ void VoiceChatMgr::UpdateVoiceServerConnection(uint32 const diff)
 
     // process incoming packets, those of a new connection have to wait until it is ready
     std::unique_ptr<VoiceChatServerPacket> packet;
-    while ((_voiceServerReady || !_voiceServerSocket) && _voiceServerPacketQueue.next(packet))
+    while (_voiceServerReady && _voiceServerPacketQueue.next(packet))
     {
         VoiceChatInternalOpcodeHandler<VoiceChatMgr> const* opHandle =
             internalVoiceChatOpcodeTable[packet->GetOpcode()];
@@ -529,16 +532,19 @@ void VoiceChatMgr::UpdateVoiceServerConnection(uint32 const diff)
 
         if (!_voiceServerSocket->IsOpen())
         {
+            // closed without an answer (e.g. by a proxy whose voiceserver is down):
+            // a failed attempt like a refused one
+            if (_voiceServerSocket->HasReceivedPacket())
+                _failedConnectAttempts = 0;
+            else
+                OnConnectAttemptFailed();
+
             _voiceServerSocket = nullptr;
             if (_voiceServerReady)
             {
                 _voiceServerReady = false;
                 OnVoiceServerDisconnected();
             }
-            else
-                // closed without an answer, e.g. by a proxy whose voiceserver is down:
-                // a failed attempt like a refused one
-                OnConnectAttemptFailed();
         }
     }
     else if (_voiceServerConnector && !_voiceServerConnector->IsAttemptingConnection() && !HasPendingSocket())
@@ -553,6 +559,10 @@ void VoiceChatMgr::UpdateVoiceServerConnection(uint32 const diff)
         }
 
         _reconnectTimer.SetCurrent(0);
+
+        // drop what the previous connection left, modules were told that it is gone
+        while (_voiceServerPacketQueue.next(packet))
+            ;
 
         // VoiceChat.ServerAddress is looked up on the voice network thread before each attempt
         // (nothing else runs there without a connection), one that does not resolve is retried

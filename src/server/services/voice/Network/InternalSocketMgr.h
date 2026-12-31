@@ -18,8 +18,11 @@
 #ifndef InternalSocketMgr_h_
 #define InternalSocketMgr_h_
 
+#include "Define.h"
 #include "InternalSession.h"
 #include "SocketMgr.h"
+#include <string>
+#include <utility>
 
 class InternalSocketMgr : public SocketMgr<InternalSession>
 {

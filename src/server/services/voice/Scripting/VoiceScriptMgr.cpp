@@ -16,9 +16,14 @@
  */
 
 #include "VoiceScriptMgr.h"
+#include "ByteBuffer.h"
+#include "Define.h"
 #include "Errors.h"
 #include "Log.h"
 #include <algorithm>
+#include <span>
+#include <string>
+#include <vector>
 
 VoiceScript::VoiceScript(char const* name, std::vector<uint16> enabledHooks) : _name(name)
 {

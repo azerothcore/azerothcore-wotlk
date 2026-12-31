@@ -18,6 +18,7 @@
 #ifndef SCRIPT_OBJECT_VOICE_CHAT_SCRIPT_H_
 #define SCRIPT_OBJECT_VOICE_CHAT_SCRIPT_H_
 
+#include "Define.h"
 #include "ScriptObject.h"
 #include <string>
 #include <vector>

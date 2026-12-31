@@ -18,6 +18,7 @@
 #ifndef __TCPASYNCCONNECTOR_H_
 #define __TCPASYNCCONNECTOR_H_
 
+#include "Define.h"
 #include "IoContext.h"
 #include "Log.h"
 #include "Optional.h"
@@ -28,6 +29,7 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <utility>
 
 using boost::asio::ip::tcp;
 

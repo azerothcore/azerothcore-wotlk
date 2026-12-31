@@ -17,12 +17,16 @@
 
 #include "VoiceChatSocket.h"
 #include "ByteConverter.h"
+#include "Define.h"
 #include "Errors.h"
 #include "Log.h"
 #include "MessageBuffer.h"
 #include "Timer.h"
 #include "VoiceChatMgr.h"
 #include "VoiceChatSharedDefines.h"
+#include <memory>
+#include <string>
+#include <utility>
 
 VoiceChatSocket::VoiceChatSocket(IoContextTcpSocket&& socket)
     : TcpSocket<VoiceChatSocket>(std::move(socket)), _lastPacketReceiveTime(getMSTime()), _hasReceivedPacket(false)

@@ -19,6 +19,7 @@
 #define _INTERNAL_SESSION_H_
 
 #include "ByteBuffer.h"
+#include "Define.h"
 #include "LockedQueue.h"
 #include "TcpSocket.h"
 #include "VoiceChatSharedDefines.h"

@@ -19,6 +19,7 @@
 #include "Log.h"
 #include "VoiceScriptMgr.h"
 #include <algorithm>
+#include <chrono>
 
 VoiceChannel* VoiceChannelMgr::GetOwnedChannel(VoiceWorldLink const& world, uint16 channelId, char const* action)
 {

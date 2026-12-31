@@ -22,6 +22,7 @@
 #include "VoiceScriptMgr.h"
 #include <algorithm>
 #include <boost/asio/ip/address.hpp>
+#include <cstddef>
 #include <span>
 #include <vector>
 

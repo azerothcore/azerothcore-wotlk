@@ -18,11 +18,13 @@
 #ifndef VoiceChatPackets_h__
 #define VoiceChatPackets_h__
 
+#include "Define.h"
 #include "ObjectGuid.h"
 #include "Packet.h"
 #include "VoiceChatDefines.h"
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace WorldPackets
 {

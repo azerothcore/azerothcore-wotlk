@@ -16,10 +16,12 @@
  */
 
 #include "Channel.h"
+#include "Define.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "RBAC.h"
@@ -27,7 +29,9 @@
 #include "VoiceChatPackets.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <cstddef>
 #include <limits>
+#include <string>
 #include <vector>
 
 void Channel::ToggleVoice(Player* player)

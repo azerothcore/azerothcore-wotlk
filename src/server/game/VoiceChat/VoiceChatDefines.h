@@ -18,6 +18,7 @@
 #ifndef _VOICECHATDEFINES_H
 #define _VOICECHATDEFINES_H
 
+#include "Define.h"
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
 #include "VoiceChatSharedDefines.h"

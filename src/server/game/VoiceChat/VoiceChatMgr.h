@@ -18,6 +18,7 @@
 #ifndef __VoiceChatMgr_H__
 #define __VoiceChatMgr_H__
 
+#include "Define.h"
 #include "LockedQueue.h"
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
@@ -32,6 +33,7 @@
 #include <unordered_map>
 #include <vector>
 
+class ByteBuffer;
 class Channel;
 class Player;
 class VoiceChatSocket;
@@ -74,10 +76,11 @@ struct VoiceChatGroupEvent
 /*
  * Manages the connection to the voiceserver and all voice channels.
  *
- * Except for OfferVoiceServerSocket and QueueIncomingVoiceServerPacket (both
- * called from network threads) and the QueueGroup* / QueueBattleground* group
- * hooks (also called from map threads), all of which are synchronized
- * accordingly, all methods must be called from the world thread.
+ * Except for OfferVoiceServerSocket, OnConnectAttemptFailed and
+ * QueueIncomingVoiceServerPacket (called from network threads) and the
+ * QueueGroup* / QueueBattleground* group hooks (also called from map threads),
+ * all of which are synchronized accordingly, all methods must be called from the
+ * world thread.
  */
 class VoiceChatMgr
 {

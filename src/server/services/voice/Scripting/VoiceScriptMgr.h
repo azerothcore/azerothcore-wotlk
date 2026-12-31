@@ -18,9 +18,16 @@
 #ifndef _VOICE_SCRIPT_MGR_H_
 #define _VOICE_SCRIPT_MGR_H_
 
+#include "Define.h"
 #include "VoiceScript.h"
 #include <array>
+#include <cstddef>
 #include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+class ByteBuffer;
 
 /*
  * Owns the voiceserver scripts and calls their hooks. Scripts are only added

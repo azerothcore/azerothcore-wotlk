@@ -22,7 +22,9 @@
 #include "Errors.h"
 #include "Log.h"
 #include <boost/asio/ip/udp.hpp>
+#include <cstddef>
 #include <cstring>
+#include <utility>
 
 using boost::asio::ip::udp;
 

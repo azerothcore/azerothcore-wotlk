@@ -19,6 +19,7 @@
 #include "ByteConverter.h"
 #include "ChannelMgr.h"
 #include "Common.h"
+#include "Define.h"
 #include "Errors.h"
 #include "InternalHandler.h"
 #include "Log.h"
@@ -27,6 +28,7 @@
 #include "VoiceChatSharedDefines.h"
 #include "VoiceScriptMgr.h"
 #include <atomic>
+#include <utility>
 
 namespace
 {

@@ -26,6 +26,7 @@
 #include "Banner.h"
 #include "ChannelMgr.h"
 #include "Config.h"
+#include "Define.h"
 #include "GitRevision.h"
 #include "InternalSocketMgr.h"
 #include "IoContext.h"
@@ -41,10 +42,16 @@
 #include <boost/program_options.hpp>
 #include <boost/version.hpp>
 #include <csignal>
+#include <exception>
 #include <filesystem>
+#include <functional>
 #include <iostream>
+#include <memory>
 #include <openssl/crypto.h>
 #include <openssl/opensslv.h>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #ifndef _ACORE_VOICE_CONFIG
 #define _ACORE_VOICE_CONFIG "voiceserver.conf"

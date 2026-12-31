@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <utility>
 
 /*
  * Internal protocol spoken between the worldserver (client side) and the

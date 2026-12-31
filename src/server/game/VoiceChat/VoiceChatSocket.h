@@ -18,6 +18,8 @@
 #ifndef __VoiceChatSocket_H__
 #define __VoiceChatSocket_H__
 
+#include "Define.h"
+#include "MessageBuffer.h"
 #include "TcpSocket.h"
 #include "VoiceChatSharedDefines.h"
 #include <atomic>

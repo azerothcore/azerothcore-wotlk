@@ -17,6 +17,8 @@
 
 #include "Channel.h"
 #include "HMAC.h"
+#include <cstddef>
+#include <utility>
 
 namespace
 {

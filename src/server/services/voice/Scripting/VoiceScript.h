@@ -27,6 +27,8 @@
 #include <string>
 #include <vector>
 
+class ByteBuffer;
+
 namespace Acore::Asio
 {
     class IoContext;

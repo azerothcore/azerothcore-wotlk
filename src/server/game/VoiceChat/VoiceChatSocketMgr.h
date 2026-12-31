@@ -19,11 +19,13 @@
 #define VoiceChatSocketMgr_h__
 
 #include "Config.h"
+#include "Define.h"
 #include "Errors.h"
 #include "Log.h"
 #include "SocketMgr.h"
-
-class VoiceChatSocket;
+#include "VoiceChatSocket.h"
+#include <memory>
+#include <utility>
 
 class VoiceChatSocketMgr : public SocketMgr<VoiceChatSocket>
 {

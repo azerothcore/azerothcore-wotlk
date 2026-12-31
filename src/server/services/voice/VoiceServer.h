@@ -24,6 +24,7 @@
 #include <boost/asio/ip/udp.hpp>
 #include <memory>
 #include <string>
+#include <utility>
 
 using boost::asio::ip::udp;
 

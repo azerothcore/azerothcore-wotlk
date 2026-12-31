@@ -16,6 +16,7 @@
  */
 
 #include "VoiceChatPackets.h"
+#include "Define.h"
 #include "VoiceChatDefines.h"
 
 void WorldPackets::VoiceChat::VoiceSessionEnable::Read()

@@ -17,8 +17,10 @@
 
 #include "VoiceChatScript.h"
 #include "ByteBuffer.h"
+#include "Define.h"
 #include "ScriptMgr.h"
 #include "ScriptMgrMacros.h"
+#include <utility>
 
 void ScriptMgr::OnVoiceServerConnected()
 {
