@@ -13,6 +13,8 @@ test('allows reordering, escaped braces and literal percentages', () => {
   assert.deepEqual(check('100% sure', '100%sûr'), []);
   assert.deepEqual(check('100% sure', '100 %sûr'), []);
   assert.deepEqual(check('100% sure', '100\u202f%sûr'), []);
+  assert.deepEqual(check('100% sure, 100% free', '100 %libre, 100 %sûr'), []);
+  assert.deepEqual(check('100% sure, 100% free', '100 %sûr et gratuit'), []);
   assert.deepEqual(check('100% sure', '100%su\u0302r'), []);
   assert.deepEqual(check('100% free', '100%libre'), []);
   assert.deepEqual(check('100% sure', '100%ig sicher'), []);
@@ -27,6 +29,10 @@ test('reports missing, extra, repeated and old printf arguments', () => {
   assert.match(check('{} seconds', '{} %dms')[0], /%d/);
   assert.match(check('Quest 1', 'Quest 1 %dms')[0], /%d/);
   assert.match(check('Quest 1 %dms', 'Quest 1')[0], /%d/);
+  const repeated = '100% complete, Quest 100';
+  assert.match(check(repeated, '100% complete, Quest 100 %dms')[0], /%d/);
+  assert.match(check(repeated, 'Quest 100 %dms, 100 % complete')[0], /%d/);
+  assert.match(check('100% complete, Quest 10', 'Quest 10 %dms, 100 %fini')[0], /%d/);
   assert.match(check('Quest {}', 'Quest {0} {{%s}}')[0], /%s/);
   assert.match(check('{} seconds', '{}%lldms')[0], /%lld/);
   assert.match(check('Quest 1', 'Quest 1%lld')[0], /%lld/);

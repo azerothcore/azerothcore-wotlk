@@ -2,12 +2,21 @@ import { extractPlaceholders, validateTranslationString } from '../../.ci-wraith
 
 const syntax = ['brace-format'];
 
-function normalize(text, percentages) {
-  // Accept French spacing in "100 %sûr" only for percentages also present
-  // in English. Otherwise "Quest 1 %dms" would hide a real printf argument.
-  text = text.replace(/(?<!\d)(\d+)\p{Zs}+(?=%)/gu, (match, number) =>
-    percentages.has(number) ? number : match);
+function normalizePercentSpacing(english, localized) {
+  // Count before replacing so word order cannot decide which % is literal.
+  // In "100% complete, Quest 100 %dms" only one 100% belongs to the source.
+  const balance = new Map();
+  for (const [, number] of english.matchAll(/(?<!\d)(\d+)\p{Zs}*%(?!\p{Script=Latin})/gu))
+    balance.set(number, (balance.get(number) ?? 0) + 1);
+  for (const [, number] of localized.matchAll(/(?<!\d)(\d+)\p{Zs}*%/gu))
+    balance.set(number, (balance.get(number) ?? 0) - 1);
 
+  // Accept "100 %sûr" unless the translation has more 100% tokens than English.
+  return localized.replace(/(?<!\d)(\d+)\p{Zs}+(?=%)/gu, (match, number) =>
+    balance.get(number) >= 0 ? number : match);
+}
+
+function normalize(text) {
   // Wraith also spots old printf fields. A percentage followed by a
   // Latin word ("100%sûr", "{}%libre") can look like %s or %li. Keep
   // complete conversions and the distinctive %ll prefix even before units.
@@ -25,10 +34,8 @@ function normalize(text, percentages) {
 }
 
 export function* mismatches(english, localized, locale) {
-  const literals = english.matchAll(/(?<!\d)(\d+)\p{Zs}*%(?!\p{Script=Latin})/gu);
-  const percentages = new Set(Array.from(literals, match => match[1]));
-  const source = normalize(english, percentages);
-  const target = normalize(localized, percentages);
+  const source = normalize(english);
+  const target = normalize(normalizePercentSpacing(english, localized));
   for (const text of [source, target]) {
     // fmt rejects both "{} {1}" and "{0} {}", even if the counts match.
     if (text.includes('{}') && /\{\d+\}/.test(text)) {
