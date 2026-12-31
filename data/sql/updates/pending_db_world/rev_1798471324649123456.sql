@@ -34,7 +34,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (30924, 0, 10, 0, 6, 1, 100, 0, 0, 0, 0, 0, 0, 0, 12, 30945, 3, 600000, 0, 0, 0, 8, 0, 0, 0, 0, 7175.035, 3642.1997, 854.94275, 0.154008, 'Possessed Iskalder - On Just Died - Summon Creature \'Vardmadra\' (Phase 1)'),
 (30924, 0, 11, 0, 17, 0, 100, 0, 30945, 0, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - On Summoned Unit \'Vardmadra\' - Store Target'),
 (30924, 0, 12, 0, 35, 0, 100, 0, 30945, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - On Summoned Unit \'Vardmadra\' Despawned - Set Event Phase 1'),
-(30924, 0, 13, 8, 1, 0, 100, 1, 175000, 175000, 0, 0, 0, 0, 223, 2, 0, 0, 0, 0, 0, 12, 1, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - Out of Combat - Do Action ID 2 (Vardmadra) (No Repeat)');
+(30924, 0, 13, 8, 1, 0, 100, 1, 175000, 175000, 0, 0, 0, 0, 223, 2, 0, 0, 0, 0, 0, 12, 1, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - Out of Combat - Do Action ID 2 (Vardmadra) (No Repeat)'),
+(30924, 0, 14, 0, 9, 0, 100, 0, 13000, 13000, 45000, 45000, 8, 25, 11, 60108, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - Within 8-25 Range - Cast \'Heroic Leap\'');
 
 DELETE FROM `smart_scripts` WHERE (`entryorguid` = 3092400) AND (`source_type` = 9);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
