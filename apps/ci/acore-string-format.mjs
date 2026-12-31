@@ -5,6 +5,54 @@ const syntax = ['brace-format'];
 // Preserve complete conversions and the distinctive %ll prefix even before units.
 const conversion = /^(?:ll[sdiuxXfc]|[lh]?[sdiuxXfc]$)/;
 
+// Match surplus printf fields to missing literal percentages. Each candidate
+// is one occurrence in the translation and can account for at most one slot.
+function matchPercentages(candidates, missing, source, target) {
+  const chosen = new Map();
+  for (const [number, count] of missing) {
+    if (count > 0)
+      chosen.set(number, new Set());
+  }
+
+  // A field can have more than one possible percentage. If a number is full,
+  // try moving one of its matches to another number before giving up.
+  function assign(field, visited) {
+    if (visited.has(field))
+      return false;
+    visited.add(field);
+    for (const match of candidates.get(field)) {
+      const slots = chosen.get(match.number);
+      if (!slots || slots.has(match))
+        continue;
+      if (slots.size === missing.get(match.number)) {
+        const movable = Array.from(slots).find(other => assign(other.field, visited));
+        if (!movable)
+          continue;
+        slots.delete(movable);
+      }
+      slots.add(match);
+      return true;
+    }
+    return false;
+  }
+
+  for (const [field, matches] of candidates) {
+    const surplus = target[field] - (source[field] ?? 0);
+    const eligible = matches.filter(match => chosen.has(match.number)).length;
+    for (let i = 0; i < Math.min(surplus, eligible); ++i) {
+      // Keep conflicting fields visible instead of hiding one by word order.
+      if (!assign(field, new Set()))
+        return new Set();
+    }
+  }
+  const replacements = new Set();
+  for (const slots of chosen.values()) {
+    for (const match of slots)
+      replacements.add(match.index);
+  }
+  return replacements;
+}
+
 function normalizePercentSpacing(english, localized) {
   if (!/\d\p{Zs}+%\p{Script=Latin}{2}/u.test(localized))
     return localized;
@@ -23,34 +71,16 @@ function normalizePercentSpacing(english, localized) {
       if (!field) {
         missing.set(number, (missing.get(number) ?? 0) + delta);
       } else if (delta < 0 && space && letters.length >= 2 && !conversion.test(letters)) {
-        if (!candidates.has(number))
-          candidates.set(number, []);
-        candidates.get(number).push({ index: match.index, field });
+        if (!candidates.has(field))
+          candidates.set(field, []);
+        candidates.get(field).push({ index: match.index, field, number });
       }
     }
   }
 
-  // Only surplus conversions can be literals. If too many compete for
-  // one number, revisit it after resolving the other percentages.
   const source = extractPlaceholders(english, syntax).counts;
   const target = extractPlaceholders(localized, syntax).counts;
-  const replacements = new Set();
-  let previous;
-  do {
-    previous = candidates.size;
-    for (const [number, matches] of candidates) {
-      const remaining = { ...target };
-      const extra = matches.filter(({ field }) => remaining[field]-- > (source[field] ?? 0));
-      if (extra.length > (missing.get(number) ?? 0))
-        continue;
-      for (const { index, field } of extra) {
-        replacements.add(index);
-        --target[field];
-      }
-      candidates.delete(number);
-    }
-  } while (candidates.size < previous);
-
+  const replacements = matchPercentages(candidates, missing, source, target);
   return localized.replace(tokens, (match, number, space, word, index) =>
     replacements.has(index) ? `${number}% ` : match);
 }

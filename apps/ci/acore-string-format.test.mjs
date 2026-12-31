@@ -30,6 +30,10 @@ test('allows reordering, escaped braces and literal percentages', () => {
   const mixed = '100% finished, 50% available, Quest 100 %dms';
   assert.deepEqual(check(mixed, 'Quête 100 %dms, 100 %fini, 50 %disponible'), []);
   assert.deepEqual(check(mixed, '50 %disponible, 100 %fini, Quête 100 %dms'), []);
+  const shared = '100% sure, 50% available, Quest 100 %dms, Quest 50 %sms';
+  assert.deepEqual(check(shared, '100 %sûr, 50 %disponible, Quête 100 %dms, Quête 50 %sms'), []);
+  assert.deepEqual(check(shared, 'Quête 50 %sms, Quête 100 %dms, 50 %disponible, 100 %sûr'), []);
+  assert.match(check(shared, '100 %sûr, 50 %disponible, 100 %dms, 50 %sms, 100 %dms')[0], /%d/);
   assert.deepEqual(check('100% sure', '100%su\u0302r'), []);
   assert.deepEqual(check('100% free', '100%libre'), []);
   assert.deepEqual(check('100% sure', '100%ig sicher'), []);
