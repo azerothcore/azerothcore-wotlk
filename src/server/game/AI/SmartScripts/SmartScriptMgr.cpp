@@ -190,7 +190,7 @@ void SmartAIMgr::LoadSmartAIFromDB()
         SmartScriptType source_type = (SmartScriptType)fields[1].Get<uint8>();
         if (source_type >= SMART_SCRIPT_TYPE_MAX)
         {
-            LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: invalid source_type ({}), skipped loading.", uint32(source_type));
+            LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: entryorguid {}, id {} has an invalid source_type ({}), skipped loading.", temp.entryOrGuid, fields[2].Get<uint16>(), uint32(source_type));
             continue;
         }
         if (temp.entryOrGuid >= 0)
@@ -236,7 +236,7 @@ void SmartAIMgr::LoadSmartAIFromDB()
                 case SMART_SCRIPT_TYPE_TIMED_ACTIONLIST:
                     break;//nothing to check, really
                 default:
-                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: not yet implemented source_type {}", (uint32)source_type);
+                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: entryorguid {}, id {} uses source_type {}, which is not implemented, skipped loading.", temp.entryOrGuid, fields[2].Get<uint16>(), uint32(source_type));
                     continue;
             }
         }
@@ -257,13 +257,18 @@ void SmartAIMgr::LoadSmartAIFromDB()
                     {
                         if (!sObjectMgr->GetGameObjectData(uint32(std::abs(temp.entryOrGuid))))
                         {
-                            LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: GameObject guid ({}) does not exist, skipped loading.", uint32(temp.entryOrGuid));
+                            LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: GameObject guid ({}) does not exist, skipped loading.", uint32(std::abs(temp.entryOrGuid)));
                             continue;
                         }
                         break;
                     }
+                case SMART_SCRIPT_TYPE_AREATRIGGER:
+                case SMART_SCRIPT_TYPE_EVENT:
+                case SMART_SCRIPT_TYPE_TIMED_ACTIONLIST:
+                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: entryorguid {}, id {} uses a negative entryorguid, which source_type {} does not support, skipped loading.", temp.entryOrGuid, fields[2].Get<uint16>(), uint32(source_type));
+                    continue;
                 default:
-                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: not yet implemented source_type {}", (uint32)source_type);
+                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: entryorguid {}, id {} uses source_type {}, which is not implemented, skipped loading.", temp.entryOrGuid, fields[2].Get<uint16>(), uint32(source_type));
                     continue;
             }
         }
