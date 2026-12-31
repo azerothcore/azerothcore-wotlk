@@ -3333,11 +3333,10 @@ private:
         _phaseInterlude = true;
         scheduler.CancelGroup(GROUP_COMBAT);
 
-        // He drops everything at once and stands still (sniffed); only Whirlwind keeps spinning through the interlude.
+        // He stops running at once (sniffed). A cast still finishes, and Whirlwind keeps spinning through the interlude.
         // A Heroic Leap in the air still lands: stopping it would leave him hanging there.
         bool const isLeaping = me->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) == EFFECT_MOTION_TYPE;
         me->AttackStop();
-        me->InterruptNonMeleeSpells(false);
         me->GetMotionMaster()->Clear();
         me->GetMotionMaster()->MoveIdle();
         if (!isLeaping)
