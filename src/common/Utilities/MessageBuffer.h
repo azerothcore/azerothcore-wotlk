@@ -64,6 +64,7 @@ public:
     [[nodiscard]] size_type GetActiveSize() const { return _wpos - _rpos; }
     [[nodiscard]] size_type GetRemainingSpace() const { return _storage.size() - _wpos; }
     [[nodiscard]] size_type GetBufferSize() const { return _storage.size(); }
+    [[nodiscard]] size_type GetCapacity() const { return _storage.capacity(); }
 
     // Discards inactive data
     void Normalize()

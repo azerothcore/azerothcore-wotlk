@@ -16,10 +16,11 @@
  */
 
 #include "ArenaSeasonMgr.h"
-#include "ArenaTeamMgr.h"
 #include "ArenaSeasonRewardsDistributor.h"
+#include "ArenaTeamMgr.h"
 #include "BattlegroundMgr.h"
 #include "GameEventMgr.h"
+#include "Log.h"
 #include "MapMgr.h"
 #include "Player.h"
 

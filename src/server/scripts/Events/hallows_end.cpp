@@ -24,6 +24,7 @@
 #include "GridNotifiers.h"
 #include "Group.h"
 #include "LFGMgr.h"
+#include "ObjectMgr.h"
 #include "PassiveAI.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"

@@ -166,6 +166,10 @@ enum TriggerCastFlags
     TRIGGERED_FULL_DEBUG_MASK                       = 0xFFFFFFFF
 };
 
+// Casts of SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT, a caster that can't act or is mounted still can't cast them
+constexpr TriggerCastFlags CLIENT_PERIODIC_TRIGGER_CAST_FLAGS = TriggerCastFlags(
+    TRIGGERED_FULL_MASK & ~(TRIGGERED_IGNORE_CASTER_AURAS | TRIGGERED_IGNORE_CASTER_MOUNTED_OR_ON_VEHICLE));
+
 enum SpellImmuneBlockType
 {
     SPELL_BLOCK_TYPE_ALL        = 0,

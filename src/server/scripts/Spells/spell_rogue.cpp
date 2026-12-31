@@ -17,7 +17,10 @@
 
 #include "AreaDefines.h"
 #include "CellImpl.h"
+#include "DBCStores.h"
 #include "GridNotifiers.h"
+#include "ObjectAccessor.h"
+#include "PlayerMovementMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -340,7 +343,7 @@ class spell_rog_killing_spree_aura : public AuraScript
                 GetTarget()->CastSpell(target, SPELL_ROGUE_KILLING_SPREE_TELEPORT, true);
 
                 // xinef: ensure fast coordinates switch, dont wait for client to send opcode
-                WorldLocation const& dest = GetTarget()->ToPlayer()->GetTeleportDest();
+                WorldLocation const& dest = GetTarget()->ToPlayer()->GetMovementMgr().GetTeleportDest();
                 GetTarget()->ToPlayer()->UpdatePosition(dest, true);
 
                 GetTarget()->CastSpell(target, SPELL_ROGUE_KILLING_SPREE_WEAPON_DMG, TriggerCastFlags(TRIGGERED_FULL_MASK & ~TRIGGERED_DONT_REPORT_CAST_ERROR));
@@ -476,7 +479,7 @@ class spell_rog_preparation : public SpellScript
         bool hasGlyph = caster->HasAura(SPELL_ROGUE_GLYPH_OF_PREPARATION);
         caster->GetSpellHistory()->ResetCooldowns([hasGlyph](SpellHistory::CooldownStorageType::iterator itr) -> bool
         {
-            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
             if (!spellInfo || spellInfo->SpellFamilyName != SPELLFAMILY_ROGUE)
                 return false;
 

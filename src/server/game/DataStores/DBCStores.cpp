@@ -20,13 +20,16 @@
 #include "DBCFileLoader.h"
 #include "DBCfmt.h"
 #include "Errors.h"
+#include "IteratorPair.h"
 #include "LFGMgr.h"
 #include "Log.h"
 #include "SharedDefines.h"
 #include "SpellMgr.h"
 #include "TransportMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <map>
+#include <utility>
 
 typedef std::tuple<int16, int8, int32> WMOAreaTableKey;
 typedef std::map<WMOAreaTableKey, WMOAreaTableEntry const*> WMOAreaInfoByTripple;
@@ -44,10 +47,13 @@ DBCStorage <AuctionHouseEntry> sAuctionHouseStore(AuctionHouseEntryfmt);
 DBCStorage <BankBagSlotPricesEntry> sBankBagSlotPricesStore(BankBagSlotPricesEntryfmt);
 DBCStorage <BattlemasterListEntry> sBattlemasterListStore(BattlemasterListEntryfmt);
 DBCStorage <BarberShopStyleEntry> sBarberShopStyleStore(BarberShopStyleEntryfmt);
+DBCStorage <CharacterFacialHairStylesEntry> sCharacterFacialHairStylesStore(CharacterFacialHairStylesfmt);
+CharFacialHairMap sCharFacialHairMap;
 DBCStorage <CharStartOutfitEntry> sCharStartOutfitStore(CharStartOutfitEntryfmt);
 std::map<uint32, CharStartOutfitEntry const*> sCharStartOutfitMap;
 
 DBCStorage <CharSectionsEntry> sCharSectionsStore(CharSectionsEntryfmt);
+CharSectionMap sCharSectionMap;
 
 DBCStorage <CharTitlesEntry> sCharTitlesStore(CharTitlesEntryfmt);
 DBCStorage <ChatChannelsEntry> sChatChannelsStore(ChatChannelsEntryfmt);
@@ -113,6 +119,9 @@ DBCStorage <ItemRandomSuffixEntry> sItemRandomSuffixStore(ItemRandomSuffixfmt);
 DBCStorage <ItemSetEntry> sItemSetStore(ItemSetEntryfmt);
 
 DBCStorage <LFGDungeonEntry> sLFGDungeonStore(LFGDungeonEntryfmt);
+typedef std::pair<uint32, uint8> LFGDungeonExpansionKey;
+static std::map<LFGDungeonExpansionKey, LFGDungeonExpansionEntry const*> sLFGDungeonExpansionMap;
+DBCStorage <LFGDungeonExpansionEntry> sLFGDungeonExpansionStore(LFGDungeonExpansionEntryfmt);
 DBCStorage <LightEntry> sLightStore(LightEntryfmt);
 DBCStorage <LiquidTypeEntry> sLiquidTypeStore(LiquidTypefmt);
 DBCStorage <LockEntry> sLockStore(LockEntryfmt);
@@ -287,6 +296,7 @@ void LoadDBCStores(std::string const& dataPath)
     LOAD_DBC(sBankBagSlotPricesStore,               "BankBagSlotPrices.dbc",                "bankbagslotprices_dbc");
     LOAD_DBC(sBattlemasterListStore,                "BattlemasterList.dbc",                 "battlemasterlist_dbc");
     LOAD_DBC(sBarberShopStyleStore,                 "BarberShopStyle.dbc",                  "barbershopstyle_dbc");
+    LOAD_DBC(sCharacterFacialHairStylesStore,       "CharacterFacialHairStyles.dbc",        nullptr);
     LOAD_DBC(sCharStartOutfitStore,                 "CharStartOutfit.dbc",                  "charstartoutfit_dbc");
     LOAD_DBC(sCharSectionsStore,                    "CharSections.dbc",                     "charsections_dbc");
     LOAD_DBC(sCharTitlesStore,                      "CharTitles.dbc",                       "chartitles_dbc");
@@ -339,6 +349,7 @@ void LoadDBCStores(std::string const& dataPath)
     LOAD_DBC(sItemRandomSuffixStore,                "ItemRandomSuffix.dbc",                 "itemrandomsuffix_dbc");
     LOAD_DBC(sItemSetStore,                         "ItemSet.dbc",                          "itemset_dbc");
     LOAD_DBC(sLFGDungeonStore,                      "LFGDungeons.dbc",                      "lfgdungeons_dbc");
+    LOAD_DBC(sLFGDungeonExpansionStore,             "LFGDungeonExpansion.dbc",              nullptr);
     LOAD_DBC(sLightStore,                           "Light.dbc",                            "light_dbc");
     LOAD_DBC(sLiquidTypeStore,                      "LiquidType.dbc",                       "liquidtype_dbc");
     LOAD_DBC(sLockStore,                            "Lock.dbc",                             "lock_dbc");
@@ -398,6 +409,20 @@ void LoadDBCStores(std::string const& dataPath)
     for (CharStartOutfitEntry const* outfit : sCharStartOutfitStore)
         sCharStartOutfitMap[outfit->Race | (outfit->Class << 8) | (outfit->Gender << 16)] = outfit;
 
+    for (CharacterFacialHairStylesEntry const* entry : sCharacterFacialHairStylesStore)
+    {
+        if (ChrRacesEntry const* race = sChrRacesStore.LookupEntry(entry->RaceID))
+            if (!race->HasFlag(CHRRACES_FLAGS_NOT_PLAYABLE))
+                sCharFacialHairMap.insert({ entry->RaceID | (entry->SexID << 8) | (entry->VariationID << 16), entry });
+    }
+
+    for (CharSectionsEntry const* entry : sCharSectionsStore)
+    {
+        if (ChrRacesEntry const* race = sChrRacesStore.LookupEntry(entry->RaceID))
+            if (!race->HasFlag(CHRRACES_FLAGS_NOT_PLAYABLE))
+                sCharSectionMap.insert({ entry->BaseSection | (entry->SexID << 8) | (entry->RaceID << 16), entry });
+    }
+
     for (FactionEntry const* faction : sFactionStore)
     {
         if (faction->team)
@@ -425,9 +450,12 @@ void LoadDBCStores(std::string const& dataPath)
         sEmotesTextSoundMap[key] = emoteTextSound;
     }
 
+    BuildLFGDungeonExpansionIndex();
+
     // fill data
     for (MapDifficultyEntry const* entry : sMapDifficultyStore)
-        sMapDifficultyMap[MAKE_PAIR32(entry->MapId, entry->Difficulty)] = MapDifficulty(entry->resetTime, entry->maxPlayers, entry->areaTriggerText[0] != '\0');
+        sMapDifficultyMap[MAKE_PAIR32(entry->MapId, entry->Difficulty)] =
+            MapDifficulty(entry->resetTime, entry->maxPlayers, entry->areaTriggerText[0] != '\0', entry->Id);
 
     for (PvPDifficultyEntry const* entry : sPvPDifficultyStore)
         if (entry->bracketId > MAX_BATTLEGROUND_BRACKETS)
@@ -679,6 +707,14 @@ SimpleFactionsList const* GetFactionTeamList(uint32 faction)
     return nullptr;
 }
 
+void SetFactionTeamListForTest(uint32 faction, SimpleFactionsList const* list)
+{
+    if (list)
+        sFactionTeamMap[faction] = *list;
+    else
+        sFactionTeamMap.erase(faction);
+}
+
 char const* GetPetName(uint32 petfamily, uint32 dbclang)
 {
     if (!petfamily)
@@ -865,6 +901,28 @@ CharStartOutfitEntry const* GetCharStartOutfitEntry(uint8 race, uint8 class_, ui
     return itr->second;
 }
 
+CharacterFacialHairStylesEntry const* GetCharFacialHairEntry(uint8 race, uint8 gender, uint8 facialHairID)
+{
+    auto itr = sCharFacialHairMap.find(uint32(race) | (uint32(gender) << 8) | (uint32(facialHairID) << 16));
+    if (itr == sCharFacialHairMap.end())
+        return nullptr;
+
+    return itr->second;
+}
+
+CharSectionsEntry const* GetCharSectionEntry(uint8 race, CharSectionType genType, uint8 gender, uint8 type,
+                                             uint8 color)
+{
+    uint32 const key = uint32(genType) | (uint32(gender) << 8) | (uint32(race) << 16);
+    for (auto const& section : Acore::Containers::MapEqualRange(sCharSectionMap, key))
+    {
+        if (section.second->VariationIndex == type && section.second->ColorIndex == color)
+            return section.second;
+    }
+
+    return nullptr;
+}
+
 /// Returns LFGDungeonEntry for a specific map and difficulty. Will return first found entry if multiple dungeons use the same map (such as Scarlet Monastery)
 LFGDungeonEntry const* GetLFGDungeon(uint32 mapId, Difficulty difficulty)
 {
@@ -879,6 +937,19 @@ LFGDungeonEntry const* GetLFGDungeon(uint32 mapId, Difficulty difficulty)
     }
 
     return nullptr;
+}
+
+void BuildLFGDungeonExpansionIndex()
+{
+    sLFGDungeonExpansionMap.clear();
+    for (LFGDungeonExpansionEntry const* entry : sLFGDungeonExpansionStore)
+        sLFGDungeonExpansionMap.emplace(LFGDungeonExpansionKey(entry->LfgId, uint8(entry->ExpansionLevel)), entry);
+}
+
+LFGDungeonExpansionEntry const* GetLFGDungeonExpansion(uint32 lfgId, uint8 expansion)
+{
+    auto itr = sLFGDungeonExpansionMap.find(LFGDungeonExpansionKey(lfgId, expansion));
+    return itr != sLFGDungeonExpansionMap.end() ? itr->second : nullptr;
 }
 
 LFGDungeonEntry const* GetZoneLFGDungeonEntry(std::string const& zoneName, LocaleConstant locale)

@@ -16,6 +16,7 @@
  */
 
 #include "AchievementMgr.h"
+#include "Bag.h"
 #include "Chat.h"
 #include "CommandScript.h"
 #include "Language.h"
@@ -23,6 +24,7 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldSessionMgr.h"
 
 using namespace Acore::ChatCommands;

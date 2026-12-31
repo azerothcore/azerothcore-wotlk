@@ -15,7 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "CharacterCache.h"
 #include "Common.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "Log.h"
 #include "MapMgr.h"
@@ -344,10 +346,10 @@ void WorldSession::HandleNpcTextQueryOpcode(WorldPacket& recvData)
 
             data << gossip->Options[i].Language;
 
-            for (uint8 j = 0; j < MAX_GOSSIP_TEXT_EMOTES; ++j)
+            for (QEmote const& emote : ObjectMgr::GetGossipTextEmotes(gossip->Options[i], bct))
             {
-                data << gossip->Options[i].Emotes[j]._Delay;
-                data << gossip->Options[i].Emotes[j]._Emote;
+                data << emote._Delay;
+                data << emote._Emote;
             }
         }
     }

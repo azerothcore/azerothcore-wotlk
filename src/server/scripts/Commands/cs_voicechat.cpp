@@ -20,6 +20,7 @@
 #include "RBAC.h"
 #include "VoiceChatMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 using namespace Acore::ChatCommands;
 

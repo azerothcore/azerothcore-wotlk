@@ -216,7 +216,7 @@ public:
                                 if (Player* player = (*itr)->ToPlayer())
                                 {
                                     if (player->GetQuestStatus(QUEST_EXTINGUISHING_THE_IDOL) == QUEST_STATUS_INCOMPLETE)
-                                        player->CompleteQuest(QUEST_EXTINGUISHING_THE_IDOL);
+                                        player->AreaExploredOrEventHappens(QUEST_EXTINGUISHING_THE_IDOL);
                                 }
                                 else if (GameObject* go = (*itr)->ToGameObject())
                                 {

@@ -28,8 +28,8 @@ const (
 	unitFieldFlags = uint16(0x3B)
 )
 
-// One of the Light Bullet Stalkers on the north edge of the arena.
-var lightStalkerPos = [3]float32{563.5851, 79.60764, 395.2964}
+// One of the Light Bullet Stalkers beside the entrance gate.
+var lightStalkerPos = [3]float32{555.69446, 86.020836, 395.25293}
 
 // Unleashed Light and Unleashed Dark on every difficulty, mapped to the orb that casts each.
 var unleashedOrb = map[uint32]uint32{

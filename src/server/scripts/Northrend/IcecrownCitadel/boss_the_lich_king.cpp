@@ -21,10 +21,12 @@
 #include "CellImpl.h"
 #include "CreatureScript.h"
 #include "CreatureTextMgr.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "ObjectMgr.h"
 #include "PassiveAI.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedCreature.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
@@ -585,6 +587,7 @@ public:
     bool Execute(uint64 /*eventTime*/, uint32 /*updateTime*/) override
     {
         _owner.CastSpell((Unit*)nullptr, SPELL_PLAY_MOVIE, false);
+        _owner.GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, 0);
         return true;
     }
 
@@ -733,8 +736,8 @@ public:
             switch (action)
             {
                 case ACTION_RESTORE_LIGHT:
-                    me->GetMap()->SetZoneOverrideLight(AREA_THE_FROZEN_THRONE, 0, 5s);
-                    me->GetMap()->SetZoneWeather(AREA_THE_FROZEN_THRONE, WEATHER_STATE_FINE, 0.5f);
+                    me->GetMap()->SetZoneOverrideLight(AREA_ICECROWN_CITADEL, 0, 5s);
+                    me->GetMap()->SetZoneWeather(AREA_ICECROWN_CITADEL, WEATHER_STATE_FINE, 0.5f);
                     break;
                 case ACTION_START_ATTACK:
                     events.ScheduleEvent(EVENT_START_ATTACK, 5250ms);
@@ -803,7 +806,7 @@ public:
                 me->SetReactState(REACT_PASSIVE);
                 me->AttackStop();
                 me->CombatStop(true);
-                me->GetMap()->SetZoneMusic(AREA_THE_FROZEN_THRONE, MUSIC_FURY_OF_FROSTMOURNE);
+                me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, MUSIC_FURY_OF_FROSTMOURNE);
                 me->InterruptNonMeleeSpells(true);
                 me->CastSpell((Unit*)nullptr, SPELL_FURY_OF_FROSTMOURNE, false);
                 me->SetWalk(true);
@@ -923,8 +926,8 @@ public:
         {
             if (spell->Id == sSpellMgr->GetSpellIdForDifficulty(SPELL_REMORSELESS_WINTER_1, me) || spell->Id == sSpellMgr->GetSpellIdForDifficulty(SPELL_REMORSELESS_WINTER_2, me))
             {
-                me->GetMap()->SetZoneOverrideLight(AREA_THE_FROZEN_THRONE, LIGHT_SNOWSTORM, 5s);
-                me->GetMap()->SetZoneWeather(AREA_THE_FROZEN_THRONE, WEATHER_STATE_LIGHT_SNOW, 0.5f);
+                me->GetMap()->SetZoneOverrideLight(AREA_ICECROWN_CITADEL, LIGHT_SNOWSTORM, 5s);
+                me->GetMap()->SetZoneWeather(AREA_ICECROWN_CITADEL, WEATHER_STATE_LIGHT_SNOW, 0.5f);
                 summons.DespawnEntry(NPC_SHADOW_TRAP_TRIGGER);
             }
         }
@@ -939,7 +942,7 @@ public:
                 case POINT_CENTER_1:
                     me->SetFacingTo(0.0f);
                     Talk(SAY_LK_REMORSELESS_WINTER);
-                    me->GetMap()->SetZoneMusic(AREA_THE_FROZEN_THRONE, MUSIC_SPECIAL);
+                    me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, MUSIC_SPECIAL);
                     me->CastSpell(me, SPELL_REMORSELESS_WINTER_1, false);
                     //events.DelayEvents(62500ms, EVENT_GROUP_BERSERK); // delay berserk timer, its not ticking during phase transitions, 15mins on movies
                     events.ScheduleEvent(EVENT_QUAKE, 62s + 500ms);
@@ -950,7 +953,7 @@ public:
                 case POINT_CENTER_2:
                     me->SetFacingTo(0.0f);
                     Talk(SAY_LK_REMORSELESS_WINTER);
-                    me->GetMap()->SetZoneMusic(AREA_THE_FROZEN_THRONE, MUSIC_SPECIAL);
+                    me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, MUSIC_SPECIAL);
                     me->CastSpell(me, SPELL_REMORSELESS_WINTER_2, false);
                     summons.DespawnEntry(NPC_VALKYR_SHADOWGUARD);
                     //events.DelayEvents(62500ms, EVENT_GROUP_BERSERK); // delay berserk timer, its not ticking during phase transitions, 15 mins on movies
@@ -1027,7 +1030,7 @@ public:
                     me->ClearUnitState(UNIT_STATE_CASTING);
                     me->SetFacingTo(0.0f);
                     me->CastSpell((Unit*)nullptr, SPELL_QUAKE, false);
-                    me->GetMap()->SetZoneMusic(AREA_THE_FROZEN_THRONE, MUSIC_SPECIAL);
+                    me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, MUSIC_SPECIAL);
                     Talk(SAY_LK_QUAKE);
                     break;
                 case EVENT_QUAKE_2:
@@ -1042,14 +1045,14 @@ public:
                     me->ClearUnitState(UNIT_STATE_CASTING);
                     me->SetFacingTo(0.0f);
                     me->CastSpell((Unit*)nullptr, SPELL_QUAKE, false);
-                    me->GetMap()->SetZoneMusic(AREA_THE_FROZEN_THRONE, MUSIC_SPECIAL);
+                    me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, MUSIC_SPECIAL);
                     Talk(SAY_LK_QUAKE);
                     break;
 
                 // ABILITIES:
                 case EVENT_SUMMON_SHAMBLING_HORROR:
                     me->CastSpell(me, SPELL_SUMMON_SHAMBLING_HORROR, false);
-                    me->GetMap()->SetZoneMusic(AREA_THE_FROZEN_THRONE, MUSIC_SPECIAL);
+                    me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, MUSIC_SPECIAL);
                     events.ScheduleEvent(EVENT_SUMMON_SHAMBLING_HORROR, 60s, EVENT_GROUP_ABILITIES);
                     break;
                 case EVENT_SUMMON_DRUDGE_GHOUL:
@@ -1140,7 +1143,7 @@ public:
                     break;
                 case EVENT_SUMMON_VALKYR:
                     {
-                        me->GetMap()->SetZoneMusic(AREA_THE_FROZEN_THRONE, MUSIC_SPECIAL);
+                        me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, MUSIC_SPECIAL);
                         Talk(SAY_LK_SUMMON_VALKYR);
                         DoCastSelf(Is25ManRaid() ? SPELL_SUMMON_VALKYR_PERIODIC : SPELL_SUMMON_VALKYR);
                         events.ScheduleEvent(EVENT_SUMMON_VALKYR, 45s, EVENT_GROUP_ABILITIES);
@@ -1153,7 +1156,7 @@ public:
                     }
                     break;
                 case EVENT_VILE_SPIRITS:
-                    me->GetMap()->SetZoneMusic(AREA_THE_FROZEN_THRONE, MUSIC_SPECIAL);
+                    me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, MUSIC_SPECIAL);
                     me->CastSpell((Unit*)nullptr, SPELL_VILE_SPIRITS, false);
                     events.ScheduleEvent(EVENT_VILE_SPIRITS, 30s, EVENT_GROUP_VILE_SPIRITS);
                     break;
@@ -1265,6 +1268,7 @@ public:
             summons.DoAction(ACTION_TELEPORT_BACK, pred);
             instance->SetBossState(DATA_THE_LICH_KING, FAIL);
             me->CastSpell((Unit*)nullptr, SPELL_KILL_FROSTMOURNE_PLAYERS, true);
+            me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, 0);
             BossAI::EnterEvadeMode(why);
             me->SetReactState(REACT_AGGRESSIVE);
 
@@ -1313,7 +1317,7 @@ public:
                         theLichKing->SetSheath(SHEATH_STATE_MELEE);
                         theLichKing->RemoveAurasDueToSpell(SPELL_EMOTE_SIT_NO_SHEATH);
                         theLichKing->AI()->Talk(SAY_LK_INTRO_1);
-                        me->GetMap()->SetZoneMusic(AREA_THE_FROZEN_THRONE, MUSIC_FROZEN_THRONE);
+                        me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, MUSIC_FROZEN_THRONE);
                         _events.ScheduleEvent(EVENT_INTRO_LK_MOVE, 3s);
                     }
                     break;
@@ -1525,7 +1529,7 @@ public:
                     {
                         theLichKing->CastSpell((Unit*)nullptr, SPELL_RAISE_DEAD, false);
                         theLichKing->ClearUnitState(UNIT_STATE_CASTING);
-                        me->GetMap()->SetZoneMusic(AREA_THE_FROZEN_THRONE, MUSIC_FINAL);
+                        me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, MUSIC_FINAL);
                     }
                     break;
                 case EVENT_OUTRO_LK_TALK_5:
@@ -1545,8 +1549,8 @@ public:
                         me->SetFacingToObject(theLichKing);
                         theLichKing->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID, EQUIP_UNEQUIP);
                         theLichKing->CastSpell((Unit*)nullptr, SPELL_SUMMON_BROKEN_FROSTMOURNE_3, true);
-                        me->GetMap()->SetZoneOverrideLight(AREA_THE_FROZEN_THRONE, LIGHT_SOULSTORM, 10s);
-                        me->GetMap()->SetZoneWeather(AREA_THE_FROZEN_THRONE, WEATHER_STATE_BLACKSNOW, 0.5f);
+                        me->GetMap()->SetZoneOverrideLight(AREA_ICECROWN_CITADEL, LIGHT_SOULSTORM, 10s);
+                        me->GetMap()->SetZoneWeather(AREA_ICECROWN_CITADEL, WEATHER_STATE_BLACKSNOW, 0.5f);
 
                         _events.ScheduleEvent(EVENT_OUTRO_AFTER_SUMMON_BROKEN_FROSTMOURNE, 1s);
                         _events.ScheduleEvent(EVENT_OUTRO_KNOCK_BACK, 3s);
@@ -1630,7 +1634,7 @@ public:
                     if (Creature* lichKing = _instance->GetCreature(DATA_THE_LICH_KING))
                     {
                         me->SetFacingToObject(lichKing);
-                        me->GetMap()->SetZoneMusic(AREA_THE_FROZEN_THRONE, MUSIC_FINAL);
+                        me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, MUSIC_FINAL);
                     }
                     break;
                 case EVENT_OUTRO_FORDRING_MOVE_1:
@@ -2233,7 +2237,7 @@ public:
             me->CastSpell(me, SPELL_RAGING_SPIRIT_VISUAL, true);
             if (TempSummon* summon = me->ToTempSummon())
                 if (Unit* summoner = summon->GetSummonerUnit())
-                    if (summoner->IsPlayer() && summoner->IsAlive() && !summoner->ToPlayer()->IsBeingTeleported() && summoner->FindMap() == me->GetMap())
+                    if (summoner->IsPlayer() && summoner->IsAlive() && !summoner->ToPlayer()->GetMovementMgr().IsBeingTeleported() && summoner->FindMap() == me->GetMap())
                     {
                         valid = true;
                         summoner->CastSpell(me, SPELL_RAGING_SPIRIT_VISUAL_CLONE, true);
@@ -2299,7 +2303,7 @@ public:
                             bool valid = false;
                             if (TempSummon* summon = me->ToTempSummon())
                                 if (Unit* summoner = summon->GetSummonerUnit())
-                                    if (summoner->IsPlayer() && summoner->IsAlive() && !summoner->ToPlayer()->IsBeingTeleported() && summoner->FindMap() == me->GetMap())
+                                    if (summoner->IsPlayer() && summoner->IsAlive() && !summoner->ToPlayer()->GetMovementMgr().IsBeingTeleported() && summoner->FindMap() == me->GetMap())
                                     {
                                         valid = true;
                                         AttackStart(summoner);
@@ -2570,17 +2574,18 @@ public:
                     break;
                 case EVENT_MOVE_TO_DROP_POS:
                     grabbed = true;
-                    _lastSpeed = me->GetSpeed(MOVE_WALK);
+                    _lastSpeed = me->GetSpeed(MOVE_RUN);
                     me->AddUnitState(UNIT_STATE_NO_ENVIRONMENT_UPD);
                     me->SetCanFly(false);
                     me->SetDisableGravity(false);
-                    me->GetMotionMaster()->MovePoint(POINT_DROP_PLAYER, _destPoint, FORCED_MOVEMENT_NONE, 0.f, false);
+                    // carries the player at half of its current run speed
+                    me->GetMotionMaster()->MovePoint(POINT_DROP_PLAYER, _destPoint, FORCED_MOVEMENT_NONE,
+                        _lastSpeed / 2.0f, false);
                     me->SetDisableGravity(true);
                     me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                     break;
                 case EVENT_MOVE_TO_SIPHON_POS:
                     me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE); // just in case if passenger disappears so quickly that EVENT_MOVE_TO_DROP_POS is never executed
-                    { int32 bp0 = 80; me->CastCustomSpell(me, 1557, &bp0, nullptr, nullptr, true); }
                     me->SetCanFly(true);
                     me->SetDisableGravity(true);
                     me->SendMovementFlagUpdate();
@@ -2617,13 +2622,13 @@ public:
         // Restarting the motion master on speed change ensures the movement is synced between the server and client.
         void HandleSpeedChangeIfNeeded()
         {
-            if (!grabbed || dropped)
+            if (!grabbed || dropped || didbelow50pct)
                 return;
 
-            if (me->GetSpeed(MOVE_WALK) == _lastSpeed)
+            if (me->GetSpeed(MOVE_RUN) == _lastSpeed)
                 return;
 
-            _lastSpeed = me->GetSpeed(MOVE_WALK);
+            _lastSpeed = me->GetSpeed(MOVE_RUN);
             me->GetMotionMaster()->Clear();
             me->StopMovingOnCurrentPos();
 
@@ -2990,8 +2995,8 @@ public:
             {
                 if (Unit* summoner = summ->GetSummonerUnit())
                 {
-                    bool buff = _instance->GetBossState(DATA_THE_LICH_KING) == IN_PROGRESS && summoner->IsPlayer() && (!summoner->IsAlive() || summoner->ToPlayer()->IsBeingTeleported() || summoner->FindMap() != me->GetMap());
-                    if (summoner->IsPlayer() && !summoner->ToPlayer()->IsBeingTeleported() && summoner->FindMap() == me->GetMap())
+                    bool buff = _instance->GetBossState(DATA_THE_LICH_KING) == IN_PROGRESS && summoner->IsPlayer() && (!summoner->IsAlive() || summoner->ToPlayer()->GetMovementMgr().IsBeingTeleported() || summoner->FindMap() != me->GetMap());
+                    if (summoner->IsPlayer() && !summoner->ToPlayer()->GetMovementMgr().IsBeingTeleported() && summoner->FindMap() == me->GetMap())
                     {
                         if (buff)
                             summoner->CastSpell((Unit*)nullptr, SPELL_HARVESTED_SOUL_LK_BUFF, true, nullptr, nullptr, _instance->GetGuidData(DATA_THE_LICH_KING));

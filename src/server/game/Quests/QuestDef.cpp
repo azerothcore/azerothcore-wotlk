@@ -16,10 +16,13 @@
  */
 
 #include "QuestDef.h"
+#include "DBCStores.h"
 #include "Formulas.h"
+#include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 Quest::Quest(Field* questRecord)
 {
@@ -118,7 +121,7 @@ Quest::Quest(Field* questRecord)
             ++_reqItemsCount;
     }
 
-    // int8 Unknown0 = questRecord[100].Get<uint8>();
+    RewardReputationMask = questRecord[99].Get<uint32>();
     // int32 VerifiedBuild = questRecord[105].Get<int32>();
 
     for (int i = 0; i < QUEST_EMOTE_COUNT; ++i)
@@ -368,7 +371,7 @@ void Quest::InitializeQueryData()
     queryData << uint32(GetPlayersSlain());               // players slain
     queryData << uint32(GetBonusTalents());               // bonus talents
     queryData << uint32(GetRewArenaPoints());             // bonus arena points
-    queryData << uint32(0);                                      // review rep show mask
+    queryData << uint32(GetRewardReputationMask());       // reward factions the client adds no allies of
 
     if (HasFlag(QUEST_FLAGS_HIDDEN_REWARDS))
     {

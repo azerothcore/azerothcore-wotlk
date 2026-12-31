@@ -44,6 +44,7 @@
 #include "Tokenize.h"
 #include "WardenCheckMgr.h"
 #include "WaypointMgr.h"
+#include "WorldConfig.h"
 #include "WorldGlobals.h"
 
 using namespace Acore::ChatCommands;
@@ -157,6 +158,7 @@ public:
             { "spawn_group",                   HandleReloadSpawnGroupCommand,                 rbac::RBAC_PERM_COMMAND_RELOAD, Console::Yes },
             { "spell_required",                HandleReloadSpellRequiredCommand,              rbac::RBAC_PERM_COMMAND_RELOAD_SPELL_REQUIRED, Console::Yes },
             { "spell_area",                    HandleReloadSpellAreaCommand,                  rbac::RBAC_PERM_COMMAND_RELOAD_SPELL_AREA, Console::Yes },
+            { "spell_batching",                HandleReloadSpellBatchingCommand,              rbac::RBAC_PERM_COMMAND_RELOAD_SPELL_BATCHING, Console::Yes },
             { "spell_bonus_data",              HandleReloadSpellBonusesCommand,               rbac::RBAC_PERM_COMMAND_RELOAD_SPELL_BONUS_DATA, Console::Yes },
             { "spell_group",                   HandleReloadSpellGroupsCommand,                rbac::RBAC_PERM_COMMAND_RELOAD_SPELL_GROUP, Console::Yes },
             { "spell_loot_template",           HandleReloadLootTemplatesSpellCommand,         rbac::RBAC_PERM_COMMAND_RELOAD_SPELL_LOOT_TEMPLATE, Console::Yes },
@@ -305,6 +307,7 @@ public:
         HandleReloadSkillExtraItemTemplateCommand(handler);
         HandleReloadSpellRequiredCommand(handler);
         HandleReloadSpellAreaCommand(handler);
+        HandleReloadSpellBatchingCommand(handler);
         HandleReloadSpellGroupsCommand(handler);
         HandleReloadSpellLinkedSpellCommand(handler);
         HandleReloadSpellProcsCommand(handler);
@@ -820,7 +823,7 @@ public:
     {
         LOG_INFO("server.loading", "Reloading Reserved Names!");
         sObjectMgr->LoadReservedPlayerNamesDB();
-        sObjectMgr->LoadReservedPlayerNamesDBC(); // Needed because we clear the store in LoadReservedPlayerNamesDB()
+        sObjectMgr->LoadReservedPlayerNamesDBC();
         handler->SendGlobalGMSysMessage("Reserved Names reloaded.");
         return true;
     }
@@ -829,7 +832,7 @@ public:
     {
         LOG_INFO("server.loading", "Reloading Profanity Names!");
         sObjectMgr->LoadProfanityNamesFromDB();
-        sObjectMgr->LoadProfanityNamesFromDBC(); // Needed because we clear the store in LoadProfanityNamesFromDB()
+        sObjectMgr->LoadProfanityNamesFromDBC();
         handler->SendGlobalGMSysMessage("Profanity Names reloaded.");
         return true;
     }
@@ -928,6 +931,14 @@ public:
         LOG_INFO("server.loading", "Reloading Spell Proc conditions and data...");
         sSpellMgr->LoadSpellProcs();
         handler->SendGlobalGMSysMessage("DB table `spell_proc` (spell proc conditions and data) reloaded.");
+        return true;
+    }
+
+    static bool HandleReloadSpellBatchingCommand(ChatHandler* handler)
+    {
+        LOG_INFO("server.loading", "Reloading Spell Batching Overrides...");
+        sSpellMgr->LoadSpellBatching();
+        handler->SendGlobalGMSysMessage("DB table `spell_batching` reloaded.");
         return true;
     }
 
@@ -1041,7 +1052,13 @@ public:
     static bool HandleReloadWpCommand(ChatHandler* handler)
     {
         LOG_INFO("server.loading", "Reloading Waypoints data from 'waypoints_data'");
-        sWaypointMgr->Load();
+        if (!sWaypointMgr->Load())
+        {
+            handler->SendGlobalGMSysMessage("DB Table 'waypoint_data' returned no rows, the loaded paths were kept.");
+            return true;
+        }
+
+        sWaypointMgr->LoadWaypointAddons();
         handler->SendGlobalGMSysMessage("DB Table 'waypoint_data' reloaded.");
 
         return true;
@@ -1293,10 +1310,16 @@ public:
 
     static bool HandleReloadSpawnGroupCommand(ChatHandler* handler)
     {
-        LOG_INFO("server.loading", "Reloading spawn_group_template and spawn_group tables...");
+        LOG_INFO("server.loading", "Reloading spawn_group_template, spawn_group and spawn_group_entry tables...");
         sObjectMgr->LoadSpawnGroupTemplates();
         sObjectMgr->LoadSpawnGroups();
-        handler->SendGlobalGMSysMessage("DB tables `spawn_group_template` and `spawn_group` reloaded.");
+        // Every map rolls its groups again, around the members still spawned
+        sMapMgr->DoForAllMaps([](Map* map)
+        {
+            map->ForgetSpawnEntries();
+        });
+        handler->SendGlobalGMSysMessage(
+            "DB tables `spawn_group_template`, `spawn_group` and `spawn_group_entry` reloaded.");
         return true;
     }
 };

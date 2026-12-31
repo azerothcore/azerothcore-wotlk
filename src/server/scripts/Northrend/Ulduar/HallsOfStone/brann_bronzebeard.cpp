@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -180,10 +181,16 @@ struct brann_bronzebeard : public ScriptedAI
         }
     }
 
-    void sGossipSelect(Player* player, uint32 /*sender*/, uint32  /*action*/) override
+    void sGossipSelect(Player* player, uint32 selectedMenuId, uint32  /*action*/) override
     {
         uint32 const menuId = me->GetGossipMenuId();
         CloseGossipMenuFor(player);
+
+        // The core rechecks neither the gossip flag nor Brann's current menu, so a window opened
+        // before another player's select, or before the next stage, would restart or skip an event
+        if (selectedMenuId != menuId || !me->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP))
+            return;
+
         me->RemoveNpcFlag(UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
 
         switch (menuId)

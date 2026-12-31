@@ -30,6 +30,8 @@
 #include "TC9Sidecar.h"
 #include "Tokenize.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
+#include <algorithm>
 
 void AddItemsSetItem(Player* player, Item* item)
 {
@@ -373,6 +375,13 @@ void Item::SaveToDB(CharacterDatabaseTransaction trans)
 
                 trans->Append(stmt);
 
+                // Saving the player removes the containers in the buyback tab from the database, with their loot.
+                // A wrapped container has the entry of the wrapping
+                if (uState == ITEM_NEW)
+                    if (ItemTemplate const* proto = GetTemplate())
+                        if (proto->HasFlag(ITEM_FLAG_HAS_LOOT) || IsWrapped())
+                            sLootItemStorage->SaveStoredLoot(GetGUID(), trans);
+
                 if ((uState == ITEM_CHANGED) && IsWrapped())
                 {
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_GIFT_OWNER);
@@ -396,7 +405,7 @@ void Item::SaveToDB(CharacterDatabaseTransaction trans)
                 }
 
                 if (ItemTemplate const* proto = GetTemplate())
-                    if (proto->HasFlag(ITEM_FLAG_HAS_LOOT))
+                    if (proto->HasFlag(ITEM_FLAG_HAS_LOOT) || IsWrapped())
                         sLootItemStorage->RemoveStoredLoot(GetGUID(), trans);
 
                 if (!isInTransaction)
@@ -868,6 +877,43 @@ bool Item::IsBoundByTempEnchant() const
     return false;
 }
 
+int32 Item::GetOnUseSpellCharges() const
+{
+    ItemTemplate const* proto = GetTemplate();
+    if (!proto)
+        return 0;
+
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    {
+        if (proto->Spells[i].SpellId > 0 && proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE)
+            return GetSpellCharges(i);
+    }
+
+    return 0;
+}
+
+uint32 Item::GetSellPrice() const
+{
+    ItemTemplate const* proto = GetTemplate();
+    if (!proto->SellPrice)
+        return 0;
+
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    {
+        _Spell const& spell = proto->Spells[i];
+        if (!spell.SpellId || spell.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
+            continue;
+
+        // An item that is gone after its last charge is worth the charges it has left
+        if (spell.SpellCharges < -1)
+            return uint32(std::max<int64>(int64(proto->SellPrice) * GetSpellCharges(i) / spell.SpellCharges, 1));
+
+        break;
+    }
+
+    return proto->SellPrice;
+}
+
 InventoryResult Item::CanBeMergedPartlyWith(ItemTemplate const* proto) const
 {
     // not allow merge looting currently items
@@ -940,7 +986,7 @@ void Item::SetEnchantment(EnchantmentSlot slot, uint32 id, uint32 duration, uint
         return;
 
     Player* owner = GetOwner();
-    if (slot < MAX_INSPECTED_ENCHANTMENT_SLOT)
+    if (slot < MAX_INSPECTED_ENCHANTMENT_SLOT && owner)
     {
         if (uint32 oldEnchant = GetEnchantmentId(slot))
             owner->GetSession()->SendEnchantmentLog(GetOwnerGUID(), ObjectGuid::Empty, GetEntry(), oldEnchant);
@@ -975,12 +1021,17 @@ void Item::SetEnchantmentCharges(EnchantmentSlot slot, uint32 charges)
 
 void Item::ClearEnchantment(EnchantmentSlot slot)
 {
-    if (!GetEnchantmentId(slot))
+    uint32 oldEnchant = GetEnchantmentId(slot);
+    if (!oldEnchant)
         return;
+
+    Player* owner = GetOwner();
+    if (slot < MAX_INSPECTED_ENCHANTMENT_SLOT && owner)
+        owner->GetSession()->SendEnchantmentLog(GetOwnerGUID(), ObjectGuid::Empty, GetEntry(), oldEnchant);
 
     for (uint8 x = 0; x < MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS; ++x)
         SetUInt32Value(ITEM_FIELD_ENCHANTMENT_1_1 + slot * MAX_ENCHANTMENT_OFFSET + x, 0);
-    SetState(ITEM_CHANGED, GetOwner());
+    SetState(ITEM_CHANGED, owner);
 }
 
 bool Item::GemsFitSockets() const

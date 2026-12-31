@@ -22,35 +22,88 @@
 #include "CreatureAI.h"
 #include "DynamicObject.h"
 #include "GameObject.h"
+#include "GridObjectLoader.h"
 #include "Group.h"
 #include "Object.h"
-#include "GridObjectLoader.h"
 #include "Optional.h"
 #include "Player.h"
 #include "Spell.h"
+#include "SpellMgr.h"
 #include "Unit.h"
 #include "UpdateData.h"
 #include "WorldSession.h"
+#include <algorithm>
+#include <boost/version.hpp>
+#if BOOST_VERSION >= 108100
+#include <boost/unordered/unordered_flat_map.hpp>
+#else
+#include <unordered_map>
+#endif
+#include <cstddef>
 #include <iostream>
-
-#include "SpellMgr.h"
+#include <vector>
 
 class Player;
 //class Map;
 
 namespace Acore
 {
+    class VisibilityUpdateBatch
+    {
+    public:
+        static constexpr std::size_t MAX_UNCOMPRESSED_BATCH_BYTES = 64 * 1024;
+
+        void AppendCreate(Player* observer, WorldObject* target);
+        void AddOutOfRangeGuid(Player* observer, ObjectGuid guid);
+        void FlushIfFull(Player* observer);
+        void FlushAll();
+
+        [[nodiscard]] bool Empty() const { return _entries.empty(); }
+
+    private:
+        struct Entry
+        {
+            UpdateData Data;
+            std::vector<Unit*> VisibleNow;
+            std::vector<ObjectGuid> CreatedGuids;
+
+            [[nodiscard]] bool HasCreatedGuid(ObjectGuid guid) const
+            {
+                return std::find(CreatedGuids.begin(), CreatedGuids.end(), guid) != CreatedGuids.end();
+            }
+
+            void Clear()
+            {
+                Data.Clear();
+                VisibleNow.clear();
+                CreatedGuids.clear();
+            }
+        };
+
+#if BOOST_VERSION >= 108100
+        using EntryMap = boost::unordered_flat_map<Player*, Entry>;
+#else
+        using EntryMap = std::unordered_map<Player*, Entry>;
+#endif
+
+        void FlushObserver(Player* observer, Entry& entry);
+
+        EntryMap _entries;
+    };
+
     struct VisibleNotifier
     {
         Player& i_player;
         std::vector<Unit*>& i_visibleNow;
         bool i_gobjOnly;
         UpdateData i_data;
+        VisibilityUpdateBatch* i_batch;
 
-        VisibleNotifier(Player& player, bool gobjOnly) :
-            i_player(player), i_visibleNow(player.m_newVisible), i_gobjOnly(gobjOnly)
+        VisibleNotifier(Player& player, bool gobjOnly, VisibilityUpdateBatch* batch = nullptr) :
+            i_player(player), i_visibleNow(player.m_newVisible), i_gobjOnly(gobjOnly), i_batch(batch)
         {
-            i_visibleNow.clear();
+            if (!i_batch)
+                i_visibleNow.clear();
         }
 
         void Visit(GameObjectMapType&);
@@ -72,7 +125,8 @@ namespace Acore
 
     struct PlayerRelocationNotifier : public VisibleNotifier
     {
-        PlayerRelocationNotifier(Player& player): VisibleNotifier(player, false) { }
+        PlayerRelocationNotifier(Player& player, VisibilityUpdateBatch* batch = nullptr) :
+            VisibleNotifier(player, false, batch) { }
 
         template<class T> void Visit(std::vector<T>& m) { VisibleNotifier::Visit(m); }
         template<class T> void Visit(GridRefMgr<T>& m) { VisibleNotifier::Visit(m); }
@@ -82,7 +136,19 @@ namespace Acore
     struct CreatureRelocationNotifier
     {
         Creature& i_creature;
-        CreatureRelocationNotifier(Creature& c) : i_creature(c) {}
+        VisibilityUpdateBatch* i_batch;
+        CreatureRelocationNotifier(Creature& c, VisibilityUpdateBatch* batch = nullptr) :
+            i_creature(c), i_batch(batch) { }
+        template<class T> void Visit(GridRefMgr<T>&) {}
+        void Visit(PlayerMapType&);
+    };
+
+    struct CreatureAIRelocationNotifier
+    {
+        Creature& i_creature;
+        explicit CreatureAIRelocationNotifier(Creature& c) : i_creature(c)
+        {
+        }
         template<class T> void Visit(GridRefMgr<T>&) {}
         void Visit(PlayerMapType&);
     };
@@ -1037,11 +1103,17 @@ namespace Acore
         AnyGroupedUnitInObjectRangeCheck(WorldObject const* obj, Unit const* funit, float range, bool raid) : _source(obj), _refUnit(funit), _range(range), _raid(raid) {}
         bool operator()(Unit* u)
         {
+            if (!u->IsAlive())
+                return false;
+
             if (u->IsCreature() && u->IsVehicle())
                 return false;
 
             // Totems only carry their own area aura, which the caller adds outside this search
             if (u->IsTotem())
+                return false;
+
+            if (!_source->IsWithinDistInMap(u, _range))
                 return false;
 
             if (_raid)
@@ -1052,7 +1124,7 @@ namespace Acore
             else if (!_refUnit->IsInPartyWith(u))
                 return false;
 
-            return !_refUnit->IsHostileTo(u) && u->IsAlive() && _source->IsWithinDistInMap(u, _range);
+            return !_refUnit->IsHostileTo(u);
         }
 
     private:
@@ -1109,38 +1181,25 @@ namespace Acore
         AnyAoETargetUnitInObjectRangeCheck(WorldObject const* obj, Unit const* funit, float range)
             : i_obj(obj), i_funit(funit), _spellInfo(nullptr), i_range(range)
         {
-            Unit const* check = i_funit;
-            Unit const* owner = i_funit->GetOwner();
-            if (owner)
-                check = owner;
-            i_targetForPlayer = (check->IsPlayer());
             if (i_obj->IsDynamicObject())
                 _spellInfo = sSpellMgr->GetSpellInfo(((DynamicObject*)i_obj)->GetSpellId());
         }
         bool operator()(Unit* u)
         {
             // Check contains checks for: live, non-selectable, non-attackable flags, flight check and GM check, ignore totems
+            if (!u->IsAlive() && (!_spellInfo || !_spellInfo->IsAllowingDeadTarget()))
+                return false;
+
             if (Creature* creature = u->ToCreature())
             {
-                if (creature->IsTotem())
-                {
+                if (creature->IsTotem() || creature->IsAvoidingAOE())
                     return false;
-                }
-
-                if (creature->IsAvoidingAOE())
-                {
-                    return false;
-                }
             }
 
-            if (i_funit->_IsValidAttackTarget(u, _spellInfo, i_obj->IsDynamicObject() ? i_obj : nullptr) && i_obj->IsWithinDistInMap(u, i_range,true,false, true))
-
-                return true;
-
-            return false;
+            return i_obj->IsWithinDistInMap(u, i_range, true, false, true) &&
+                i_funit->_IsValidAttackTarget(u, _spellInfo, i_obj->IsDynamicObject() ? i_obj : nullptr);
         }
     private:
-        bool i_targetForPlayer;
         WorldObject const* i_obj;
         Unit const* i_funit;
         SpellInfo const* _spellInfo;
@@ -1577,7 +1636,7 @@ namespace Acore
             }
 
             // can't assist player which is dueling someone
-            if (i_assister && player != i_assister && player->duel)
+            if (i_assister && player != i_assister && player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS)
                 return false;
 
             if (u->IsAlive() && !i_obj->IsHostileTo(u) && i_obj->IsWithinDistInMap(u, i_range) && u->GetMaxHealth() - u->GetHealth() >= i_hp)

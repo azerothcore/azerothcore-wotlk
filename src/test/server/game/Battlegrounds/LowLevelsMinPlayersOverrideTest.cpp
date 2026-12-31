@@ -18,8 +18,9 @@
 #include "Battleground.h"
 #include "BattlegroundUtils.h"
 #include "DBCStructure.h"
-#include "ScriptMgr.h"
 #include "ScriptDefines/AllBattlegroundScript.h"
+#include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldMock.h"
 #include "gtest/gtest.h"
 

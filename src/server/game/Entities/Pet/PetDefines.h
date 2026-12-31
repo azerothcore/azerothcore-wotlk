@@ -48,6 +48,12 @@ enum PetSaveMode : int8
     PET_SAVE_NOT_IN_SLOT        =  100                       // for avoid conflict with stable size grow will use 100
 };
 
+// Upper half of the mode word in SMSG_PET_SPELLS and SMSG_PET_MODE
+enum PetModeFlags : uint16
+{
+    PET_MODE_FLAG_DISABLE_ACTIONS = 0x0800                   // the client disables the whole action bar
+};
+
 enum HappinessState
 {
     UNHAPPY                     = 1,
@@ -169,10 +175,12 @@ enum PetScalingSpells
     SPELL_FIRE_ELEMENTAL_SCALING_02     = 35666,
     SPELL_FIRE_ELEMENTAL_SCALING_03     = 35667,
     SPELL_FIRE_ELEMENTAL_SCALING_04     = 35668,
+    SPELL_FIRE_ELEMENTAL_FIRE_SHIELD    = 13377,
     SPELL_EARTH_ELEMENTAL_SCALING_01    = 65225,
     SPELL_EARTH_ELEMENTAL_SCALING_02    = 65226,
     SPELL_EARTH_ELEMENTAL_SCALING_03    = 65227,
     SPELL_EARTH_ELEMENTAL_SCALING_04    = 65228,
+    SPELL_EARTH_ELEMENTAL_THREAT        = 35773,
     SPELL_ORC_RACIAL_COMMAND_SHAMAN     = 65223,
 
     // Priest

@@ -20,10 +20,11 @@
 
 #include "Define.h"
 #include "Realm.h"
-#include <boost/asio/steady_timer.hpp>
 #include <array>
+#include <boost/asio/steady_timer.hpp>
 #include <map>
 #include <memory> // NOTE: this import is NEEDED (even though some IDEs report it as unused)
+#include <mutex>
 #include <vector>
 
 namespace Acore::Asio
@@ -58,8 +59,8 @@ public:
     void Initialize(Acore::Asio::IoContext& ioContext, uint32 updateInterval);
     void Close();
 
-    [[nodiscard]] RealmMap const& GetRealms() const { return _realms; }
-    [[nodiscard]] Realm const* GetRealm(RealmHandle const& id) const;
+    /// The list as it is now. An update on another thread puts a new list in its place and leaves this one as it is
+    [[nodiscard]] std::shared_ptr<RealmMap const> GetRealms() const;
 
     [[nodiscard]] RealmBuildInfo const* GetBuildInfo(uint32 build) const;
 
@@ -69,12 +70,13 @@ private:
 
     void LoadBuildInfo();
     void UpdateRealms(boost::system::error_code const& error);
-    void UpdateRealm(RealmHandle const& id, uint32 build, std::string const& name,
+    static void UpdateRealm(Realm& realm, RealmHandle const& id, uint32 build, std::string const& name,
         boost::asio::ip::address&& address, boost::asio::ip::address&& localAddr, boost::asio::ip::address&& localSubmask,
         uint16 port, uint8 icon, RealmFlags flag, uint8 realmTimezone, AccountTypes allowedSecurityLevel, float population);
 
     std::vector<RealmBuildInfo> _builds;
-    RealmMap _realms;
+    mutable std::mutex _realmsMutex;
+    std::shared_ptr<RealmMap const> _realms;
     uint32 _updateInterval{0};
     std::unique_ptr<boost::asio::steady_timer> _updateTimer;
     std::unique_ptr<Acore::Asio::Resolver> _resolver;

@@ -26,14 +26,17 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
+#include "PetDefines.h"
 #include "PetPackets.h"
 #include "Player.h"
 #include "Spell.h"
+#include "SpellDefines.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -83,12 +86,27 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
         return;
     }
 
-    if (!pet->IsAlive())
+    SpellInfo const* spell = (flag == ACT_DISABLED || flag == ACT_ENABLED || flag == ACT_PASSIVE)
+        ? sSpellMgr->GetSpellInfo(spellId) : nullptr;
+    bool const allowWhileDead = (flag == ACT_COMMAND && spellId == COMMAND_ABANDON)
+        || (spell && spell->HasAttribute(SPELL_ATTR0_ALLOW_CAST_WHILE_DEAD));
+
+    if (!pet->IsAlive() && !allowWhileDead)
     {
-        // xinef: allow dissmis dead pets
-        SpellInfo const* spell = (flag == ACT_ENABLED || flag == ACT_PASSIVE) ? sSpellMgr->GetSpellInfo(spellId) : nullptr;
-        if ((flag != ACT_COMMAND || spellId != COMMAND_ABANDON) && (!spell || !spell->HasAttribute(SPELL_ATTR0_ALLOW_CAST_WHILE_DEAD)))
-            return;
+        if (spell && !spell->IsPassive() && pet->HasSpell(spellId))
+        {
+            WorldPacket data(SMSG_PET_CAST_FAILED, 1 + 4 + 1);
+            Spell::WriteCastResultInfo(data, _player, spell, 0, SPELL_FAILED_CASTER_DEAD, SPELL_CUSTOM_ERROR_NONE);
+            SendPacket(&data);
+        }
+        else if ((flag == ACT_REACTION && spellId <= REACT_AGGRESSIVE) ||
+                 (flag == ACT_COMMAND && spellId <= COMMAND_ATTACK))
+        {
+            pet->SendPetActionFeedback(FEEDBACK_PET_DEAD);
+            _player->SendPetMode(pet);
+        }
+
+        return;
     }
 
     // Xinef: allow to controll players
@@ -112,8 +130,8 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
         bool forwardReaction = flag == ACT_REACTION && spellId <= REACT_AGGRESSIVE;
         for (Unit::ControlSet::iterator itr = GetPlayer()->m_Controlled.begin(); itr != GetPlayer()->m_Controlled.end(); ++itr)
         {
-            // xinef: allow to dissmis dead pets
-            if ((*itr)->GetEntry() == pet->GetEntry() && ((*itr)->IsAlive() || (flag == ACT_COMMAND && spellId == COMMAND_ABANDON)))
+            // Allow dismissing dead pets and casting spells usable while dead
+            if ((*itr)->GetEntry() == pet->GetEntry() && ((*itr)->IsAlive() || allowWhileDead))
                 controlled.push_back(*itr);
             // xinef: mirror image blizzard
             else if ((*itr)->GetEntry() == NPC_MIRROR_IMAGE && flag == ACT_COMMAND && spellId == COMMAND_FOLLOW)
@@ -165,7 +183,8 @@ void WorldSession::HandlePetStopAttack(WorldPackets::Pet::PetStopAttack& packet)
     pet->ClearInPetCombat();
 }
 
-void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spellId, uint16 flag, ObjectGuid guid2)
+void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spellId, uint16 flag, ObjectGuid guid2,
+    bool fromAI /*= false*/)
 {
     CharmInfo* charmInfo = pet->GetCharmInfo();
     if (!charmInfo)
@@ -328,6 +347,9 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                     pet->AttackStop();
                     if (pet->ToPet())
                         pet->ToPet()->ClearCastWhenWillAvailable();
+
+                    charmInfo->SetForcedSpell(0);
+                    charmInfo->SetForcedTargetGUID();
                     pet->ClearInPetCombat();
                     [[fallthrough]]; /// @todo: Not sure whether the fallthrough was a mistake (forgetting a break) or intended. This should be double-checked.
 
@@ -356,13 +378,25 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
 
                 if (guid2)
                     unit_target = ObjectAccessor::GetUnit(*_player, guid2);
-                else if (!spellInfo->IsPositive())
-                    return;
-
-                for (uint32 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                else if (!spellInfo->IsPositive() && spellInfo->NeedsExplicitUnitTarget())
                 {
-                    if (spellInfo->Effects[i].TargetA.GetTarget() == TARGET_UNIT_SRC_AREA_ENEMY || spellInfo->Effects[i].TargetA.GetTarget() == TARGET_UNIT_DEST_AREA_ENEMY || spellInfo->Effects[i].TargetA.GetTarget() == TARGET_DEST_DYNOBJ_ENEMY)
-                        return;
+                    // One order can go to several units, such as the two spirit wolves
+                    if (pet->GetGUID() == guid1)
+                        pet->SendPetActionFeedback(FEEDBACK_NOTHING_TO_ATT, spellId);
+
+                    return;
+                }
+
+                // The order carries no location, so an area is only possible at a unit target
+                if (!spellInfo->NeedsExplicitUnitTarget())
+                {
+                    for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+                    {
+                        Targets const targetA = effect.TargetA.GetTarget();
+                        if (targetA == TARGET_UNIT_SRC_AREA_ENEMY || targetA == TARGET_UNIT_DEST_AREA_ENEMY
+                            || targetA == TARGET_DEST_DYNOBJ_ENEMY)
+                            return;
+                    }
                 }
 
                 TriggerCastFlags triggerCastFlags = TRIGGERED_NONE;
@@ -376,10 +410,10 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                     bool allow = false;
 
                     // allow casting of spells triggered by clientside periodic trigger auras
-                    if (pet->HasAuraTypeWithTriggerSpell(SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT, spellId))
+                    if (pet->TryConsumeClientPeriodicTrigger(spellId))
                     {
                         allow = true;
-                        triggerCastFlags = TRIGGERED_FULL_MASK;
+                        triggerCastFlags = CLIENT_PERIODIC_TRIGGER_CAST_FLAGS;
                     }
 
                     if (!allow)
@@ -473,17 +507,20 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                         }
                     }
 
-                    if (pet->isPossessed() || pet->IsVehicle())
-                        Spell::SendCastResult(GetPlayer(), spellInfo, 0, result);
-                    else if (charmInfo->HasCommandState(COMMAND_STAY))
-                        spell->SendPetCastResult(result);
-                    else if (GetPlayer()->IsFriendlyTo(unit_target) && !haspositiveeffect)
-                        spell->SendPetCastResult(SPELL_FAILED_TARGET_FRIENDLY);
-                    else
-                        spell->SendPetCastResult(SPELL_FAILED_DONT_REPORT);
+                    if (!fromAI && pet->GetGUID() == guid1)
+                    {
+                        if (pet->isPossessed() || pet->IsVehicle())
+                            Spell::SendCastResult(GetPlayer(), spellInfo, 0, result);
+                        else if (charmInfo->HasCommandState(COMMAND_STAY))
+                            spell->SendPetCastResult(result);
+                        else if (GetPlayer()->IsFriendlyTo(unit_target) && !haspositiveeffect)
+                            spell->SendPetCastResult(SPELL_FAILED_TARGET_FRIENDLY);
+                        else
+                            spell->SendPetCastResult(SPELL_FAILED_DONT_REPORT);
 
-                    if (!pet->GetSpellHistory()->HasCooldown(spellId) && pet->ToPet())
-                        GetPlayer()->SendClearCooldown(spellId, pet);
+                        if (!pet->GetSpellHistory()->HasCooldown(spellId) && pet->ToPet())
+                            GetPlayer()->SendClearCooldown(spellId, pet);
+                    }
 
                     spell->finish(false);
                     delete spell;
@@ -595,16 +632,16 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                 else
                 {
                     // dont spam alerts
-                    if (charmInfo->HasCommandState(COMMAND_STAY) || !charmInfo->GetForcedSpell())
+                    if (!fromAI && pet->GetGUID() == guid1)
                     {
                         if (pet->isPossessed() || pet->IsVehicle())
                             Spell::SendCastResult(GetPlayer(), spellInfo, 0, result);
                         else
                             spell->SendPetCastResult(result);
-                    }
 
-                    if (!pet->ToCreature()->GetSpellHistory()->HasCooldown(spellId))
-                        GetPlayer()->SendClearCooldown(spellId, pet);
+                        if (!pet->ToCreature()->GetSpellHistory()->HasCooldown(spellId))
+                            GetPlayer()->SendClearCooldown(spellId, pet);
+                    }
 
                     spell->finish(false);
                     delete spell;
@@ -685,11 +722,12 @@ void WorldSession::SendPetNameQuery(ObjectGuid petguid, uint32 petnumber)
 bool WorldSession::CheckStableMaster(ObjectGuid guid)
 {
     // spell case or GM
-    if (guid == GetPlayer()->GetGUID())
+    if (guid.IsEmpty())
     {
         if (!GetPlayer()->IsGameMaster() && !GetPlayer()->HasOpenStableAura())
         {
-            LOG_DEBUG("network.opcode", "Player ({}) attempt open stable in cheating way.", guid.ToString());
+            LOG_DEBUG("network.opcode", "Player ({}) attempt open stable in cheating way.",
+                GetPlayer()->GetGUID().ToString());
             return false;
         }
     }
@@ -879,23 +917,12 @@ void WorldSession::HandlePetRename(WorldPacket& recvData)
         return;
     }
 
-    PetNameInvalidReason res = ObjectMgr::CheckPetName(name);
+    PetNameInvalidReason res = ObjectMgr::CheckPetName(name, GetSessionDbLocaleIndex());
     if (res != PET_NAME_SUCCESS)
     {
         SendPetNameInvalid(res, name, nullptr);
         return;
     }
-
-    pet->SetName(name);
-
-    Unit* owner = pet->GetOwner();
-    if (owner && (owner->IsPlayer()) && owner->ToPlayer()->GetGroup())
-        owner->ToPlayer()->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_NAME);
-
-    pet->RemoveByteFlag(UNIT_FIELD_BYTES_2, 2, UNIT_CAN_BE_RENAMED);
-
-    petStable->CurrentPet->Name = name;
-    petStable->CurrentPet->WasRenamed = true;
 
     if (isdeclined)
     {
@@ -913,26 +940,37 @@ void WorldSession::HandlePetRename(WorldPacket& recvData)
         }
     }
 
+    pet->SetName(name);
+
+    pet->SetGroupPetUpdateFlag(GROUP_UPDATE_FLAG_PET_NAME);
+
+    pet->RemoveByteFlag(UNIT_FIELD_BYTES_2, 2, UNIT_CAN_BE_RENAMED);
+
+    petStable->CurrentPet->Name = name;
+    petStable->CurrentPet->WasRenamed = true;
+
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    if (isdeclined)
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_PET_DECLINEDNAME);
+    stmt->SetData(0, pet->GetCharmInfo()->GetPetNumber());
+    trans->Append(stmt);
+
+    bool const declinedNamesUsed = sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED);
+    if (declinedNamesUsed && isdeclined)
     {
-        if (sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED))
-        {
-            CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_PET_DECLINEDNAME);
-            stmt->SetData(0, pet->GetCharmInfo()->GetPetNumber());
-            trans->Append(stmt);
+        stmt = CharacterDatabase.GetPreparedStatement(CHAR_ADD_CHAR_PET_DECLINEDNAME);
+        stmt->SetData(0, pet->GetCharmInfo()->GetPetNumber());
+        stmt->SetData(1, _player->GetGUID().GetCounter());
 
-            stmt = CharacterDatabase.GetPreparedStatement(CHAR_ADD_CHAR_PET_DECLINEDNAME);
-            stmt->SetData(0, _player->GetGUID().GetCounter());
+        for (uint8 i = 0; i < MAX_DECLINED_NAME_CASES; ++i)
+            stmt->SetData(i + 2, declinedname.name[i]);
 
-            for (uint8 i = 0; i < 5; i++)
-                stmt->SetData(i + 1, declinedname.name[i]);
-
-            trans->Append(stmt);
-        }
+        trans->Append(stmt);
     }
 
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_NAME);
+    // The client asks for the names again right away
+    pet->SetDeclinedNames(declinedNamesUsed && isdeclined ? &declinedname : nullptr);
+
+    stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_NAME);
     stmt->SetData(0, name);
     stmt->SetData(1, _player->GetGUID().GetCounter());
     stmt->SetData(2, pet->GetCharmInfo()->GetPetNumber());
@@ -1067,11 +1105,14 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    // do not cast not learned spells
-    if (!caster->HasSpell(spellId) || spellInfo->IsPassive())
+    if (spellInfo->IsPassive())
+    {
+        recvPacket.rfinish();
         return;
+    }
 
-    if (caster->IsPlayer())
+    bool hasLearnedSpell = caster->HasSpell(spellId);
+    if (hasLearnedSpell && caster->IsPlayer())
     {
         CharmInfo const* charmInfo = caster->GetCharmInfo();
         bool foundOnBar = false;
@@ -1088,8 +1129,33 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
             }
         }
 
-        if (!foundOnBar)
+        hasLearnedSpell = foundOnBar;
+    }
+
+    TriggerCastFlags triggerCastFlags = TRIGGERED_NONE;
+    bool fromClientAura = false;
+
+    // do not cast not learned spells unless triggered by an active client-side periodic aura
+    if (!hasLearnedSpell)
+    {
+        if (caster->TryConsumeClientPeriodicTrigger(spellId))
         {
+            fromClientAura = true;
+            triggerCastFlags = CLIENT_PERIODIC_TRIGGER_CAST_FLAGS;
+        }
+        else
+        {
+            // the aura may have ended while the cast was on its way, the client still waits for an answer
+            if (spellInfo->HasAttribute(SPELL_ATTR6_ORIGINATE_FROM_CONTROLLER))
+                Spell::SendCastResult(GetPlayer(), spellInfo, castCount, SPELL_FAILED_DONT_REPORT);
+            else
+            {
+                WorldPacket data(SMSG_PET_CAST_FAILED, 1 + 4 + 1);
+                Spell::WriteCastResultInfo(data, GetPlayer(), spellInfo, castCount, SPELL_FAILED_DONT_REPORT,
+                    SPELL_CUSTOM_ERROR_NONE);
+                SendPacket(&data);
+            }
+
             recvPacket.rfinish();
             return;
         }
@@ -1102,7 +1168,7 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
     bool SetFollow = caster->HasUnitState(UNIT_STATE_FOLLOW);
     caster->ClearUnitState(UNIT_STATE_FOLLOW);
 
-    Spell* spell = new Spell(caster, spellInfo, TRIGGERED_NONE);
+    Spell* spell = new Spell(caster, spellInfo, triggerCastFlags);
     spell->m_cast_count = castCount;                    // probably pending spell cast
     spell->m_targets = targets;
     spell->LoadScripts();
@@ -1133,21 +1199,19 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
     }
     else
     {
-        if (!caster->GetCharmInfo() || !caster->GetCharmInfo()->GetForcedSpell())
-            spell->SendPetCastResult(result);
-
-        if (caster->IsPlayer())
-        {
-            if (!caster->ToPlayer()->GetSpellHistory()->HasCooldown(spellId))
-                GetPlayer()->SendClearCooldown(spellId, caster);
-        }
+        SpellCastResult const failResult = fromClientAura ? SPELL_FAILED_DONT_REPORT : result;
+        if (spell->GetCaster() == GetPlayer())
+            spell->SendCastResult(failResult);
         else
+            spell->SendPetCastResult(failResult);
+
+        if (Unit* spellCaster = spell->GetCaster()->ToUnit())
         {
-            if (!caster->ToCreature()->GetSpellHistory()->HasCooldown(spellId))
-                GetPlayer()->SendClearCooldown(spellId, caster);
+            if (!spellCaster->GetSpellHistory()->HasCooldown(spellId))
+                GetPlayer()->SendClearCooldown(spellId, spellCaster);
 
             // reset specific flags in case of spell fail. AI will reset other flags
-            if (caster->IsPet())
+            if (spellCaster == caster && caster->IsPet())
                 caster->PetSpellFail(spellInfo, targets.GetUnitTarget(), result);
         }
 

@@ -35,6 +35,13 @@ bool ScriptMgr::OnWardenCheckExpectedResult(WorldSession* session, WardenCheck c
         script->OnWardenCheckExpectedResult(session, check, expected));
 }
 
+void ScriptMgr::OnWardenPenalty(WorldSession* session, uint16 checkId, WardenActions action, std::string const& reason)
+{
+    ASSERT(session);
+
+    CALL_ENABLED_HOOKS(SessionScript, SESSIONHOOK_ON_WARDEN_PENALTY, script->OnWardenPenalty(session, checkId, action, reason));
+}
+
 SessionScript::SessionScript(char const* name, std::vector<uint16> enabledHooks)
     : ScriptObject(name, SESSIONHOOK_END)
 {

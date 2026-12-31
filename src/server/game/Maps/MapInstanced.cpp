@@ -22,7 +22,9 @@
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
+#include <algorithm>
 
 MapInstanced::MapInstanced(uint32 id) : Map(id, 0, DUNGEON_DIFFICULTY_NORMAL)
 {
@@ -68,6 +70,13 @@ void MapInstanced::Update(const uint32 t, const uint32 s_diff, bool /*thread*/)
             ++i;
         }
     }
+}
+
+bool MapInstanced::HasPartialUpdateWork() const
+{
+    // Update() is what queues the instances, so their work counts as well
+    return Map::HasPartialUpdateWork() || std::ranges::any_of(m_InstancedMaps,
+        [](auto const& instance) { return instance.second->HasPartialUpdateWork(); });
 }
 
 void MapInstanced::DelayedUpdate(const uint32 diff)
@@ -130,7 +139,7 @@ Map* MapInstanced::CreateInstanceForPlayer(const uint32 mapId, Player* player)
                 map = CreateBattleground(newInstanceId, bg);
             else
             {
-                player->TeleportToEntryPoint();
+                player->GetMovementMgr().TeleportToEntryPoint();
                 return nullptr;
             }
         }

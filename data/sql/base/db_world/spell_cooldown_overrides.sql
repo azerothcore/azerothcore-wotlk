@@ -212,7 +212,6 @@ INSERT INTO `spell_cooldown_overrides` VALUES
 (11640,2000,5000,0,0,'Renew'),
 (11641,13000,20000,0,0,'Sandfury Shadowhunter, Vile Priestess Hexx, Smolderthorn Shadow Priest - Hex'),
 (11642,3000,5000,0,0,'Heal'),
-(11762,2500,3000,0,0,'Hukku\'s Imp - Firebolt'),
 (11820,15000,18000,0,0,'Mechanized Guardian - Electrified Net'),
 (11829,3100,9000,0,0,'Flamestrike'),
 (11831,2500,5000,0,0,'Frost Nova'),
@@ -1113,4 +1112,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:40:36
+-- Dump completed on 2026-12-27  1:38:55

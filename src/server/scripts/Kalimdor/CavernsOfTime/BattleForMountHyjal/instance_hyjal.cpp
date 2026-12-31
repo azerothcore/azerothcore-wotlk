@@ -17,11 +17,13 @@
 
 #include "AreaDefines.h"
 #include "Chat.h"
+#include "GameObject.h"
+#include "hyjal.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Player.h"
 #include "WorldStateDefines.h"
-#include "hyjal.h"
+#include "WorldStatePackets.h"
 
 /* Battle of Mount Hyjal encounters:
 0 - Rage Winterchill event
@@ -96,6 +98,7 @@ public:
             _retreat = 0;
             _trash = 0;
             _currentWave = 0;
+            _shownWave = 0;
             _initialWaves = false;
             _encounterNPCs.clear();
             _summonedNPCs.clear();
@@ -107,6 +110,14 @@ public:
             _roaringFlameHorde.clear();
             _ancientGemAlliance.clear();
             _ancientGemHorde.clear();
+        }
+
+        void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override
+        {
+            bool const activeWaves = _bossWave != TO_BE_DECIDED && _bossWave != DATA_ARCHIMONDE && _currentWave > 0;
+            packet.Worldstates.emplace_back(WORLD_STATE_HYJAL_ENEMY, activeWaves ? 1 : 0);
+            packet.Worldstates.emplace_back(WORLD_STATE_HYJAL_ENEMY_COUNT, _trash);
+            packet.Worldstates.emplace_back(WORLD_STATE_HYJAL_WAVES, _shownWave);
         }
 
         void OnGameObjectCreate(GameObject* go) override
@@ -408,7 +419,7 @@ public:
 
                     if (_bossWave != TO_BE_DECIDED)
                     {
-                        DoUpdateWorldState(WORLD_STATE_HYJAL_WAVES, 0);
+                        UpdateShownWave(0);
                         scheduler.Schedule(30s, [this](TaskContext context)
                         {
                             if (IsEncounterInProgress())
@@ -493,7 +504,7 @@ public:
                     _trash = 0;
                     _bossWave = TO_BE_DECIDED;
                     _retreat = 0;
-                    DoUpdateWorldState(WORLD_STATE_HYJAL_WAVES, _currentWave);
+                    UpdateShownWave(_currentWave);
                     DoUpdateWorldState(WORLD_STATE_HYJAL_ENEMY, _trash);
                     DoUpdateWorldState(WORLD_STATE_HYJAL_ENEMY_COUNT, _trash);
                     break;
@@ -516,6 +527,12 @@ public:
                 return _bossWave;
             }
             return 0;
+        }
+
+        void UpdateShownWave(uint8 wave)
+        {
+            _shownWave = wave;
+            DoUpdateWorldState(WORLD_STATE_HYJAL_WAVES, _shownWave);
         }
 
         void ScheduleWaves(Milliseconds /* time */, uint8 startWaves, uint8 maxWaves, Milliseconds timerptr[])
@@ -550,7 +567,7 @@ public:
                     context.Repeat(timerptr[_currentWave]);
                     if (++_currentWave < maxWaves && _bossWave != TO_BE_DECIDED)
                     {
-                        DoUpdateWorldState(WORLD_STATE_HYJAL_WAVES, _currentWave);
+                        UpdateShownWave(_currentWave);
                         DoUpdateWorldState(WORLD_STATE_HYJAL_ENEMY, 1);
                     }
 
@@ -574,6 +591,7 @@ public:
     private:
         int32 _trash;
         uint8 _currentWave;
+        uint8 _shownWave;
         uint8 _bossWave;
         uint8 _retreat;
         GuidSet _encounterNPCs;

@@ -20,6 +20,8 @@
 #include "CryptoConstants.h"
 #include "CryptoHash.h"
 #include "DatabaseEnv.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
 #include "IoContext.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
@@ -29,18 +31,16 @@
 #include "StringFormat.h"
 #include "Warden.h"
 #include "WardenCheckMgr.h"
+#include "WorldConfig.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSocket.h"
-#include "gmock/gmock.h"
-#include "gtest/gtest.h"
 #include <algorithm>
 #include <array>
 #include <boost/asio/ip/address_v4.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <memory>
-#include <openssl/provider.h>
 #include <string>
 #include <vector>
 
@@ -65,23 +65,6 @@ constexpr std::array<uint8, 16> WinClientKeySeed =
 constexpr std::array<uint8, 16> WinServerKeySeed =
 {
     0xC2, 0xB7, 0xAD, 0xED, 0xFC, 0xCC, 0xA9, 0xC2, 0xBF, 0xB3, 0xF8, 0x56, 0x02, 0xBA, 0x80, 0x9B
-};
-
-class OpenSSLLegacyProviderGuard
-{
-public:
-    OpenSSLLegacyProviderGuard() : _legacy(OSSL_PROVIDER_try_load(nullptr, "legacy", 1)) { }
-
-    ~OpenSSLLegacyProviderGuard()
-    {
-        if (_legacy)
-            OSSL_PROVIDER_unload(_legacy);
-    }
-
-    bool IsLoaded() const { return _legacy != nullptr; }
-
-private:
-    OSSL_PROVIDER* _legacy;
 };
 
 struct LoopbackPair
@@ -173,11 +156,9 @@ private:
     Acore::Crypto::ARC4 _recvCrypto;
 };
 
-std::vector<uint8> MakeValidTimingOnlyCheckReply()
+// Wraps check results (timing result, client ticks, then one result per check) in a WARDEN_CMSG_CHEAT_CHECKS_RESULT.
+std::vector<uint8> MakeCheckReply(ByteBuffer const& payload)
 {
-    // Timing-only payload: result = 1 (pass), clientTicks = 1000.
-    ByteBuffer payload;
-    payload << uint8(1) << uint32(1000);
     uint32 const checksum = Warden::BuildChecksum(payload.contents(), static_cast<uint32>(payload.size()));
 
     ByteBuffer body;
@@ -187,6 +168,14 @@ std::vector<uint8> MakeValidTimingOnlyCheckReply()
     body.append(payload);
 
     return std::vector<uint8>(body.contents(), body.contents() + body.size());
+}
+
+std::vector<uint8> MakeValidTimingOnlyCheckReply()
+{
+    // Timing-only payload: result = 1 (pass), clientTicks = 1000.
+    ByteBuffer payload;
+    payload << uint8(1) << uint32(1000);
+    return MakeCheckReply(payload);
 }
 
 void DrainQueuedLoginOperations()
@@ -209,10 +198,6 @@ protected:
 
     void SetUp() override
     {
-        _osslGuard = std::make_unique<OpenSSLLegacyProviderGuard>();
-        if (!_osslGuard->IsLoaded())
-            GTEST_SKIP() << "OpenSSL legacy provider unavailable";
-
         WardenPacketCapture::EnsureRegistered();
 
         _originalWorld = sWorld.release();
@@ -270,8 +255,6 @@ protected:
             sWorld.reset(_originalWorld);
             _originalWorld = nullptr;
         }
-
-        _osslGuard.reset();
     }
 
     std::vector<uint8> MakeValidHashReply() const
@@ -310,7 +293,6 @@ protected:
     std::unique_ptr<WorldSession> Session;
 
 private:
-    std::unique_ptr<OpenSSLLegacyProviderGuard> _osslGuard;
     IWorld* _originalWorld = nullptr;
 };
 }
@@ -639,6 +621,8 @@ public:
         check.Address = 28920;
         check.Length = 23;
         check.Str = str;
+        // As LoadWardenChecks() does for rows without an override
+        check.Action = sWorld->getIntConfig(CONFIG_WARDEN_CLIENT_FAIL_ACTION);
 
         WardenCheckTypes pool = WARDEN_CHECK_OTHER_TYPE;
         if (type == LUA_EVAL_CHECK)
@@ -760,4 +744,69 @@ TEST_F(WardenHandshakeTest, PendingCheckIsNotDeferredAgainByNewLuaChecks)
     EXPECT_LE(request.size(), 512u);
     ASSERT_TRUE(ReadCheckTypes(request, types));
     EXPECT_EQ(types, std::vector<uint8>({ LUA_EVAL_CHECK, PAGE_CHECK_A }));
+}
+
+TEST_F(WardenHandshakeTest, FailedTimingCheckStillJudgesTheOtherResults)
+{
+    ON_CALL(*World, getIntConfig(CONFIG_WARDEN_CLIENT_FAIL_ACTION)).WillByDefault(Return(WARDEN_ACTION_KICK));
+    ON_CALL(*World, getIntConfig(CONFIG_WARDEN_NUM_OTHER_CHECKS)).WillByDefault(Return(1));
+    WardenTestChecks checks;
+    checks.Add(1, PAGE_CHECK_A, "");
+
+    CompleteWarmCacheHandshake();
+    std::vector<uint8> types;
+    ASSERT_TRUE(ReadCheckTypes(RequestChecksAndDecrypt(Session->GetWarden(), *Crypto), types));
+    ASSERT_EQ(types, std::vector<uint8>({ PAGE_CHECK_A }));
+
+    // Timing result 0 and the client ticks, then a page check result other than 0xE9 (failed).
+    ByteBuffer payload;
+    payload << uint8(0) << uint32(1000) << uint8(0);
+    WorldPacket reply = Crypto->MakeClientPacket(MakeCheckReply(payload));
+    Session->HandleWardenDataOpcode(reply);
+
+    EXPECT_TRUE(Session->IsKicked());
+}
+
+TEST_F(WardenHandshakeTest, FailedTimingCheckWaitsForHoldOffBeforeNextRequest)
+{
+    CompleteWarmCacheHandshake();
+    Warden* warden = Session->GetWarden();
+    ASSERT_FALSE(RequestChecksAndDecrypt(warden, *Crypto).empty());
+    ASSERT_TRUE(warden->IsCheckInProgress());
+
+    // Timing result 0 and the client ticks, no other checks.
+    ByteBuffer payload;
+    payload << uint8(0) << uint32(1000);
+    WorldPacket reply = Crypto->MakeClientPacket(MakeCheckReply(payload));
+    Session->HandleWardenDataOpcode(reply);
+
+    EXPECT_FALSE(warden->IsCheckInProgress());
+    EXPECT_FALSE(Session->IsKicked());
+
+    // The next request waits for Warden.ClientCheckHoldOff (30 s here).
+    WardenPacketCapture::Sent.clear();
+    warden->Update(29999);
+    EXPECT_TRUE(WardenPacketCapture::Sent.empty());
+    warden->Update(1);
+    EXPECT_EQ(WardenPacketCapture::Sent.size(), 1u);
+}
+
+TEST_F(WardenHandshakeTest, LongestLuaCheckFitsItsLengthByte)
+{
+    ON_CALL(*World, getIntConfig(CONFIG_WARDEN_NUM_LUA_CHECKS)).WillByDefault(Return(1));
+    WardenTestChecks checks;
+    checks.Add(1, LUA_EVAL_CHECK, std::string(WARDEN_MAX_LUA_CHECK_LENGTH, 'a'));
+
+    CompleteWarmCacheHandshake();
+    std::vector<uint8> const request = RequestChecksAndDecrypt(Session->GetWarden(), *Crypto);
+    ASSERT_GT(request.size(), 2u);
+
+    // The string table's only entry, with its length byte: prefix 39, check, midfix 34, id 4 and postfix 12 bytes.
+    std::size_t const luaLength = 39 + WARDEN_MAX_LUA_CHECK_LENGTH + 34 + 4 + 12;
+    EXPECT_LE(luaLength, 255u);
+    EXPECT_EQ(std::size_t(request[1]), luaLength);
+
+    std::vector<uint8> types;
+    ASSERT_TRUE(ReadCheckTypes(request, types));
+    EXPECT_EQ(types, std::vector<uint8>({ LUA_EVAL_CHECK }));
 }

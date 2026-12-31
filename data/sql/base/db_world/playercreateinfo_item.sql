@@ -21,13 +21,13 @@ DROP TABLE IF EXISTS `playercreateinfo_item`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `playercreateinfo_item` (
-  `race` tinyint unsigned NOT NULL DEFAULT '0',
-  `class` tinyint unsigned NOT NULL DEFAULT '0',
+  `raceMask` int unsigned NOT NULL DEFAULT '0',
+  `classMask` int unsigned NOT NULL DEFAULT '0',
   `itemid` int unsigned NOT NULL DEFAULT '0',
   `amount` int NOT NULL DEFAULT '1',
   `Note` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  PRIMARY KEY (`race`,`class`,`itemid`),
-  KEY `playercreateinfo_race_class_index` (`race`,`class`)
+  PRIMARY KEY (`raceMask`,`classMask`,`itemid`),
+  KEY `playercreateinfo_race_class_index` (`raceMask`,`classMask`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -38,7 +38,7 @@ CREATE TABLE `playercreateinfo_item` (
 LOCK TABLES `playercreateinfo_item` WRITE;
 /*!40000 ALTER TABLE `playercreateinfo_item` DISABLE KEYS */;
 INSERT INTO `playercreateinfo_item` VALUES
-(0,6,40582,-1,'[TDB PH] - unsused Scourgestone');
+(0,32,40582,-1,'[TDB PH] - unsused Scourgestone');
 /*!40000 ALTER TABLE `playercreateinfo_item` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -50,4 +50,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:40:22
+-- Dump completed on 2026-12-27  1:38:30

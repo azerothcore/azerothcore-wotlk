@@ -103,6 +103,140 @@ include(GroupSources)
 include(AutoCollect)
 include(ConfigInstall)
 
+if(WITH_LTO)
+  if(WITH_COVERAGE)
+    message(FATAL_ERROR "WITH_LTO and WITH_COVERAGE cannot be enabled at the same time.")
+  endif()
+
+  if(NOT CMAKE_C_COMPILER_ID STREQUAL CMAKE_CXX_COMPILER_ID)
+    message(FATAL_ERROR "WITH_LTO requires matching C and C++ compilers (got C='${CMAKE_C_COMPILER_ID}', CXX='${CMAKE_CXX_COMPILER_ID}').")
+  endif()
+
+  set(_ac_lto_probe_ld_flag "")
+  if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT CMAKE_LINKER_TYPE)
+    set(_ac_has_custom_linker FALSE)
+    foreach(_linker_flags_var
+        CMAKE_EXE_LINKER_FLAGS
+        CMAKE_EXE_LINKER_FLAGS_RELEASE
+        CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO
+        CMAKE_EXE_LINKER_FLAGS_MINSIZEREL
+        CMAKE_SHARED_LINKER_FLAGS
+        CMAKE_SHARED_LINKER_FLAGS_RELEASE
+        CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO
+        CMAKE_SHARED_LINKER_FLAGS_MINSIZEREL
+        CMAKE_MODULE_LINKER_FLAGS
+        CMAKE_MODULE_LINKER_FLAGS_RELEASE
+        CMAKE_MODULE_LINKER_FLAGS_RELWITHDEBINFO
+        CMAKE_MODULE_LINKER_FLAGS_MINSIZEREL)
+      if("${${_linker_flags_var}}" MATCHES "-fuse-ld=|--ld-path=")
+        set(_ac_has_custom_linker TRUE)
+      endif()
+    endforeach()
+    if(DEFINED ENV{LDFLAGS} AND "$ENV{LDFLAGS}" MATCHES "-fuse-ld=|--ld-path=")
+      set(_ac_has_custom_linker TRUE)
+    endif()
+    unset(_linker_flags_var)
+
+    if(NOT _ac_has_custom_linker)
+      string(REGEX MATCH "^[0-9]+" _ac_clang_major "${CMAKE_CXX_COMPILER_VERSION}")
+      find_program(AC_LLD_EXECUTABLE NAMES "ld.lld-${_ac_clang_major}" ld.lld)
+      unset(_ac_clang_major)
+      if(AC_LLD_EXECUTABLE)
+        if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 12.0)
+          set(_ac_lto_probe_ld_flag "--ld-path=${AC_LLD_EXECUTABLE}")
+        else()
+          set(_ac_lto_probe_ld_flag "-fuse-ld=${AC_LLD_EXECUTABLE}")
+        endif()
+        set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${_ac_lto_probe_ld_flag}")
+        set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} ${_ac_lto_probe_ld_flag}")
+        set(CMAKE_MODULE_LINKER_FLAGS "${CMAKE_MODULE_LINKER_FLAGS} ${_ac_lto_probe_ld_flag}")
+        message(STATUS "Clang: Using ${AC_LLD_EXECUTABLE} linker for ThinLTO")
+      endif()
+    endif()
+    unset(_ac_has_custom_linker)
+  endif()
+
+  # Derive the effective linker selection from executable linker flags (and
+  # active config overrides) so check_ipo_supported() tests the same linker.
+  if(UNIX AND NOT APPLE AND NOT _ac_lto_probe_ld_flag)
+    set(_ac_exe_ld_sources "${CMAKE_EXE_LINKER_FLAGS}")
+    if(CMAKE_BUILD_TYPE)
+      string(TOUPPER "${CMAKE_BUILD_TYPE}" _ac_bt_upper)
+      set(_ac_exe_ld_sources "${_ac_exe_ld_sources} ${CMAKE_EXE_LINKER_FLAGS_${_ac_bt_upper}}")
+      unset(_ac_bt_upper)
+    endif()
+    string(REGEX MATCHALL "(-fuse-ld=[^ \t;]+|--ld-path=[^ \t;]+)" _ac_ld_matches "${_ac_exe_ld_sources}")
+    set(_ac_last_fuse_ld "")
+    set(_ac_last_ld_path "")
+    foreach(_ac_ld_tok IN LISTS _ac_ld_matches)
+      if(_ac_ld_tok MATCHES "^--ld-path=")
+        set(_ac_last_ld_path "${_ac_ld_tok}")
+      else()
+        set(_ac_last_fuse_ld "${_ac_ld_tok}")
+      endif()
+    endforeach()
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND _ac_last_ld_path)
+      set(_ac_lto_probe_ld_flag "${_ac_last_ld_path}")
+    elseif(_ac_last_fuse_ld)
+      set(_ac_lto_probe_ld_flag "${_ac_last_fuse_ld}")
+    endif()
+    unset(_ac_ld_tok)
+    unset(_ac_last_ld_path)
+    unset(_ac_last_fuse_ld)
+    unset(_ac_ld_matches)
+    unset(_ac_exe_ld_sources)
+  endif()
+
+  # Forward linker-selection flag into check_ipo_supported()'s sub-project via LDFLAGS
+  set(_ac_saved_ldflags_set FALSE)
+  if(_ac_lto_probe_ld_flag)
+    if(DEFINED ENV{LDFLAGS})
+      set(_ac_saved_ldflags_set TRUE)
+      set(_ac_saved_ldflags "$ENV{LDFLAGS}")
+      string(REGEX REPLACE "(^|[ \t])(-fuse-ld=[^ \t;]+|--ld-path=[^ \t;]+)" "\\1" _ac_clean_ldflags "$ENV{LDFLAGS}")
+      string(STRIP "${_ac_clean_ldflags}" _ac_clean_ldflags)
+      if(_ac_clean_ldflags)
+        set(ENV{LDFLAGS} "${_ac_clean_ldflags} ${_ac_lto_probe_ld_flag}")
+      else()
+        set(ENV{LDFLAGS} "${_ac_lto_probe_ld_flag}")
+      endif()
+      unset(_ac_clean_ldflags)
+    else()
+      set(ENV{LDFLAGS} "${_ac_lto_probe_ld_flag}")
+    endif()
+  endif()
+
+  include(CheckIPOSupported)
+  check_ipo_supported(RESULT AC_IPO_SUPPORTED OUTPUT AC_IPO_ERROR LANGUAGES CXX C)
+
+  if(_ac_lto_probe_ld_flag)
+    if(_ac_saved_ldflags_set)
+      set(ENV{LDFLAGS} "${_ac_saved_ldflags}")
+      unset(_ac_saved_ldflags)
+    else()
+      unset(ENV{LDFLAGS})
+    endif()
+  endif()
+  unset(_ac_saved_ldflags_set)
+  unset(_ac_lto_probe_ld_flag)
+
+  if(NOT AC_IPO_SUPPORTED)
+    message(FATAL_ERROR "WITH_LTO was requested, but Link-Time Optimization is not supported by the current toolchain:\n${AC_IPO_ERROR}")
+  endif()
+
+  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
+  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL ON)
+
+  if(NOT CMAKE_CONFIGURATION_TYPES)
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" _ac_build_type_upper)
+    if(NOT _ac_build_type_upper MATCHES "^(RELEASE|RELWITHDEBINFO|MINSIZEREL)$")
+      message(WARNING "WITH_LTO is enabled with CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}; LTO is only applied to Release, RelWithDebInfo, and MinSizeRel builds.")
+    endif()
+    unset(_ac_build_type_upper)
+  endif()
+endif()
+
 CU_RUN_HOOK("AFTER_LOAD_CMAKE_MODULES")
 
 find_package(PCHSupport)
@@ -146,17 +280,6 @@ endif()
 CU_RUN_HOOK("AFTER_SRC_LOAD")
 
 if (BUILD_TESTING AND BUILD_APPLICATION_WORLDSERVER)
-    # we use these flags to get code coverage
-    set(UNIT_TEST_CXX_FLAGS "-fprofile-arcs -ftest-coverage -fno-inline")
-
-    # enable additional flags for GCC.
-    if ( CMAKE_CXX_COMPILER_ID MATCHES GNU )
-        set(UNIT_TEST_CXX_FLAGS "${UNIT_TEST_CXX_FLAGS} -fno-inline-small-functions -fno-default-inline")
-    endif()
-
-    message("Unit tests code coverage: enabling ${UNIT_TEST_CXX_FLAGS}")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${UNIT_TEST_CXX_FLAGS}")
-
     include(src/cmake/googletest.cmake)
     fetch_googletest(
             ${PROJECT_SOURCE_DIR}/src/cmake
@@ -166,15 +289,18 @@ if (BUILD_TESTING AND BUILD_APPLICATION_WORLDSERVER)
     enable_testing()
     add_subdirectory(src/test)
 
-    add_custom_target(coverage DEPENDS coverage_command)
+    if (WITH_COVERAGE)
+        add_custom_target(coverage DEPENDS coverage_command)
 
-    add_custom_command(OUTPUT coverage_command
-        # Run unit tests.
-        COMMAND ctest
-        # Run the graphical front-end for code coverage.
-        COMMAND lcov    --directory src --capture --output-file coverage.info
-        COMMAND lcov    --remove coverage.info '/usr/*' '${CMAKE_BINARY_DIR}/googletest/*' '${CMAKE_CURRENT_SOURCE_DIR}/src/test/*' --output-file coverage.info
-        COMMAND genhtml -o ${CMAKE_CURRENT_SOURCE_DIR}/coverage-report coverage.info
-        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-        )
+        add_custom_command(OUTPUT coverage_command
+            # Run unit tests.
+            COMMAND ctest
+            # Run the graphical front-end for code coverage.
+            COMMAND lcov    --directory src --capture --output-file coverage.info
+            COMMAND lcov    --remove coverage.info '/usr/*' '${CMAKE_BINARY_DIR}/googletest/*' '${CMAKE_CURRENT_SOURCE_DIR}/src/test/*' --output-file coverage.info
+            COMMAND genhtml -o ${CMAKE_CURRENT_SOURCE_DIR}/coverage-report coverage.info
+            DEPENDS unit_tests
+            WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+            )
+    endif()
 endif()

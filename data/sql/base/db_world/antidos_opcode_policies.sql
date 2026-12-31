@@ -68,6 +68,8 @@ INSERT INTO `antidos_opcode_policies` VALUES
 (497,1,3),
 (517,1,3),
 (519,1,3),
+(522,5,16),
+(523,5,16),
 (535,1,3),
 (561,1,3),
 (562,1,3),
@@ -148,4 +150,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:39:28
+-- Dump completed on 2026-12-27  1:37:11

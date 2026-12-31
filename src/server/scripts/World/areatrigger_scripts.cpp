@@ -17,7 +17,9 @@
 
 #include "AreaTriggerScript.h"
 #include "GameTime.h"
+#include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedCreature.h"
 
 /*######
@@ -196,7 +198,7 @@ public:
                 return false;
         }
 
-        player->TeleportTo(pPosition);
+        player->GetMovementMgr().TeleportTo(pPosition);
 
         return false;
     }

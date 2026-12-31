@@ -507,7 +507,10 @@ struct boss_flame_leviathan : public BossAI
         {
             if (me->IsWithinCombatRange(me->GetVictim(), 15.0f))
             {
+                // The spell waits for a swing, but here it takes the place of the swing
                 me->CastSpell(me->GetVictim(), SPELL_BATTERING_RAM, false);
+                if (Spell* batteringRam = me->GetCurrentSpell(CURRENT_MELEE_SPELL))
+                    batteringRam->cast(true);
                 me->resetAttackTimer();
             }
         }
@@ -1765,8 +1768,9 @@ class spell_vehicle_grab_pyrite : public SpellScript
         if (!target)
             return;
 
-        // The grabbing vehicle: the demolisher's mechanic seat, or the chopper itself.
-        Unit* seat = GetCaster()->GetVehicleBase();
+        // The grabbing vehicle: the demolisher's mechanic seat, or the chopper itself. The caster is its
+        // controlling player, who may have switched seats while the crate spell was in flight.
+        Unit* seat = GetOriginalCaster();
         if (!seat)
             return;
 

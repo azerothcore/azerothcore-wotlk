@@ -28,7 +28,11 @@
 #include "ScriptMgr.h"
 #include "UpdateTime.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
+#include <algorithm>
+#include <functional>
 #include <vector>
 
 constexpr auto AH_MINIMUM_DEPOSIT = 100;
@@ -139,7 +143,8 @@ void AuctionHouseMgr::SendAuctionWonMail(AuctionEntry* auction, CharacterDatabas
         if (bidder)
         {
             if (sendNotification) // can be changed in the hook
-                bidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id, auction->bidder, 0, 0, auction->item_template);
+                bidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id,
+                    auction->bidder, 0, 0, auction->item_template, pItem->GetItemRandomPropertyId());
 
             if (updateAchievementCriteria) // can be changed in the hook
                 bidder->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_WON_AUCTIONS, 1);
@@ -235,7 +240,7 @@ void AuctionHouseMgr::SendAuctionSuccessfulMail(AuctionEntry* auction, Character
                     owner_level = gpd_owner->Level;
                 }
                 CharacterDatabase.Execute("INSERT INTO log_money VALUES({}, {}, \"{}\", \"{}\", {}, \"{}\", {}, \"profit: {}g, bidder: {} {} lvl (guid: {}), seller: {} {} lvl (guid: {}), item {} ({})\", NOW(), {})",
-                    gpd->AccountId, auction->bidder.GetCounter(), gpd->Name, bidder ? bidder->GetSession()->GetRemoteAddress() : "", owner_accId, owner_name, auction->bid, (profit / GOLD), gpd->Name, gpd->Level, auction->bidder.GetCounter(), owner_name, owner_level, auction->owner.GetCounter(), auction->item_template, auction->itemCount, 2);
+                    gpd->AccountId, auction->bidder.GetCounter(), gpd->Name, bidder ? bidder->GetSession()->GetLoggableRemoteAddress() : "", owner_accId, owner_name, auction->bid, (profit / GOLD), gpd->Name, gpd->Level, auction->bidder.GetCounter(), owner_name, owner_level, auction->owner.GetCounter(), auction->item_template, auction->itemCount, 2);
             }
     }
 }
@@ -289,7 +294,12 @@ void AuctionHouseMgr::SendAuctionOutbiddedMail(AuctionEntry* auction, uint32 new
         sScriptMgr->OnBeforeAuctionHouseMgrSendAuctionOutbiddedMail(this, auction, oldBidder, oldBidder_accId, newBidder, newPrice, sendNotification, sendMail);
 
         if (oldBidder && newBidder && sendNotification) // can be changed in the hook
-            oldBidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id, newBidder->GetGUID(), newPrice, AuctionEntry::CalculateAuctionOutBid(auction->bid), auction->item_template);
+        {
+            Item const* pItem = GetAItem(auction->item_guid);
+            oldBidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id,
+                newBidder->GetGUID(), newPrice, AuctionEntry::CalculateAuctionOutBid(newPrice), auction->item_template,
+                pItem ? pItem->GetItemRandomPropertyId() : 0);
+        }
 
         if (sendMail) // can be changed in the hook
             MailDraft(auction->BuildAuctionMailSubject(AUCTION_OUTBIDDED), AuctionEntry::BuildAuctionMailBody(auction->owner, auction->bid, auction->buyout, auction->deposit, auction->GetAuctionCut()))
@@ -441,15 +451,28 @@ bool AuctionHouseMgr::RemoveAItem(ObjectGuid itemGuid, bool deleteFromDB, Charac
 void AuctionHouseMgr::Update(uint32 const diff)
 {
     _updateIntervalTimer.Update(diff);
-    if (_updateIntervalTimer.Passed())
+    bool const timerPassed = _updateIntervalTimer.Passed();
+    if (timerPassed || _hasPendingExpirations)
     {
-        sScriptMgr->OnBeforeAuctionHouseMgrUpdate();
+        if (timerPassed)
+        {
+            sScriptMgr->OnBeforeAuctionHouseMgrUpdate();
+            _hordeAuctions.RebuildExpiryHeap();
+            _allianceAuctions.RebuildExpiryHeap();
+            _neutralAuctions.RebuildExpiryHeap();
+        }
 
         _hordeAuctions.Update();
         _allianceAuctions.Update();
         _neutralAuctions.Update();
 
-        _updateIntervalTimer.Reset();
+        time_t const checkTime = GameTime::GetGameTime().count() + 60;
+        _hasPendingExpirations = _hordeAuctions.HasPendingExpirations(checkTime) ||
+            _allianceAuctions.HasPendingExpirations(checkTime) ||
+            _neutralAuctions.HasPendingExpirations(checkTime);
+
+        if (timerPassed)
+            _updateIntervalTimer.Reset();
     }
 
     _auctionHouseSearcher->Update();
@@ -496,6 +519,7 @@ void AuctionHouseObject::AddAuction(AuctionEntry* auction)
     ASSERT(auction);
 
     _auctionsMap[auction->Id] = auction;
+    PushExpiry(auction);
     sAuctionMgr->GetAuctionHouseSearcher()->AddAuction(auction);
 
     sScriptMgr->OnAuctionAdd(this, auction);
@@ -504,6 +528,11 @@ void AuctionHouseObject::AddAuction(AuctionEntry* auction)
 bool AuctionHouseObject::RemoveAuction(AuctionEntry* auction)
 {
     bool wasInMap = _auctionsMap.erase(auction->Id);
+    if (!_updating)
+        CompactExpiryHeapIfNeeded();
+    else if (_auctionsMap.empty())
+        _expiryHeap.clear();
+
     sAuctionMgr->GetAuctionHouseSearcher()->RemoveAuction(auction);
 
     sScriptMgr->OnAuctionRemove(this, auction);
@@ -515,24 +544,97 @@ bool AuctionHouseObject::RemoveAuction(AuctionEntry* auction)
     return wasInMap;
 }
 
-void AuctionHouseObject::Update()
+void AuctionHouseObject::PushExpiry(AuctionEntry const* auction)
 {
-    time_t checkTime = GameTime::GetGameTime().count() + 60;
-    ///- Handle expired auctions
+    _expiryHeap.push_back({ auction->expire_time, auction->Id });
+    std::push_heap(_expiryHeap.begin(), _expiryHeap.end(), std::greater<AuctionExpiryEntry>());
+}
 
-    // If storage is empty, no need to update. next == nullptr in this case.
+void AuctionHouseObject::RebuildExpiryHeap()
+{
+    _expiryHeap.clear();
     if (_auctionsMap.empty())
         return;
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    _expiryHeap.reserve(_auctionsMap.size());
+    for (auto const& [id, auction] : _auctionsMap)
+        _expiryHeap.push_back({ auction->expire_time, id });
 
-    for (AuctionEntryMap::iterator itr, iter = _auctionsMap.begin(); iter != _auctionsMap.end(); )
+    std::make_heap(_expiryHeap.begin(), _expiryHeap.end(), std::greater<AuctionExpiryEntry>());
+}
+
+void AuctionHouseObject::CompactExpiryHeapIfNeeded()
+{
+    if (_auctionsMap.empty())
     {
-        itr = iter++;
-        AuctionEntry* auction = (*itr).second;
+        _expiryHeap.clear();
+        return;
+    }
 
-        if (auction->expire_time > checkTime)
+    if (_expiryHeap.size() > _auctionsMap.size() * 2 + 1024)
+        RebuildExpiryHeap();
+}
+
+AuctionEntry* AuctionHouseObject::PopNextExpiredAuction(time_t checkTime)
+{
+    while (!_expiryHeap.empty() && _expiryHeap.front().expireTime <= checkTime)
+    {
+        std::pop_heap(_expiryHeap.begin(), _expiryHeap.end(), std::greater<AuctionExpiryEntry>());
+        AuctionExpiryEntry const entry = _expiryHeap.back();
+        _expiryHeap.pop_back();
+
+        AuctionEntry* auction = GetAuction(entry.auctionId);
+        if (!auction)
             continue;
+
+        if (auction->expire_time != entry.expireTime && auction->expire_time > checkTime)
+        {
+            PushExpiry(auction);
+            continue;
+        }
+
+        return auction;
+    }
+
+    return nullptr;
+}
+
+bool AuctionHouseObject::HasPendingExpirations(time_t checkTime) const
+{
+    return !_expiryHeap.empty() && _expiryHeap.front().expireTime <= checkTime;
+}
+
+void AuctionHouseObject::Update()
+{
+    UpdateExpired(MAX_EXPIRED_AUCTIONS_PER_UPDATE);
+}
+
+uint32 AuctionHouseObject::UpdateExpired(uint32 maxExpired)
+{
+    time_t const checkTime = GameTime::GetGameTime().count() + 60;
+    ///- Handle expired auctions
+
+    if (_auctionsMap.empty())
+    {
+        _expiryHeap.clear();
+        return 0;
+    }
+
+    if (!HasPendingExpirations(checkTime))
+        return 0;
+
+    CharacterDatabaseTransaction trans = nullptr;
+    uint32 expiredCount = 0;
+    _updating = true;
+
+    while (expiredCount < maxExpired)
+    {
+        AuctionEntry* auction = PopNextExpiredAuction(checkTime);
+        if (!auction)
+            break;
+
+        if (!trans)
+            trans = CharacterDatabase.BeginTransaction();
 
         ///- Either cancel the auction if there was no bidder
         if (!auction->bidder)
@@ -546,6 +648,7 @@ void AuctionHouseObject::Update()
             //we should send an "item sold" message if the seller is online
             //we send the item to the winner
             //we send the money to the seller
+            sAuctionMgr->SendAuctionSalePendingMail(auction, trans);
             sAuctionMgr->SendAuctionSuccessfulMail(auction, trans);
             sAuctionMgr->SendAuctionWonMail(auction, trans);
             sScriptMgr->OnAuctionSuccessful(this, auction);
@@ -556,8 +659,16 @@ void AuctionHouseObject::Update()
 
         sAuctionMgr->RemoveAItem(auction->item_guid);
         RemoveAuction(auction);
+        ++expiredCount;
     }
-    CharacterDatabase.CommitTransaction(trans);
+
+    _updating = false;
+    CompactExpiryHeapIfNeeded();
+
+    if (trans)
+        CharacterDatabase.CommitTransaction(trans);
+
+    return expiredCount;
 }
 
 AuctionHouseFaction AuctionEntry::GetFactionId() const
@@ -640,8 +751,11 @@ bool AuctionEntry::LoadFromDB(Field* fields)
 
 std::string AuctionEntry::BuildAuctionMailSubject(MailAuctionAnswers response) const
 {
+    Item const* item = sAuctionMgr->GetAItem(item_guid);
+    int32 const randomPropertyId = item ? item->GetItemRandomPropertyId() : 0;
+
     std::ostringstream strm;
-    strm << item_template << ":0:" << response << ':' << Id << ':' << itemCount;
+    strm << item_template << ':' << randomPropertyId << ':' << response << ':' << Id << ':' << itemCount;
     return strm.str();
 }
 

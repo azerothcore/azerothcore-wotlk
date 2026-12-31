@@ -21,6 +21,7 @@
 #include "ObjectGuid.h"
 #include "Player.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 namespace
 {
@@ -29,7 +30,7 @@ namespace
 
     void AddTime(ObjectGuid guid)
     {
-        _players.insert_or_assign(guid, GameTime::GetGameTime().count());
+        _players.insert_or_assign(guid, uint32(GameTime::GetGameTime().count()));
     }
 
     uint32 GetTime(ObjectGuid guid)
@@ -51,7 +52,7 @@ namespace
 
     void AddTime(uint32 key)
     {
-        _brackets.insert_or_assign(key, GameTime::GetGameTime().count());
+        _brackets.insert_or_assign(key, uint32(GameTime::GetGameTime().count()));
     }
 
     uint32 GetTime(uint32 key)

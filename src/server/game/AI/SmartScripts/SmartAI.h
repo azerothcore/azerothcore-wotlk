@@ -25,6 +25,7 @@
 #include "SmartScriptMgr.h"
 #include "Spell.h"
 #include "Unit.h"
+#include <memory>
 
 enum SmartEscortState
 {
@@ -74,6 +75,7 @@ public:
 
     void SetScript9(SmartScriptHolder& e, uint32 entry, WorldObject* invoker);
     SmartScript* GetScript() { return &mScript; }
+    SmartScript const* GetScript() const { return &mScript; }
     bool IsEscortInvokerInRange();
 
     // Called when creature is spawned or respawned
@@ -221,6 +223,9 @@ public:
     // Xinef
     void SetWPPauseTimer(uint32 time) { mWPPauseTimer = time; }
 
+    // the main spell stays set while the range mode is off (e.g. silenced or out of mana)
+    [[nodiscard]] bool IsRangedUnit() const override { return _mainSpellId != 0; }
+
     void DistancingEnded() override;
 
     bool IsMainSpellPrevented(SpellInfo const* spellInfo) const;
@@ -228,6 +233,8 @@ public:
     void OnSpellFailed(SpellInfo const* spell) override;
 
 private:
+    void MoveToFollowTarget(Unit* target);
+
     bool mIsCharmed;
     uint32 mFollowCreditType;
     uint32 mFollowArrivedTimer;
@@ -243,6 +250,7 @@ private:
     void UpdatePath(const uint32 diff);
     SmartScript mScript;
     WaypointPath const* mWayPoints;
+    std::shared_ptr<WaypointPath const> _sharedWayPoints; // keeps mWayPoints alive when the path is reloaded
     uint32 mEscortState;
     uint32 mCurrentWPID;
     bool mWPReached;
@@ -295,6 +303,7 @@ public:
     void InitializeAI() override;
     void Reset() override;
     SmartScript* GetScript() { return &mScript; }
+    SmartScript const* GetScript() const { return &mScript; }
     static int32 Permissible(GameObject const* /*go*/) { return PERMIT_BASE_NO; }
 
     bool GossipHello(Player* player, bool reportUse) override;

@@ -20,6 +20,8 @@
 #include "Player.h"
 #include "PlayerSettings.h"
 #include "RBAC.h"
+#include "World.h"
+#include "WorldConfig.h"
 
 using namespace Acore::ChatCommands;
 

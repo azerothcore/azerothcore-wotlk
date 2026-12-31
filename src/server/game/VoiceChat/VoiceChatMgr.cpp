@@ -33,6 +33,7 @@
 #include "VoiceChatSocket.h"
 #include "VoiceChatSocketMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
 #include <boost/asio/ip/address.hpp>

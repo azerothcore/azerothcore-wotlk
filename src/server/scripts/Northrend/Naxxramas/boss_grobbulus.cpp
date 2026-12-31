@@ -51,7 +51,6 @@ enum Events
 enum Misc
 {
     NPC_FALLOUT_SLIME                       = 16290,
-    NPC_SEWAGE_SLIME                        = 16375,
     NPC_STICHED_GIANT                       = 16025
 };
 
@@ -70,12 +69,41 @@ public:
         explicit boss_grobbulusAI(Creature* c) : BossAI(c, BOSS_GROBBULUS)
         {}
 
-        uint32 dropSludgeTimer{};
+        bool BombardSlimeTriggered{};
 
         void Reset() override
         {
             BossAI::Reset();
-            dropSludgeTimer = 0;
+            BombardSlimeTriggered = false;
+            scheduler.Schedule(5s, [this](TaskContext context)
+            {
+                if (!me->IsInCombat() && me->IsWithinDist3d(3178.0f, -3305.0f, 319.0f, 5.0f))
+                {
+                    if (!BombardSlimeTriggered)
+                    {
+                        BombardSlimeTriggered = true;
+                        CastBombardSlime(Is25ManRaid() ? 3 : 1);
+                    }
+                }
+                else
+                {
+                    BombardSlimeTriggered = false;
+                }
+                context.Repeat(5s);
+            });
+        }
+
+        // Sniffed: 3 slimes in 25-man, 1 in 10-man, cast 1.2s apart at the spell's DB target.
+        void CastBombardSlime(uint8 castsLeft)
+        {
+            if (!castsLeft || me->IsInCombat())
+                return;
+
+            DoCastSelf(SPELL_BOMBARD_SLIME);
+            scheduler.Schedule(1200ms, [this, castsLeft](TaskContext /*context*/)
+            {
+                CastBombardSlime(castsLeft - 1);
+            });
         }
 
         void PullChamberAdds(Unit* target)
@@ -118,15 +146,7 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            dropSludgeTimer += diff;
-            if (!me->IsInCombat() && dropSludgeTimer >= 5000)
-            {
-                if (me->IsWithinDist3d(3178, -3305, 319, 5.0f) && !summons.HasEntry(NPC_SEWAGE_SLIME))
-                {
-                    me->CastSpell(3128.96f + irand(-20, 20), -3312.96f + irand(-20, 20), 293.25f, SPELL_BOMBARD_SLIME, false);
-                }
-                dropSludgeTimer = 0;
-            }
+            scheduler.Update(diff);
 
             if (!UpdateVictim())
                 return;

@@ -44,6 +44,7 @@ public:
 
     bool ClusterModeEnabled() { return _clusterModeEnabled; }
     bool IsCrossrealm() { return _isCrossrealm; }
+    void SetCrossrealmForTest(bool crossrealm) { _isCrossrealm = crossrealm; }
 
     bool IsMapAssigned(uint32 mapId);
 

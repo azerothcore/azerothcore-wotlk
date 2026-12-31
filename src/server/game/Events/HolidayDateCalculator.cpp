@@ -605,14 +605,14 @@ std::tm HolidayDateCalculator::UnpackDate(uint32_t packed)
     return result;
 }
 
-uint32_t HolidayDateCalculator::GetPackedHolidayDate(uint32_t holidayId, int year)
+uint32_t HolidayDateCalculator::GetPackedHolidayDate(uint32_t holidayId, int year, uint32_t packedTime /*= 0*/)
 {
     for (auto const& rule : HolidayRules)
     {
         if (rule.holidayId == holidayId)
         {
             std::tm const date = CalculateHolidayDate(rule, year);
-            return PackDate(date);
+            return PackDate(date) | (packedTime & 0x7FF); // bits 0-10: hour and minute
         }
     }
     return 0; // Holiday not found

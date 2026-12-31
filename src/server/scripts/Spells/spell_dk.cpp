@@ -16,6 +16,7 @@
  */
 
 #include "AreaDefines.h"
+#include "ObjectMgr.h"
 #include "PetDefines.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
@@ -35,7 +36,6 @@
 enum DeathKnightSpells
 {
     SPELL_DK_DEATH_AND_DECAY_TRIGGER            = 52212,
-    SPELL_DK_GLYPH_OF_SCOURGE_STRIKE            = 58642,
     SPELL_DK_WANDERING_PLAGUE_TRIGGER           = 50526,
     SPELL_DK_GLYPH_OF_THE_GHOUL                 = 58686,
     SPELL_SHADOWMOURNE_CHAOS_BANE_DAMAGE        = 71904,
@@ -82,6 +82,9 @@ enum DeathKnightSpells
     SPELL_DK_RAISE_ALLY                         = 46619,
     SPELL_DK_THRASH                             = 47480,
     SPELL_GHOUL_FRENZY                          = 62218,
+    // Pet scaling
+    SPELL_HEROIC_PRESENCE                       = 6562,
+    SPELL_HEROIC_PRESENCE_CASTER                = 28878,
     // Proc system spells
     SPELL_DK_ACCLIMATION_HOLY                    = 50490,
     SPELL_DK_ACCLIMATION_FIRE                    = 50362,
@@ -222,8 +225,8 @@ class spell_dk_raise_ally : public SpellScript
                         if (aur->GetEffect(0))
                             aur->GetEffect(0)->SetAmount(-aurEff->GetSpellInfo()->Effects[EFFECT_2].CalcValue());
 
-                // Hit / Expertise scalling, warlock / hunter pets have this by default
-                ghoul->AddAura(SPELL_HUNTER_PET_SCALING_04, ghoul);
+                GetCaster()->AddAura(SPELL_DK_PET_SCALING_03, ghoul);
+                GetCaster()->AddAura(SPELL_PET_SCALING_MASTER_06, ghoul);
 
                 // DK Ghoul haste refresh
                 float val = (GetCaster()->m_modAttackSpeedPct[BASE_ATTACK] - 1.0f) * 100.0f;
@@ -486,8 +489,12 @@ class spell_dk_summon_gargoyle : public SpellScript
 
     void SetDest(SpellDestination& dest)
     {
+        float const x = dest._position.GetPositionX();
+        float const y = dest._position.GetPositionY();
+        float const z = dest._position.GetPositionZ();
+
         // Adjust effect summon position
-        if (GetCaster()->IsWithinLOS(dest._position.GetPositionX(), dest._position.GetPositionY(), dest._position.GetPositionZ() + 15.0f))
+        if (GetCaster()->IsWithinLOS(x, y, z + 15.0f) && GetCaster()->GetMapHeight(x, y, z + 15.0f) <= z + Z_OFFSET_FIND_HEIGHT)
             dest._position.m_positionZ += 15.0f;
     }
 
@@ -717,11 +724,17 @@ class spell_dk_dancing_rune_weapon : public AuraScript
         dancingRuneWeapon->SetOrientation(dancingRuneWeapon->GetAngle(target));
         if (SpellInfo const* procSpell = eventInfo.GetSpellInfo())
         {
-            // xinef: ugly hack
-            if (!procSpell->IsAffectingArea())
-                GetUnitOwner()->SetFloatValue(UNIT_FIELD_COMBATREACH, 10.0f);
+            // The weapon follows the death knight, a larger reach keeps the target of its copy in range.
+            // Area spells do not need it.
+            bool const extendReach = !procSpell->IsAffectingArea();
+            float const oldCombatReach = dancingRuneWeapon->GetCombatReach();
+            if (extendReach)
+                dancingRuneWeapon->SetFloatValue(UNIT_FIELD_COMBATREACH, 10.0f);
+
             dancingRuneWeapon->CastSpell(target, procSpell->Id, true, nullptr, aurEff, dancingRuneWeapon->GetGUID());
-            GetUnitOwner()->SetFloatValue(UNIT_FIELD_COMBATREACH, 0.01f);
+
+            if (extendReach)
+                dancingRuneWeapon->SetFloatValue(UNIT_FIELD_COMBATREACH, oldCombatReach);
         }
         else if (eventInfo.GetDamageInfo())
         {
@@ -858,6 +871,18 @@ class spell_dk_pet_scaling : public AuraScript
         }
     }
 
+    void CalculateHitAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        if (Unit* caster = GetCaster())
+        {
+            if (Player* owner = caster->GetSpellModOwner())
+            {
+                int32 heroicPresence = owner->GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE, [](AuraEffect const* aurEff) { return aurEff->GetId() == SPELL_HEROIC_PRESENCE || aurEff->GetId() == SPELL_HEROIC_PRESENCE_CASTER; });
+                amount = static_cast<int32>(owner->m_modMeleeHitChance - heroicPresence);
+            }
+        }
+    }
+
     void HandleEffectApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
     {
         if (aurEff->GetAuraType() != SPELL_AURA_MELEE_SLOW)
@@ -922,6 +947,9 @@ class spell_dk_pet_scaling : public AuraScript
 
         if (m_scriptSpellId == SPELL_DK_PET_SCALING_02)
             DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_pet_scaling::CalculateHasteAmount, EFFECT_ALL, SPELL_AURA_MELEE_SLOW);
+
+        if (m_scriptSpellId == SPELL_DK_PET_SCALING_03)
+            DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_pet_scaling::CalculateHitAmount, EFFECT_0, SPELL_AURA_MOD_HIT_CHANCE);
 
         OnEffectApply += AuraEffectApplyFn(spell_dk_pet_scaling::HandleEffectApply, EFFECT_ALL, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
         DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(spell_dk_pet_scaling::CalcPeriodic, EFFECT_ALL, SPELL_AURA_ANY);
@@ -1417,10 +1445,15 @@ class spell_dk_death_coil : public SpellScript
         Unit* caster = GetCaster();
         if (Unit* target = GetExplTargetUnit())
         {
-            if (!caster->IsFriendlyTo(target) && !caster->isInFront(target))
-                return SPELL_FAILED_UNIT_NOT_INFRONT;
+            if (!caster->IsFriendlyTo(target))
+            {
+                if (!caster->IsValidAttackTarget(target))
+                    return SPELL_FAILED_BAD_TARGETS;
 
-            if (target->IsFriendlyTo(caster) && target->GetCreatureType() != CREATURE_TYPE_UNDEAD)
+                if (!caster->isInFront(target))
+                    return SPELL_FAILED_UNIT_NOT_INFRONT;
+            }
+            else if (target->GetCreatureType() != CREATURE_TYPE_UNDEAD || !caster->IsValidAssistTarget(target))
                 return SPELL_FAILED_BAD_TARGETS;
         }
         else
@@ -1545,8 +1578,9 @@ class spell_dk_death_grip : public SpellScript
             {
                 caster->CastSpell(target, 49560, true);
                 SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(1766); // Rogue kick
+                // a batched spell the target already cast still lands
                 if (!target->IsImmunedToSpellEffect(spellInfo, EFFECT_0))
-                    target->InterruptNonMeleeSpells(true);
+                    target->InterruptNonMeleeSpells(true, 0, true, false, false);
             }
         }
         else
@@ -2282,14 +2316,13 @@ class spell_dk_scourge_strike : public SpellScript
         Unit* caster = GetCaster();
         if (Unit* unitTarget = GetHitUnit())
         {
-            uint8 mode = caster->GetAuraEffectDummy(SPELL_DK_GLYPH_OF_SCOURGE_STRIKE) ? 2 : 0;
             float disease_amt = GetEffectValue();
 
             // Death Knight T8 Melee 4P Bonus
             if (AuraEffect const* aurEff = caster->GetAuraEffect(SPELL_DK_ITEM_T8_MELEE_4P_BONUS, EFFECT_0))
                 AddPct(disease_amt, aurEff->GetAmount());
 
-            multiplier = disease_amt * unitTarget->GetDiseasesByCaster(caster->GetGUID(), mode) / 100.0f;
+            multiplier = disease_amt * unitTarget->GetDiseasesByCaster(caster->GetGUID()) / 100.0f;
             guid = unitTarget->GetGUID();
         }
     }
@@ -2301,22 +2334,6 @@ class spell_dk_scourge_strike : public SpellScript
         {
             int32 bp = GetHitDamage() * multiplier;
             caster->CastCustomSpell(unitTarget, SPELL_DK_SCOURGE_STRIKE_TRIGGERED, &bp, nullptr, nullptr, true);
-
-            // Xinef: Shadowmourne hack (scourge strike trigger proc disabled...)
-            if (roll_chance_i(75) && caster->FindMap() && !caster->FindMap()->IsBattlegroundOrArena() && caster->HasAura(71903) && !caster->HasAura(SPELL_SHADOWMOURNE_CHAOS_BANE_BUFF))
-            {
-                caster->CastSpell(caster, SPELL_SHADOWMOURNE_SOUL_FRAGMENT, true);
-
-                // this can't be handled in AuraScript of SoulFragments because we need to know victim
-                if (Aura* soulFragments = caster->GetAura(SPELL_SHADOWMOURNE_SOUL_FRAGMENT))
-                {
-                    if (soulFragments->GetStackAmount() >= 10)
-                    {
-                        caster->CastSpell(caster, SPELL_SHADOWMOURNE_CHAOS_BANE_DAMAGE, true, nullptr);
-                        soulFragments->Remove();
-                    }
-                }
-            }
         }
     }
 
@@ -2960,16 +2977,18 @@ class spell_dk_glyph_of_scourge_strike_script : public SpellScript
 
     void HandleScriptEffect(SpellEffIndex /*effIndex*/)
     {
-        Unit* caster = GetCaster();
-        Unit* target = GetHitUnit();
+        // Frost Fever and Blood Plague, then Crypt Fever and Ebon Plague
+        ExtendDiseases(SPELL_AURA_PERIODIC_DAMAGE);
+        ExtendDiseases(SPELL_AURA_LINKED);
+    }
 
-        Unit::AuraEffectList const& mPeriodic = target->GetAuraEffectsByType(SPELL_AURA_PERIODIC_DAMAGE);
-        for (Unit::AuraEffectList::const_iterator i = mPeriodic.begin(); i != mPeriodic.end(); ++i)
+    void ExtendDiseases(AuraType type)
+    {
+        Unit* caster = GetCaster();
+        for (AuraEffect const* aurEff : GetHitUnit()->GetAuraEffectsByType(type))
         {
-            AuraEffect const* aurEff = *i;
             SpellInfo const* spellInfo = aurEff->GetSpellInfo();
-            // Search Blood Plague and Frost Fever on target
-            if (spellInfo->SpellFamilyName == SPELLFAMILY_DEATHKNIGHT && (spellInfo->SpellFamilyFlags[2] & 0x2) &&
+            if (spellInfo->SpellFamilyName == SPELLFAMILY_DEATHKNIGHT && spellInfo->Dispel == DISPEL_DISEASE &&
                 aurEff->GetCasterGUID() == caster->GetGUID())
             {
                 uint32 countMin = aurEff->GetBase()->GetMaxDuration();

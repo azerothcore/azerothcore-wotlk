@@ -467,6 +467,22 @@ TEST_F(AuctionHandlerResultsTest, SellMoreThanTheStackGetsTriedToSplitMoreThanCo
     EXPECT_EQ(item->GetCount(), 5u);
 }
 
+// A bank item can be put up for auction only while a banker is in range.
+TEST_F(AuctionHandlerResultsTest, SellBankItemWithoutBankerGetsItemNotFound)
+{
+    Item* item = AddItemToBackpack(1);
+    ASSERT_NE(item, nullptr);
+    Actor->SwapItem(item->GetPos(), uint16((INVENTORY_SLOT_BAG_0 << 8) | BANK_SLOT_ITEM_START));
+    ASSERT_EQ(Actor->GetItemByPos(INVENTORY_SLOT_BAG_0, BANK_SLOT_ITEM_START), item);
+    AuctionResultCapture::Sent.clear();
+
+    SendSellItem(item, 1);
+
+    WorldPacket& packet = Result(0, AUCTION_SELL_ITEM, ERR_AUCTION_ITEM_NOT_FOUND);
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_EQ(Actor->GetItemByPos(INVENTORY_SLOT_BAG_0, BANK_SLOT_ITEM_START), item);
+}
+
 // The client lets the owner cancel with 5% of the bid; the server charges the house cut (15% at a neutral house).
 // Short of the cut, the owner gets "You don't have enough money." and the auction stays listed.
 TEST_F(AuctionHandlerResultsTest, CancelWithoutTheCutGetsNotEnoughMoney)

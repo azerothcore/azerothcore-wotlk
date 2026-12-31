@@ -15,11 +15,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "GameObject.h"
 #include "InstanceMapScript.h"
-#include "scarletmonastery.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
+#include "scarletmonastery.h"
 
 enum AshbringerEventMisc
 {

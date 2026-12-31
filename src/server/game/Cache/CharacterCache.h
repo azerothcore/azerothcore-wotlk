@@ -65,6 +65,11 @@ class AC_GAME_API CharacterCache
         void UpdateCharacterGroup(ObjectGuid const& guid, ObjectGuid groupGUID);
         void ClearCharacterGroup(ObjectGuid const& guid) { UpdateCharacterGroup(guid, ObjectGuid::Empty); };
 
+        // A character creation holds its name from its last name check until the character is in the cache.
+        // Returns false when a character or another creation already has the name.
+        [[nodiscard]] bool ReserveCharacterName(std::string const& name);
+        void ReleaseCharacterName(std::string const& name);
+
         [[nodiscard]] ObjectGuid GetCharacterGuidByName(std::string const& name) const;
         bool GetCharacterNameByGuid(ObjectGuid guid, std::string& name) const;
         [[nodiscard]] uint32 GetCharacterTeamByGuid(ObjectGuid guid) const;

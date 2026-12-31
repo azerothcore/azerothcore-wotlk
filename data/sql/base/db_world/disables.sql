@@ -73,6 +73,7 @@ INSERT INTO `disables` VALUES
 (0,28111,64,'','','Feugen Tesla Visual - Ignore LoS'),
 (0,28170,8,'','','Spell for deprecated item'),
 (0,28395,64,'','','Ignore LoS for Communique Timer, Necropolis'),
+(0,28524,64,'','','Sapphiron: ignore LOS for Frost Breath, checked by spell_sapphiron_frost_explosion'),
 (0,29916,64,'','','Disable LOS for Quest Little Morsels (9440)'),
 (0,29917,64,'','','Disable LOS for Quest Little Morsels (9440)'),
 (0,31696,64,'','','Ignore LOS on Thane'),
@@ -128,6 +129,7 @@ INSERT INTO `disables` VALUES
 (0,55095,64,'','','Disable LOS for Frost Fever'),
 (0,56091,64,'','','Disable LOS for EoE'),
 (0,56092,64,'','','Disable LOS for EoE'),
+(0,56161,64,'','','Glyph of Prayer of Healing - Ignore LOS'),
 (0,56711,64,'','','Disable LOS for Image Channel'),
 (0,56713,64,'','','Disable LOS for Image Channel'),
 (0,56940,64,'','','Disable LOS check for Thorim Story Kill Credit'),
@@ -147,8 +149,9 @@ INSERT INTO `disables` VALUES
 (0,62017,64,'','','Disable LOS for Thorim'),
 (0,63675,64,'','','Disable LOS for Improved Devouring Plague'),
 (0,64098,64,'','','Disable LOS for Thorim'),
-(0,66326,7,'','',''),
-(0,66327,7,'','',''),
+(0,64203,64,'','','XT-002: ignore LOS for Void Zone'),
+(0,64210,64,'','','XT-002: ignore LOS for Life Spark'),
+(0,64235,64,'','','XT-002: ignore LOS for Void Zone (25)'),
 (0,69240,64,'','','Vile Gas LOS (Putricide uses it during Rotface fight)'),
 (0,69244,64,'','','Vile Gas LOS (Putricide uses it during Rotface fight)'),
 (0,69248,64,'','','Vile Gas LOS (Putricide uses it during Rotface fight)'),
@@ -916,7 +919,27 @@ INSERT INTO `disables` VALUES
 (4,13203,0,'','',''),
 (4,13204,0,'','',''),
 (4,13206,0,'','',''),
+(7,178364,0,'','','Alterac Valley: Horde Banner (graveyard) - ignore LoS'),
+(7,178365,0,'','','Alterac Valley: Alliance Banner (graveyard) - ignore LoS'),
+(7,178925,0,'','','Alterac Valley: Alliance Banner (tower) - ignore LoS'),
+(7,178927,0,'','','Alterac Valley: Alliance Tower Banner (big) - ignore LoS'),
+(7,178940,0,'','','Alterac Valley: Contested Banner (Alliance tower) - ignore LoS'),
+(7,178943,0,'','','Alterac Valley: Horde Banner (tower) - ignore LoS'),
+(7,178955,0,'','','Alterac Valley: Horde Tower Banner (big) - ignore LoS'),
+(7,179044,0,'','','Alterac Valley: Snowfall Alliance Banner - ignore LoS'),
+(7,179064,0,'','','Alterac Valley: Snowfall Horde Banner - ignore LoS'),
+(7,179286,0,'','','Alterac Valley: Contested Banner (Alliance graveyard) - ignore LoS'),
+(7,179287,0,'','','Alterac Valley: Contested Banner (Horde graveyard) - ignore LoS'),
+(7,179424,0,'','','Alterac Valley: Snowfall Alliance Pre-Banner - ignore LoS'),
+(7,179425,0,'','','Alterac Valley: Snowfall Horde Pre-Banner - ignore LoS'),
+(7,179435,0,'','','Alterac Valley: Contested Banner (Horde tower) - ignore LoS'),
+(7,179436,0,'','','Alterac Valley: Horde Tower Pre-Banner - ignore LoS'),
+(7,179446,0,'','','Alterac Valley: Alliance Tower Pre-Banner - ignore LoS'),
+(7,180418,0,'','','Alterac Valley: Snowfall Banner - ignore LoS'),
 (7,180619,0,'0','0','Ignore LoS by Ossirian Crystal'),
+(7,184380,0,'','','Eye of the Storm: Visual Banner (Horde) - ignore LoS'),
+(7,184381,0,'','','Eye of the Storm: Visual Banner (Alliance) - ignore LoS'),
+(7,184382,0,'','','Eye of the Storm: Visual Banner (Neutral) - ignore LoS'),
 (7,185206,0,'','',''),
 (7,185213,0,'','',''),
 (7,185214,0,'','',''),
@@ -930,6 +953,9 @@ INSERT INTO `disables` VALUES
 (7,186692,0,'','',''),
 (7,186693,0,'','',''),
 (7,188678,0,'','',''),
+(7,191311,0,'','','Strand of the Ancients: Flagpole - ignore LoS'),
+(7,195131,0,'','','Isle of Conquest: Flagpole - ignore LoS'),
+(7,195439,0,'','','Isle of Conquest: Flagpole - ignore LoS'),
 (7,201716,0,'','','');
 /*!40000 ALTER TABLE `disables` ENABLE KEYS */;
 UNLOCK TABLES;
@@ -942,4 +968,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:39:46
+-- Dump completed on 2026-12-27  1:37:33

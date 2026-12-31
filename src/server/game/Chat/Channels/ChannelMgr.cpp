@@ -23,6 +23,7 @@
 #include "Tokenize.h"
 #include "VoiceChatMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <cctype>
 

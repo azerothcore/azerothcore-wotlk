@@ -18,6 +18,7 @@
 #include "AchievementCriteriaScript.h"
 #include "CombatAI.h"
 #include "CreatureScript.h"
+#include "ObjectAccessor.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"

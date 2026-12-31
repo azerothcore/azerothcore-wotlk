@@ -50,15 +50,11 @@ namespace Movement
         bool cyclic{false};
         float initialOrientation{0};
 
-        enum
-        {
-            // could be modified, affects segment length evaluation precision
-            // lesser value saves more performance in cost of lover precision
-            // minimal value is 1
-            // client's value is 20, blizzs use 2-3 steps to compute length
-            STEPS_PER_SEGMENT = 3
-        };
-        static_assert(STEPS_PER_SEGMENT > 0, "shouldn't be lesser than 1");
+        // could be modified, affects segment length evaluation precision
+        // lesser value saves more performance in cost of lover precision
+        // minimal value is 1
+        // client's value is 20, blizzs use 2-3 steps to compute length
+        index_type stepsPerSegment{3};
 
     protected:
         void EvaluateLinear(index_type, float, Vector3&) const;
@@ -128,6 +124,8 @@ namespace Movement
         }
 
         void clear();
+
+        void set_steps_per_segment(index_type newStepsPerSegment) { stepsPerSegment = newStepsPerSegment; }
 
         /** Calculates distance between [i; i+1] points, assumes that index i is in bounds. */
         [[nodiscard]] float SegLength(index_type i) const { return (this->*seglengths[m_mode])(i);}

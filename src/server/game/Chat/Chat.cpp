@@ -29,6 +29,7 @@
 #include "ScriptMgr.h"
 #include "Tokenize.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
@@ -520,6 +521,11 @@ bool ChatHandler::HasSession() const
         return false;
 
     return true;
+}
+
+void ChatHandler::UseSessionOf(Player const* player)
+{
+    m_session = player->GetSession();
 }
 
 void ChatHandler::DoForAllValidSessions(std::function<void(Player*)> exec)

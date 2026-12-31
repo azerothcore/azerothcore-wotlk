@@ -18,12 +18,15 @@ import (
 // Glyph of Pain Suppression (63248) lets Pain Suppression (33206) be cast while stunned. Seduction (6358) is a
 // stun aura with the charm mechanic, which the usable-while-stunned check rejected, so a glyphed priest still
 // got "Can't do that while stunned".
-// Oracle: Pain Suppression cast result while seduced: STUNNED without the glyph, SMSG_SPELL_GO with it.
+// Oracle: Pain Suppression cast result while seduced: PREVENTED_BY_MECHANIC without the glyph (the client names the
+// charm mechanic of Seduction), SMSG_SPELL_GO with it.
 
 const (
 	painSuppressionSpell     = uint32(33206)
 	painSuppressionGlyph     = uint32(63248)
 	painSuppressionSeduction = uint32(6358)
+
+	failPreventedByMechanic = uint8(147) // SPELL_FAILED_PREVENTED_BY_MECHANIC
 )
 
 // painSuppressionWhileSeduced seduces the priest, casts Pain Suppression on itself and lifts the Seduction.
@@ -55,14 +58,14 @@ func TestAC_21975_GlyphedPainSuppressionWhileSeduced(t *testing.T) {
 	_ = priest.World.SetTarget(priest.GUID)
 	priest.FlushWorld(t)
 
-	t.Run("WithoutGlyphStunned", func(t *testing.T) {
+	t.Run("WithoutGlyphPrevented", func(t *testing.T) {
 		res := painSuppressionWhileSeduced(t, priest)
 		reason := e2eharness.SpellFailReasonName(res.FailReason)
 		t.Logf("Pain Suppression %d while seduced, no glyph: success=%v reason=%s",
 			painSuppressionSpell, res.Success, reason)
-		if res.Success || reason != "STUNNED" {
-			e2eharness.Assertf(t, "unglyphed Pain Suppression while seduced: success=%v reason=%s, want STUNNED",
-				res.Success, reason)
+		if res.Success || res.FailReason != failPreventedByMechanic {
+			e2eharness.Assertf(t, "unglyphed Pain Suppression while seduced: success=%v reason=%s, want %s",
+				res.Success, reason, e2eharness.SpellFailReasonName(failPreventedByMechanic))
 		}
 		t.Logf("PASS Seduction blocks Pain Suppression without the glyph")
 	})

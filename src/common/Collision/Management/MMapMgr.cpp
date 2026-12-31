@@ -23,11 +23,26 @@
 
 namespace MMAP
 {
+    namespace
+    {
+        std::string NormalizeDataDir(std::string_view dataPath)
+        {
+            std::string dir = dataPath.empty()
+                ? sConfigMgr->GetOption<std::string>("DataDir", ".")
+                : std::string(dataPath);
+
+            while (dir.size() > 1 && (dir.back() == '/' || dir.back() == '\\'))
+                dir.pop_back();
+
+            return dir;
+        }
+    }
+
     // ######################## MMapMgr ########################
-    std::shared_ptr<dtNavMesh> MMapMgr::LoadNavMesh(uint32 mapId)
+    std::shared_ptr<dtNavMesh> MMapMgr::LoadNavMesh(uint32 mapId, std::string_view dataPath)
     {
         // load and init dtNavMesh - read parameters from file
-        std::string fileName = Acore::StringFormat(MAP_FILE_NAME_FORMAT, sConfigMgr->GetOption<std::string>("DataDir", "."), mapId);
+        std::string fileName = Acore::StringFormat(MAP_FILE_NAME_FORMAT, NormalizeDataDir(dataPath), mapId);
 
         FILE* file = fopen(fileName.c_str(), "rb");
         if (!file)
@@ -65,10 +80,10 @@ namespace MMAP
         return uint32(x << 16 | y);
     }
 
-    bool MMapMgr::LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y)
+    bool MMapMgr::LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y, std::string_view dataPath)
     {
         // load this tile :: mmaps/MMMXXYY.mmtile
-        std::string fileName = Acore::StringFormat(TILE_FILE_NAME_FORMAT, sConfigMgr->GetOption<std::string>("DataDir", "."), mapId, x, y);
+        std::string fileName = Acore::StringFormat(TILE_FILE_NAME_FORMAT, NormalizeDataDir(dataPath), mapId, x, y);
         FILE* file = fopen(fileName.c_str(), "rb");
         if (!file)
         {

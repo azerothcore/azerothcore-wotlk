@@ -20,10 +20,13 @@
 
 #include "ByteBuffer.h"
 #include "Define.h"
+#include <array>
+#include <cstddef>
 #include <deque>
 #include <functional>
 #include <list>
 #include <set>
+#include <string>
 #include <unordered_set>
 #include <vector>
 
@@ -268,17 +271,38 @@ class PackedGuid
     friend ByteBuffer& operator<<(ByteBuffer& buf, PackedGuid const& guid);
 
     public:
-        explicit PackedGuid() : _packedGuid(PACKED_GUID_MIN_BUFFER_SIZE) { _packedGuid.appendPackGUID(0); }
-        explicit PackedGuid(uint64 guid) : _packedGuid(PACKED_GUID_MIN_BUFFER_SIZE) { _packedGuid.appendPackGUID(guid); }
-        explicit PackedGuid(ObjectGuid guid) : _packedGuid(PACKED_GUID_MIN_BUFFER_SIZE) { _packedGuid.appendPackGUID(guid.GetRawValue()); }
+        explicit PackedGuid() = default;
+        explicit PackedGuid(uint64 guid) { Set(guid); }
+        explicit PackedGuid(ObjectGuid guid) { Set(guid.GetRawValue()); }
 
-        void Set(uint64 guid) { _packedGuid.wpos(0); _packedGuid.appendPackGUID(guid); }
-        void Set(ObjectGuid const& guid) { _packedGuid.wpos(0); _packedGuid.appendPackGUID(guid.GetRawValue()); }
+        void Set(uint64 guid)
+        {
+            uint8 mask = 0;
+            uint8 size = 1;
+            for (uint8 i = 0; i < 8 && guid != 0; ++i)
+            {
+                uint8 byte = static_cast<uint8>(guid & 0xFF);
+                if (byte)
+                {
+                    mask |= static_cast<uint8>(1u << i);
+                    _packedGuid[size] = byte;
+                    ++size;
+                }
 
-        [[nodiscard]] std::size_t size() const { return _packedGuid.size(); }
+                guid >>= 8;
+            }
+
+            _packedGuid[0] = mask;
+            _packedSize = size;
+        }
+
+        void Set(ObjectGuid const& guid) { Set(guid.GetRawValue()); }
+
+        [[nodiscard]] std::size_t size() const { return _packedSize; }
 
     private:
-        ByteBuffer _packedGuid;
+        std::array<uint8, PACKED_GUID_MIN_BUFFER_SIZE> _packedGuid{};
+        uint8 _packedSize{1};
 };
 
 class ObjectGuidGeneratorBase

@@ -17,6 +17,7 @@
 
 #include "ScriptedEscortAI.h"
 #include "Group.h"
+#include "MoveSpline.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 
@@ -260,6 +261,7 @@ void npc_escortAI::UpdateAI(uint32 diff)
                     if (m_bCanInstantRespawn)
                     {
                         me->setDeathState(DeathState::JustDied);
+                        me->DestroyForVisiblePlayers(false);
                         me->Respawn();
                     }
                     else
@@ -300,6 +302,7 @@ void npc_escortAI::UpdateAI(uint32 diff)
                 if (m_bCanInstantRespawn)
                 {
                     me->setDeathState(DeathState::JustDied);
+                    me->DestroyForVisiblePlayers(false);
                     me->Respawn();
                 }
                 else

@@ -189,10 +189,9 @@ void ScriptMgr::OnCreatureUpdate(Creature* creature, uint32 diff)
         script->OnAllCreatureUpdate(creature, diff);
     });
 
-    if (auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(creature->GetScriptId()))
-    {
-        tempScript->OnUpdate(creature, diff);
-    }
+    if (uint32 const scriptId = creature->GetScriptId())
+        if (auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(scriptId))
+            tempScript->OnUpdate(creature, diff);
 }
 
 CreatureScript::CreatureScript(char const* name)

@@ -15,10 +15,20 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "PlayerSettings.h"
+#include "CharacterDatabase.h"
+#include "DatabaseEnv.h"
 #include "Player.h"
 #include "StringConvert.h"
 #include "Tokenize.h"
-#include "CharacterDatabase.h"
+#include "World.h"
+#include "WorldConfig.h"
+#include <atomic>
+#include <fmt/format.h>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 /*********************************************************/
 /***              PLAYER SETTINGS SYSTEM               ***/
@@ -48,11 +58,15 @@ namespace PlayerSettingsStore
         if (settings.empty())
             return "";
 
-        std::ostringstream data;
-        data << settings[0].value << ' ';
-        for (size_t i = 1; i < settings.size(); ++i)
-            data << settings[i].value << ' ';
-        return data.str();
+        fmt::memory_buffer buf;
+        for (PlayerSetting const& setting : settings)
+        {
+            fmt::format_int formatted(setting.value);
+            buf.append(formatted.data(), formatted.data() + formatted.size());
+            buf.push_back(' ');
+        }
+
+        return std::string(buf.data(), buf.size());
     }
 
     // helper: load a single source row for a player and parse to vector
@@ -110,6 +124,7 @@ CharacterDatabasePreparedStatement* PlayerSettingsStore::PrepareReplaceStatement
 void Player::_LoadCharacterSettings(PreparedQueryResult result)
 {
     m_charSettingsMap.clear();
+    _dirtyCharSettings.clear();
 
     if (!sWorld->getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED))
         return;
@@ -143,16 +158,38 @@ PlayerSetting Player::GetPlayerSetting(std::string const& source, uint32 index)
 
 void Player::_SavePlayerSettings(CharacterDatabaseTransaction trans)
 {
-    if (!sWorld->getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED))
+    if (!sWorld->getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED) || _dirtyCharSettings.empty())
         return;
 
-    for (auto const& [source, settings] : m_charSettingsMap)
+    std::vector<std::pair<std::shared_ptr<std::atomic<uint64>>, uint64>> pendingAcks;
+
+    for (auto& [source, state] : _dirtyCharSettings)
     {
-        if (settings.empty())
+        uint64 const savedGen = state.SavedGen ? state.SavedGen->load(std::memory_order_acquire) : 0;
+        if (state.DirtyGen == savedGen)
             continue;
 
-        CharacterDatabasePreparedStatement* stmt = PlayerSettingsStore::PrepareReplaceStatement(GetGUID().GetCounter(), source, settings);
+        auto mapIt = m_charSettingsMap.find(source);
+        if (mapIt == m_charSettingsMap.end() || mapIt->second.empty())
+            continue;
+
+        CharacterDatabasePreparedStatement* stmt =
+            PlayerSettingsStore::PrepareReplaceStatement(GetGUID().GetCounter(), source, mapIt->second);
         trans->Append(stmt);
+
+        if (!state.SavedGen)
+            state.SavedGen = std::make_shared<std::atomic<uint64>>(0);
+
+        pendingAcks.emplace_back(state.SavedGen, state.DirtyGen);
+    }
+
+    if (!pendingAcks.empty())
+    {
+        trans->AddAfterCommit([acks = std::move(pendingAcks)]
+        {
+            for (auto const& [savedGen, saveGen] : acks)
+                savedGen->store(saveGen, std::memory_order_release);
+        });
     }
 }
 
@@ -168,13 +205,25 @@ void Player::UpdatePlayerSetting(std::string const& source, uint32 index, uint32
         settings[index].value = value;
 
         m_charSettingsMap.emplace(source, std::move(settings));
+        ++_dirtyCharSettings[source].DirtyGen;
     }
     else
     {
         PlayerSettingVector& settings = it->second;
+        bool changed = false;
         if (settings.size() < requiredSize)
+        {
             settings.resize(requiredSize); // new elements default to zero
+            changed = true;
+        }
 
-        settings[index].value = value;
+        if (settings[index].value != value)
+        {
+            settings[index].value = value;
+            changed = true;
+        }
+
+        if (changed)
+            ++_dirtyCharSettings[source].DirtyGen;
     }
 }

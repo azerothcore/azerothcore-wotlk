@@ -343,12 +343,7 @@ public:
     [[nodiscard]] uint32 GetMaxLevel() const          { return m_LevelMax; }
 
     [[nodiscard]] bool isTemplate() const             { return m_IsTemplate; }
-    [[nodiscard]] bool isMaxLevel() const
-    {
-        // NOTE: this only works when the BG is not a template but the real BG
-        auto maxPlayerLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
-        return GetMinLevel() <= maxPlayerLevel && maxPlayerLevel <= GetMaxLevel();
-    }
+    [[nodiscard]] bool isMaxLevel() const;
 
     [[nodiscard]] uint32 GetMaxPlayersPerTeam() const { return m_MaxPlayersPerTeam; }
     [[nodiscard]] uint32 GetMinPlayersPerTeam() const;
@@ -411,7 +406,7 @@ public:
     [[nodiscard]] SpectatorList const& GetSpectators() const { return m_Spectators; }
     void AddToBeTeleported(ObjectGuid spectator, ObjectGuid participant) { m_ToBeTeleported[spectator] = participant; }
     void RemoveToBeTeleported(ObjectGuid spectator) { ToBeTeleportedMap::iterator itr = m_ToBeTeleported.find(spectator); if (itr != m_ToBeTeleported.end()) m_ToBeTeleported.erase(itr); }
-    void SpectatorsSendPacket(WorldPacket& data);
+    void SpectatorsSendPacket(WorldPacket const& data);
 
     [[nodiscard]] bool isArena() const        { return m_IsArena; }
     [[nodiscard]] bool isBattleground() const { return !m_IsArena; }

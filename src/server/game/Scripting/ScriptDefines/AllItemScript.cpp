@@ -16,6 +16,7 @@
  */
 
 #include "AllItemScript.h"
+#include "Item.h"
 #include "ItemScript.h"
 #include "ScriptMgr.h"
 #include "ScriptMgrMacros.h"

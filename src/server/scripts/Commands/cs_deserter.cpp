@@ -22,10 +22,12 @@
 * This file contains the CommandScripts for all deserter sub-commands
 */
 
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
 #include "GroupMgr.h"
 #include "Language.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "SpellAuras.h"

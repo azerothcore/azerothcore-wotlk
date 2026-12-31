@@ -16,6 +16,7 @@
  */
 
 #include "AccountMgr.h"
+#include "ArenaSpectator.h"
 #include "ArenaTeamMgr.h"
 #include "BattlegroundMgr.h"
 #include "CellImpl.h"
@@ -40,10 +41,12 @@
 #include "MiscPackets.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "PacketLog.h"
 #include "Pet.h"
 #include "Player.h"
 #include "PlayerCommand.h"
+#include "PlayerMovementMgr.h"
 #include "PoolMgr.h"
 #include "RBAC.h"
 #include "Realm.h"
@@ -54,6 +57,7 @@
 #include "Tokenize.h"
 #include "Transport.h"
 #include "WeatherMgr.h"
+#include "WorldConfig.h"
 #include "WorldSessionMgr.h"
 #include <unordered_set>
 
@@ -284,7 +288,7 @@ public:
                 break;
             }
 
-            if (!plr->IsInWorld() || !plr->FindMap() || plr->IsBeingTeleported())
+            if (!plr->IsInWorld() || !plr->FindMap() || plr->GetMovementMgr().IsBeingTeleported())
             {
                 error = 2;
                 break;
@@ -494,7 +498,8 @@ public:
         auto SetCommentatorMod = [&](bool enable)
         {
             handler->SendNotification(enable ? "Commentator mode on" : "Commentator mode off");
-            session->GetPlayer()->SetCommentator(enable);
+            // The command also gives the commentator camera outside arenas.
+            ArenaSpectator::SetCommentatorMode(session->GetPlayer(), enable, enable);
         };
 
         if (!enableArg)
@@ -858,7 +863,7 @@ public:
                 _player->CleanupAfterTaxiFlight();
             }
             else // save only in non-flight case
-                _player->SaveRecallPosition();
+                _player->GetMovementMgr().SaveRecallPosition();
 
             if (Transport* transport = targetPlayer->GetTransport())
             {
@@ -884,12 +889,12 @@ public:
 
                 transport->AddPassenger(_player, false);
 
-                if (_player->TeleportTo(transport->GetMapId(), worldX, worldY, worldZ + 0.25f, worldO, TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_GM_MODE, targetPlayer))
+                if (_player->GetMovementMgr().TeleportTo(transport->GetMapId(), worldX, worldY, worldZ + 0.25f, worldO, TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_GM_MODE, targetPlayer))
                     _player->SetPhaseMask(targetPlayer->GetPhaseMask() | 1, false);
             }
             else
             {
-                if (_player->TeleportTo(targetPlayer->GetMapId(), targetPlayer->GetPositionX(), targetPlayer->GetPositionY(), targetPlayer->GetPositionZ() + 0.25f, _player->GetOrientation(), TELE_TO_GM_MODE, targetPlayer))
+                if (_player->GetMovementMgr().TeleportTo(targetPlayer->GetMapId(), targetPlayer->GetPositionX(), targetPlayer->GetPositionY(), targetPlayer->GetPositionZ() + 0.25f, _player->GetOrientation(), TELE_TO_GM_MODE, targetPlayer))
                     _player->SetPhaseMask(targetPlayer->GetPhaseMask() | 1, false);
             }
         }
@@ -922,10 +927,10 @@ public:
             // save only in non-flight case
             else
             {
-                _player->SaveRecallPosition();
+                _player->GetMovementMgr().SaveRecallPosition();
             }
 
-            _player->TeleportTo(map, x, y, z, _player->GetOrientation());
+            _player->GetMovementMgr().TeleportTo(map, x, y, z, _player->GetOrientation());
         }
 
         return true;
@@ -1168,7 +1173,7 @@ public:
             SpellHistory::Clock::time_point const now = GameTime::GetSystemTime();
             target->GetSpellHistory()->ResetCooldowns([spellId, spellCategory, familyName, &itemCategories, now](SpellHistory::CooldownStorageType::iterator itr) -> bool
             {
-                if (itr->first == spellId)
+                if (itr->first.SpellId == spellId)
                     return true;
 
                 // A holder whose category hold ended keeps its own, longer cooldown
@@ -1179,7 +1184,7 @@ public:
                 if (!blocksSpell)
                     return false;
 
-                SpellInfo const* holderInfo = sSpellMgr->GetSpellInfo(itr->first);
+                SpellInfo const* holderInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
                 return holderInfo && holderInfo->SpellFamilyName == familyName;
             }, true);
             handler->PSendSysMessage(LANG_REMOVE_COOLDOWN, spell.value()->Id, target == handler->GetSession()->GetPlayer() ? handler->GetAcoreString(LANG_YOU) : nameLink);
@@ -1235,7 +1240,7 @@ public:
             return false;
         }
 
-        if (targetPlayer->IsBeingTeleported())
+        if (targetPlayer->GetMovementMgr().IsBeingTeleported())
         {
             handler->SendErrorMessage(LANG_IS_TELEPORTED, handler->playerLink(target->GetName()));
             return false;
@@ -1248,7 +1253,7 @@ public:
             targetPlayer->CleanupAfterTaxiFlight();
         }
 
-        targetPlayer->TeleportTo(targetPlayer->m_recallMap, targetPlayer->m_recallX, targetPlayer->m_recallY, targetPlayer->m_recallZ, targetPlayer->m_recallO);
+        targetPlayer->GetMovementMgr().TeleportTo(targetPlayer->GetMovementMgr().GetRecallPosition());
         return true;
     }
 
@@ -1395,7 +1400,7 @@ public:
 
         if (location->empty() || *location == "inn")
         {
-            player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
+            player->GetMovementMgr().TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
             return true;
         }
 
@@ -1407,7 +1412,7 @@ public:
 
         if (*location == "startzone")
         {
-            player->TeleportTo(player->GetStartPosition());
+            player->GetMovementMgr().TeleportTo(player->GetStartPosition());
             return true;
         }
 
@@ -1488,7 +1493,9 @@ public:
         }
 
         Player* player = handler->GetSession()->GetPlayer();
-        uint32 zone_id = player->GetZoneId();
+        uint32 zone_id = 0;
+        uint32 area_id = 0;
+        player->GetZoneAndAreaId(zone_id, area_id);
 
         GraveyardStruct const* graveyard = sGraveyard->GetClosestGraveyard(player, teamId);
 
@@ -1496,7 +1503,14 @@ public:
         {
             uint32 graveyardId = graveyard->ID;
 
-            GraveyardData const* data = sGraveyard->FindGraveyardData(graveyardId, zone_id);
+            uint32 linkedId = area_id;
+            GraveyardData const* data = sGraveyard->FindGraveyardData(graveyardId, linkedId);
+            if (!data || !data->IsNeutralOrFriendlyToTeam(teamId))
+            {
+                linkedId = zone_id;
+                data = sGraveyard->FindGraveyardData(graveyardId, linkedId);
+            }
+
             if (!data)
             {
                 handler->SendErrorMessage(LANG_COMMAND_GRAVEYARDERROR, graveyardId);
@@ -1518,7 +1532,7 @@ public:
                 team_name = handler->GetAcoreString(LANG_COMMAND_GRAVEYARD_ALLIANCE);
             }
 
-            handler->PSendSysMessage(LANG_COMMAND_GRAVEYARDNEAREST, graveyardId, team_name, zone_id);
+            handler->PSendSysMessage(LANG_COMMAND_GRAVEYARDNEAREST, graveyardId, team_name, linkedId);
         }
         else
         {

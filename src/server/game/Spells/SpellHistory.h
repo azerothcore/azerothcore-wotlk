@@ -22,6 +22,9 @@
 #include "GameTime.h"
 #include "Optional.h"
 #include "SharedDefines.h"
+#include <atomic>
+#include <map>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -49,7 +52,21 @@ public:
         uint32 SpectatorDuration = 0; // cooldown length announced to arena spectators, 0 when not announced
     };
 
-    typedef std::unordered_map<uint32 /*spellId*/, CooldownEntry> CooldownStorageType;
+    // Keyed as the client keys them: by spell and, for a use-spell item enchantment, by the item entry that owns it.
+    // The item is 0 for the cooldown of the spell itself.
+    struct SpellCooldownKey
+    {
+        uint32 SpellId = 0;
+        uint32 ItemId = 0;
+
+        bool operator<(SpellCooldownKey const& other) const
+        {
+            return SpellId != other.SpellId ? SpellId < other.SpellId : ItemId < other.ItemId;
+        }
+    };
+
+    // Ordered: a spell's entries stay adjacent for the per-spell resets
+    typedef std::map<SpellCooldownKey, CooldownEntry> CooldownStorageType;
     // Keyed by CategoryKey: unrelated spells share category ids across spell families and between item and spell sources
     typedef std::unordered_map<uint64 /*CategoryKey*/, CooldownEntry*> CategoryCooldownStorageType;
     typedef std::unordered_map<uint32 /*categoryId*/, Clock::time_point> GlobalCooldownStorageType;
@@ -79,15 +96,19 @@ public:
     void SendCooldownEvent(SpellInfo const* spellInfo, uint32 itemId = 0, Spell* spell = nullptr, bool startCooldown = true);
 
     template<class Type, class Period>
-    void AddCooldown(uint32 spellId, uint32 itemId, std::chrono::duration<Type, Period> cooldownDuration)
+    void AddCooldown(uint32 spellId, uint32 itemId, std::chrono::duration<Type, Period> cooldownDuration,
+        bool perItemCooldown = false)
     {
         Clock::time_point now = GameTime::GetSystemTime();
-        AddCooldown(spellId, itemId, now + std::chrono::duration_cast<Clock::duration>(cooldownDuration), 0, now);
+        AddCooldown(spellId, itemId, now + std::chrono::duration_cast<Clock::duration>(cooldownDuration), 0, now,
+            false, perItemCooldown);
     }
 
-    void AddCooldown(uint32 spellId, uint32 itemId, Clock::time_point cooldownEnd, uint32 categoryId, Clock::time_point categoryEnd, bool onHold = false);
+    // perItemCooldown blocks only the item entry that owns the cooldown
+    void AddCooldown(uint32 spellId, uint32 itemId, Clock::time_point cooldownEnd, uint32 categoryId,
+        Clock::time_point categoryEnd, bool onHold = false, bool perItemCooldown = false);
     // Announces a player's cooldown to arena spectators when its length is in the range they track
-    void AnnounceToSpectators(uint32 spellId, uint32 durationMs);
+    void AnnounceToSpectators(SpellCooldownKey const& key, uint32 durationMs);
     void ModifyCooldown(uint32 spellId, int32 cooldownModMs);
     void ResetCooldown(uint32 spellId, bool update = false);
     void ResetCooldown(CooldownStorageType::iterator& itr, bool update = false);
@@ -100,7 +121,10 @@ public:
         {
             if (predicate(itr))
             {
-                resetCooldowns.push_back(itr->first);
+                // a spell held by several items is cleared once; its entries are adjacent
+                if (resetCooldowns.empty() || resetCooldowns.back() != int32(itr->first.SpellId))
+                    resetCooldowns.push_back(int32(itr->first.SpellId));
+
                 ResetCooldown(itr, false);
             }
             else
@@ -114,12 +138,12 @@ public:
     void ResetAllCooldowns();
     [[nodiscard]] bool HasCooldown(SpellInfo const* spellInfo, uint32 itemId = 0, bool ignoreCategoryCooldown = false) const;
     [[nodiscard]] bool HasCooldown(uint32 spellId, uint32 itemId = 0, bool ignoreCategoryCooldown = false) const;
-    // True only when the spell's own cooldown was started by a use of this item
     [[nodiscard]] bool HasItemCooldown(uint32 spellId, uint32 itemId) const;
     [[nodiscard]] uint32 GetRemainingCooldown(SpellInfo const* spellInfo, uint32 itemId = 0) const;
     [[nodiscard]] uint32 GetRemainingCooldown(uint32 spellId) const;
 
     // School lockouts
+    void SetSchoolLockout(SpellSchoolMask schoolMask, uint32 lockoutTime); // only the lock, without the cooldowns
     void LockSpellSchool(SpellSchoolMask schoolMask, uint32 lockoutTime);
     [[nodiscard]] bool IsSchoolLocked(SpellSchoolMask schoolMask) const;
     void ResetSchoolLockouts();
@@ -127,10 +151,14 @@ public:
     // Global cooldown
     [[nodiscard]] bool HasGlobalCooldown(SpellInfo const* spellInfo) const;
     [[nodiscard]] uint32 GetRemainingGlobalCooldown(SpellInfo const* spellInfo) const;
-    void AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration, Optional<Clock::time_point> earliestStart = {});
+    Clock::time_point AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration,
+        Optional<Clock::time_point> earliestStart = {});
+    // End of the running global cooldown, zero if there never was one
+    [[nodiscard]] Clock::time_point GetGlobalCooldownEnd(SpellInfo const* spellInfo) const;
     void CancelGlobalCooldown(SpellInfo const* spellInfo);
 
     static void GetCooldownDurations(SpellInfo const* spellInfo, uint32 itemId, int32* cooldown, uint32* categoryId, int32* categoryCooldown);
+    [[nodiscard]] static bool IsCooldownStartedOnEvent(SpellInfo const* spellInfo, uint32 itemId);
 
     [[nodiscard]] CooldownStorageType const& GetSpellCooldowns() const { return _spellCooldowns; }
     [[nodiscard]] CooldownStorageType::size_type GetCooldownsSizeForPacket() const { return _spellCooldowns.size(); }
@@ -142,13 +170,27 @@ private:
     void SendClearCooldowns(std::vector<int32> const& cooldowns) const;
     void SendCreatureCooldowns(SpellInfo const* spellInfo, uint32 categoryId) const;
     [[nodiscard]] CooldownEntry const* GetBlockingCategoryCooldown(SpellInfo const* spellInfo, uint32 itemId) const;
+    // The cooldown of this spell for this item, then the cooldown of the spell itself
+    [[nodiscard]] CooldownEntry const* FindSpellCooldown(uint32 spellId, uint32 itemId) const;
+    // First entry of the spell's block, its own entry when it has one
+    [[nodiscard]] CooldownStorageType::iterator FirstCooldownOfSpell(uint32 spellId);
+    [[nodiscard]] CooldownStorageType::const_iterator FirstCooldownOfSpell(uint32 spellId) const;
     static uint64 CategoryKey(uint32 categoryId, uint32 spellId, uint32 itemId);
+    // The only way to add an entry: it flags the owner, or Unit::Update would never expire it
+    CooldownEntry& GetOrAddCooldown(SpellCooldownKey const& key);
     void LinkCategoryCooldown(CooldownEntry& entry);
     void UnlinkCategoryCooldown(CooldownEntry const& entry);
     CooldownStorageType::iterator EraseCooldown(CooldownStorageType::iterator itr)
     {
         UnlinkCategoryCooldown(itr->second);
+        ++_cooldownsDirtyGen;
         return _spellCooldowns.erase(itr);
+    }
+
+    [[nodiscard]] bool IsCooldownsDirty() const
+    {
+        uint64 const savedGen = _cooldownsSavedGen ? _cooldownsSavedGen->load(std::memory_order_acquire) : 0;
+        return _cooldownsDirtyGen != savedGen;
     }
 
     Unit* _owner;
@@ -157,6 +199,8 @@ private:
     CategoryCooldownStorageType _categoryCooldowns;
     Clock::time_point _schoolLockouts[MAX_SPELL_SCHOOL];
     GlobalCooldownStorageType _globalCooldowns;
+    uint64 _cooldownsDirtyGen{0};
+    std::shared_ptr<std::atomic<uint64>> _cooldownsSavedGen;
 
     template<class T>
     struct PersistenceHelper { };

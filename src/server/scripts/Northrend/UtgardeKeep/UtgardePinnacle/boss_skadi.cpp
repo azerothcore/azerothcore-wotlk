@@ -18,13 +18,14 @@
 #include "CombatAI.h"
 #include "CreatureScript.h"
 #include "GridNotifiers.h"
+#include "MoveSpline.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellAuras.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
-#include "Vehicle.h"
 #include "utgarde_pinnacle.h"
+#include "Vehicle.h"
 
 enum Spells
 {

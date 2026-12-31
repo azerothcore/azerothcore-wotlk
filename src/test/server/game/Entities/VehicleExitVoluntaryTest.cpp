@@ -84,6 +84,25 @@ namespace
         return exitByte;
     }
 
+    // The angle the passenger turns to at the end of its last monster move
+    std::optional<float> LastMonsterMoveFacing(CapturePlayer const* player)
+    {
+        std::optional<float> facing;
+        for (WorldPacket packet : player->SentPackets())
+        {
+            if (packet.GetOpcode() != SMSG_MONSTER_MOVE)
+                continue;
+
+            uint64 guid = 0;
+            packet.readPackGUID(guid);
+            packet.read_skip<uint8>();                // voluntary exit
+            packet.read_skip(3 * sizeof(float) + sizeof(uint32)); // position, spline id
+            if (packet.read<uint8>() == 4)                  // facing angle
+                facing = packet.read<float>();
+        }
+        return facing;
+    }
+
     class VehicleExitVoluntaryTest : public IntegrationTestFixture
     {
     protected:
@@ -325,4 +344,17 @@ TEST_F(VehicleExitVoluntaryTest, OnlyTheSplineMarkedVoluntaryCarriesTheFlag)
     _passenger->ClearSentPackets();
     Movement::MoveSplineInit(_passenger).Stop();
     EXPECT_EQ(LastMonsterMoveExitByte(_passenger), std::optional<uint8>(0));
+}
+
+// The exit position has the direction the passenger looks in, not the vehicle.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleExitVoluntaryTest, PassengerTurnsToTheDirectionOfTheExitPosition)
+{
+    BoardVehicle();
+    Position const exitPos(VehiclePos.GetPositionX() + 5.0f, VehiclePos.GetPositionY(), VehiclePos.GetPositionZ(), 2.5f);
+    _passenger->_ExitVehicle(&exitPos);
+
+    std::optional<float> const facing = LastMonsterMoveFacing(_passenger);
+    ASSERT_TRUE(facing.has_value()) << "no exit spline with an angle";
+    EXPECT_FLOAT_EQ(*facing, 2.5f);
 }

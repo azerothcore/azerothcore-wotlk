@@ -24,6 +24,7 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "GridNotifiersImpl.h"
 #include "GuildMgr.h"
@@ -43,6 +44,7 @@
 #include "SpellHistory.h"
 #include "Transport.h"
 #include "Warden.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <fstream>
 #include <map>
@@ -254,9 +256,29 @@ public:
         return true;
     }
 
-    static bool HandleDebugSendEquipErrorCommand(ChatHandler* handler, InventoryResult error)
+    static bool HandleDebugSendEquipErrorCommand(ChatHandler* handler, InventoryResult error, Optional<uint32> itemId)
     {
-        handler->GetPlayer()->SendEquipError(InventoryResult(error), nullptr, nullptr);
+        switch (error)
+        {
+            case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED:
+            case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED:
+            case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED:
+            {
+                ItemTemplate const* proto = itemId ? sObjectMgr->GetItemTemplate(*itemId) : nullptr;
+                if (!proto || !proto->ItemLimitCategory ||
+                    !sItemLimitCategoryStore.LookupEntry(proto->ItemLimitCategory))
+                {
+                    handler->SendErrorMessage(
+                        "InventoryResult {} requires an item id with a valid ItemLimitCategory.", uint32(error));
+                    return false;
+                }
+                break;
+            }
+            default:
+                break;
+        }
+
+        handler->GetPlayer()->SendEquipError(error, nullptr, nullptr, itemId.value_or(0));
         return true;
     }
 
@@ -819,7 +841,7 @@ public:
         player->GetSpellHistory()->AddCooldown(spell_id, *item_id, std::chrono::milliseconds(end_time));
 
         WorldPacket data;
-        player->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_NONE, spell_id, end_time);
+        player->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_INCLUDE_EVENT_COOLDOWNS, spell_id, end_time);
         player->SendDirectMessage(&data);
 
         return true;
@@ -946,19 +968,20 @@ public:
 
         // _multiSchoolModifiers
         {
-            auto& mods = mgr._multiSchoolModifiers;
-            handler->PSendSysMessage(" - Multi-school threat modifiers ({} entries):", mods.size());
-            for (auto const& pair : mods)
-                handler->PSendSysMessage(" |-- Mask 0x{:x}: {:.2f}%", uint32(pair.first), pair.second * 100.0f);
+            auto const& mods = mgr._multiSchoolModifiers;
+            handler->PSendSysMessage(" - Multi-school threat modifiers ({} entries):", mods ? mods->size() : 0);
+            if (mods)
+                for (auto const& pair : *mods)
+                    handler->PSendSysMessage(" |-- Mask 0x{:x}: {:.2f}%", uint32(pair.first), pair.second * 100.0f);
         }
 
-        // _redirectInfo
+        // _redirectState->Info
         {
-            auto const& redirectInfo = mgr._redirectInfo;
-            if (redirectInfo.empty())
+            if (!mgr._redirectState || mgr._redirectState->Info.empty())
                 handler->SendSysMessage(" - No redirects being applied");
             else
             {
+                auto const& redirectInfo = mgr._redirectState->Info;
                 handler->PSendSysMessage(" - {:02} redirects being applied:", redirectInfo.size());
                 for (auto const& pair : redirectInfo)
                 {
@@ -968,13 +991,13 @@ public:
             }
         }
 
-        // _redirectRegistry
+        // _redirectState->Registry
         {
-            auto const& redirectRegistry = mgr._redirectRegistry;
-            if (redirectRegistry.empty())
+            if (!mgr._redirectState || mgr._redirectState->Registry.empty())
                 handler->SendSysMessage(" - No redirects are registered");
             else
             {
+                auto const& redirectRegistry = mgr._redirectState->Registry;
                 handler->PSendSysMessage(" - {:02} spells may have redirects registered", redirectRegistry.size());
                 for (auto const& outerPair : redirectRegistry)
                 {

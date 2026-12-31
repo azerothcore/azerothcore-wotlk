@@ -22,7 +22,9 @@
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
+#include "TotemPackets.h"
 
 TempSummon::TempSummon(SummonPropertiesEntry const* properties, ObjectGuid owner) :
     Creature(), m_Properties(properties), m_type(TEMPSUMMON_MANUAL_DESPAWN),
@@ -63,13 +65,20 @@ GameObject* TempSummon::GetSummonerGameObject() const
     return nullptr;
 }
 
+// a summon whose time is up stays until its hits that wait for the spell batch have landed (see SpellBatching.h)
+void TempSummon::UnSummonAfterBatch()
+{
+    if (!HasBatchedSpells())
+        UnSummon();
+}
+
 void TempSummon::Update(uint32 diff)
 {
     Creature::Update(diff);
 
     if (m_deathState == DeathState::Dead)
     {
-        UnSummon();
+        UnSummonAfterBatch();
         return;
     }
     switch (m_type)
@@ -81,7 +90,7 @@ void TempSummon::Update(uint32 diff)
             {
                 if (m_timer <= diff)
                 {
-                    UnSummon();
+                    UnSummonAfterBatch();
                     return;
                 }
 
@@ -94,7 +103,7 @@ void TempSummon::Update(uint32 diff)
                 {
                     if (m_timer <= diff)
                     {
-                        UnSummon();
+                        UnSummonAfterBatch();
                         return;
                     }
 
@@ -111,7 +120,7 @@ void TempSummon::Update(uint32 diff)
                 {
                     if (m_timer <= diff)
                     {
-                        UnSummon();
+                        UnSummonAfterBatch();
                         return;
                     }
 
@@ -128,7 +137,7 @@ void TempSummon::Update(uint32 diff)
                 {
                     if (m_timer <= diff)
                     {
-                        UnSummon();
+                        UnSummonAfterBatch();
                         return;
                     }
 
@@ -141,7 +150,7 @@ void TempSummon::Update(uint32 diff)
                 // if m_deathState is DEAD, CORPSE was skipped
                 if (m_deathState == DeathState::Corpse)
                 {
-                    UnSummon();
+                    UnSummonAfterBatch();
                     return;
                 }
 
@@ -156,7 +165,7 @@ void TempSummon::Update(uint32 diff)
                 // if m_deathState is DEAD, CORPSE was skipped
                 if (m_deathState == DeathState::Corpse)
                 {
-                    UnSummon();
+                    UnSummonAfterBatch();
                     return;
                 }
 
@@ -164,7 +173,7 @@ void TempSummon::Update(uint32 diff)
                 {
                     if (m_timer <= diff)
                     {
-                        UnSummon();
+                        UnSummonAfterBatch();
                         return;
                     }
                     else
@@ -180,7 +189,7 @@ void TempSummon::Update(uint32 diff)
                 {
                     if (m_timer <= diff)
                     {
-                        UnSummon();
+                        UnSummonAfterBatch();
                         return;
                     }
                     else
@@ -233,6 +242,10 @@ void TempSummon::InitStats(uint32 duration)
     {
         if (uint32 slot = m_Properties->Slot)
         {
+            // a totem reports itself, with the duration it really uses
+            if (owner->IsPlayer() && slot >= SUMMON_SLOT_TOTEM_FIRE && slot < MAX_TOTEM_SLOT && !IsTotem())
+                SendTotemCreated(owner->ToPlayer(), duration);
+
             if (owner->m_SummonSlot[slot] && owner->m_SummonSlot[slot] != GetGUID())
             {
                 Creature* oldSummon = GetMap()->GetCreature(owner->m_SummonSlot[slot]);
@@ -252,6 +265,18 @@ void TempSummon::InitStats(uint32 duration)
     }
     else if (IsVehicle() && owner) // properties should be vehicle
         SetFaction(owner->GetFaction());
+}
+
+// The client shows every summon in a totem slot on its totem frame, such as a death knight's ghoul. It needs the packet
+// before the summon is added to the world and before the old summon of the slot is removed.
+void TempSummon::SendTotemCreated(Player* owner, uint32 duration) const
+{
+    WorldPackets::Totem::TotemCreated data;
+    data.Totem = GetGUID();
+    data.Slot = m_Properties->Slot - SUMMON_SLOT_TOTEM_FIRE;
+    data.Duration = duration;
+    data.SpellID = GetUInt32Value(UNIT_CREATED_BY_SPELL);
+    owner->SendDirectMessage(data.Write());
 }
 
 void TempSummon::InitSummon()
@@ -324,6 +349,13 @@ void TempSummon::UnSummon(Milliseconds msTime)
 
 bool ForcedUnsummonDelayEvent::Execute(uint64 /*e_time*/, uint32 /*p_time*/)
 {
+    // its hits that wait for the spell batch land first (see SpellBatching.h)
+    if (m_owner.HasBatchedSpells())
+    {
+        m_owner.m_Events.AddEvent(this, m_owner.m_Events.CalculateTime(1), false);
+        return false;
+    }
+
     m_owner.UnSummon();
     return true;
 }
@@ -407,14 +439,29 @@ void Minion::setDeathState(DeathState s, bool despawn)
     Creature::setDeathState(s, despawn);
     if (s == DeathState::JustDied && IsGuardianPet())
         if (Unit* owner = GetOwner())
-            if (owner->IsPlayer() && owner->GetMinionGUID() == GetGUID())
-                for (Unit::ControlSet::const_iterator itr = owner->m_Controlled.begin(); itr != owner->m_Controlled.end(); ++itr)
-                    if ((*itr)->IsAlive() && (*itr)->GetEntry() == GetEntry())
+            if (Player* player = owner->ToPlayer())
+            {
+                if (player->GetMinionGUID() == GetGUID())
+                {
+                    for (Unit* controlled : player->m_Controlled)
                     {
-                        owner->SetMinionGUID((*itr)->GetGUID());
-                        owner->SetPetGUID((*itr)->GetGUID());
-                        owner->ToPlayer()->CharmSpellInitialize();
+                        if (controlled->IsAlive() && controlled->GetEntry() == GetEntry())
+                        {
+                            player->SetMinionGUID(controlled->GetGUID());
+                            player->SetPetGUID(controlled->GetGUID());
+                            if (!player->GetCharmGUID())
+                                player->CharmSpellInitialize();
+
+                            break;
+                        }
                     }
+                }
+                else if (!player->GetCharmGUID() && HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+                {
+                    if (Unit* first = player->GetFirstControlled(); first && first->GetEntry() == GetEntry())
+                        player->SendPetGUIDs();
+                }
+            }
 }
 
 std::string Minion::GetDebugInfo() const
@@ -458,11 +505,15 @@ void Guardian::InitSummon()
 {
     TempSummon::InitSummon();
 
-    if (Unit* m_owner = GetOwner())
+    if (Unit* owner = GetOwner())
     {
-        if (m_owner->IsPlayer() && m_owner->GetMinionGUID() == GetGUID() && !m_owner->GetCharmGUID())
+        if (Player* player = owner->ToPlayer(); player && !player->GetCharmGUID())
         {
-            m_owner->ToPlayer()->CharmSpellInitialize();
+            if (player->GetMinionGUID() == GetGUID())
+                player->CharmSpellInitialize();
+            else if (HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+                if (Unit* first = player->GetFirstControlled(); first && first->GetEntry() == GetEntry())
+                    player->SendPetGUIDs();
         }
     }
 }
@@ -493,7 +544,7 @@ void Puppet::InitSummon()
     if (!SetCharmedBy(GetOwner(), CHARM_TYPE_POSSESS))
     {
         if (Player* p = GetOwner())
-            LOG_INFO("misc", "Puppet::InitSummon (A1) - {}, {}, {}, {}, {}, {}, {}, {}", p->GetGUID().ToString(), p->GetMapId(), p->GetInstanceId(), p->FindMap()->GetId(), p->IsInWorld() ? 1 : 0, p->IsDuringRemoveFromWorld() ? 1 : 0, p->IsBeingTeleported() ? 1 : 0, p->isBeingLoaded() ? 1 : 0);
+            LOG_INFO("misc", "Puppet::InitSummon (A1) - {}, {}, {}, {}, {}, {}, {}, {}", p->GetGUID().ToString(), p->GetMapId(), p->GetInstanceId(), p->FindMap()->GetId(), p->IsInWorld() ? 1 : 0, p->IsDuringRemoveFromWorld() ? 1 : 0, p->GetMovementMgr().IsBeingTeleported() ? 1 : 0, p->isBeingLoaded() ? 1 : 0);
         else
         {
             LOG_INFO("misc", "Puppet::InitSummon (B1)");

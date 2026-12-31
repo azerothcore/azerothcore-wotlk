@@ -22,6 +22,7 @@
 #include "GridDefines.h"
 #include "LootMgr.h"
 #include "Object.h"
+#include "ObjectGuid.h"
 
 enum CorpseType
 {
@@ -39,10 +40,11 @@ enum CorpseFlags
     CORPSE_FLAG_NONE        = 0x00,
     CORPSE_FLAG_BONES       = 0x01,
     CORPSE_FLAG_UNK1        = 0x02,
-    CORPSE_FLAG_UNK2        = 0x04,
+    CORPSE_FLAG_PVP         = 0x04,
     CORPSE_FLAG_HIDE_HELM   = 0x08,
     CORPSE_FLAG_HIDE_CLOAK  = 0x10,
-    CORPSE_FLAG_LOOTABLE    = 0x20
+    CORPSE_FLAG_LOOTABLE    = 0x20,
+    CORPSE_FLAG_FFA_PVP     = 0x40
 };
 
 class Corpse : public WorldObject, public GridObject<Corpse>
@@ -76,7 +78,7 @@ public:
     void SetCellCoord(CellCoord const& cellCoord) { _cellCoord = cellCoord; }
 
     Loot loot;                                          // remove insignia ONLY at BG
-    Player* lootRecipient;
+    ObjectGuid lootRecipient;
 
     [[nodiscard]] bool IsExpired(time_t t) const;
 

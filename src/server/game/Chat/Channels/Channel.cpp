@@ -21,6 +21,7 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "Language.h"
 #include "ObjectMgr.h"
@@ -29,6 +30,7 @@
 #include "SocialMgr.h"
 #include "VoiceChatMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 Channel::Channel(std::string const& name, uint32 channelDBCId, uint64 channelGuid, TeamId teamId, bool announce, bool ownership):
     _announce(announce),
@@ -260,7 +262,7 @@ void Channel::JoinChannel(Player* player, std::string const& pass)
 
     PlayerInfo pinfo;
     pinfo.player = guid;
-    pinfo.flags = MEMBER_FLAG_NONE;
+    pinfo.flags = MEMBER_FLAG_VOICED;
     pinfo.plrPtr = player;
 
     playersStore[guid] = pinfo;
@@ -517,6 +519,11 @@ void Channel::KickOrBan(Player const* player, std::string const& badname, bool b
             RemoveVoiceChatMember(victim);
 
         bad->LeftChannel(this);
+
+        WorldPacket data;
+        MakeYouLeft(&data);
+        SendToOne(&data, victim);
+
         RemoveWatching(bad);
         LeaveNotify(bad);
     }
@@ -561,16 +568,19 @@ void Channel::UnBan(Player const* player, std::string const& badname)
         return;
     }
 
-    ObjectGuid victim;
-    if (ObjectGuid guid = sCharacterCache->GetCharacterGuidByName(badname))
-    {
-        victim = guid;
-    }
-
-    if (!victim || !IsBanned(victim))
+    ObjectGuid victim = sCharacterCache->GetCharacterGuidByName(badname);
+    if (!victim)
     {
         WorldPacket data;
         MakePlayerNotFound(&data, badname);
+        SendToOne(&data, good);
+        return;
+    }
+
+    if (!IsBanned(victim))
+    {
+        WorldPacket data;
+        MakePlayerNotBanned(&data, badname);
         SendToOne(&data, good);
         return;
     }
@@ -769,7 +779,7 @@ void Channel::SendWhoOwner(ObjectGuid guid)
     player->SendDirectMessage(&data);
 }
 
-void Channel::List(Player const* player, bool display)
+void Channel::List(Player const* player, bool isDisplay)
 {
     ObjectGuid guid = player->GetGUID();
 
@@ -783,7 +793,7 @@ void Channel::List(Player const* player, bool display)
 
     LOG_DEBUG("chat.system", "SMSG_CHANNEL_LIST {} Channel: {}", player->GetSession()->GetPlayerInfo(), GetName());
     WorldPacket data(SMSG_CHANNEL_LIST, 1 + (GetName().size() + 1) + 1 + 4 + playersStore.size() * (8 + 1));
-    data << uint8(display ? 1 : 0);                     // 0 = /chatlist (printed to chat), 1 = channel pane
+    data << uint8(isDisplay ? 1 : 0);                   // display in channel pane (1) or print to chat (0)
     data << GetName();                                  // channel name
     data << uint8(GetFlags());                          // channel flags?
 
@@ -855,7 +865,10 @@ void Channel::Say(ObjectGuid guid, std::string const& what, uint32 lang)
     if (what.empty())
         return;
 
-    if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_CHANNEL))
+    // same rule as WorldSession::HandleMessagechatOpcode: only Common / Orcish always become universal
+    if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_CHANNEL) &&
+        (lang == LANG_COMMON || lang == LANG_ORCISH ||
+         !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES)))
         lang = LANG_UNIVERSAL;
 
     if (!IsOn(guid))
@@ -920,7 +933,8 @@ void Channel::Invite(Player const* player, std::string const& newname)
         return;
     }
 
-    if (newp->GetTeamId() != player->GetTeamId())
+    if (newp->GetTeamId() != player->GetTeamId() &&
+        !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_CHANNEL))
     {
         WorldPacket data;
         MakeInviteWrongFaction(&data);

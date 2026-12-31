@@ -17,6 +17,10 @@
 
 #include "GuildMgr.h"
 #include "Common.h"
+#include "Log.h"
+#include "QueryResult.h"
+#include "World.h"
+#include "WorldConfig.h"
 
 GuildMgr::GuildMgr() : NextGuildId(1)
 { }

@@ -25,9 +25,11 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
 #include <list>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Searcher for map of structs
@@ -127,15 +129,11 @@ inline bool isExtendedLatinCharacter(wchar_t wchar)
     {
         return true;
     }
-    if (wchar >= 0x00F8 && wchar <= 0x00FE)                  // LATIN SMALL LETTER O WITH STROKE - LATIN SMALL LETTER THORN
+    if (wchar >= 0x00F8 && wchar <= 0x00FF)                  // LATIN SMALL LETTER O WITH STROKE - LATIN SMALL LETTER Y WITH DIAERESIS
     {
         return true;
     }
     if (wchar >= 0x0100 && wchar <= 0x012F)                  // LATIN CAPITAL LETTER A WITH MACRON - LATIN SMALL LETTER I WITH OGONEK
-    {
-        return true;
-    }
-    if (wchar == 0x1E9E)                                     // LATIN CAPITAL LETTER SHARP S
     {
         return true;
     }
@@ -182,6 +180,10 @@ inline bool isEastAsianCharacter(wchar_t wchar)
         return true;
     }
     if (wchar >= 0xAC00 && wchar <= 0xD7A3)                  // Hangul Syllables
+    {
+        return true;
+    }
+    if (wchar >= 0xF900 && wchar <= 0xFAFF)                  // CJK Compatibility Ideographs
     {
         return true;
     }
@@ -348,7 +350,8 @@ inline wchar_t wcharToLower(wchar_t wchar)
 void wstrToUpper(std::wstring& str);
 void wstrToLower(std::wstring& str);
 
-std::wstring GetMainPartOfName(std::wstring const& wname, uint32 declension);
+// Number of letters of a Russian name (in lower case) that all its declined forms start with
+AC_COMMON_API std::size_t GetRussianNameStemLength(std::wstring_view name);
 
 AC_COMMON_API bool utf8ToConsole(std::string_view utf8str, std::string& conStr);
 AC_COMMON_API bool consoleToUtf8(std::string_view conStr, std::string& utf8str);

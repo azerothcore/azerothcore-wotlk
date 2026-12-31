@@ -33,6 +33,7 @@
 #include "Timer.h"
 #include "Transport.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSessionMgr.h"
 
 uint16 InstanceSaveMgr::ResetTimeDelay[] = {3600, 900, 300, 60, 0};
@@ -625,7 +626,7 @@ void InstanceSaveMgr::Update()
     while (!m_resetTimeQueue.empty())
     {
         t = m_resetTimeQueue.begin()->first;
-        if (t >= now)
+        if (t > now)
             break;
 
         InstResetEvent& event = m_resetTimeQueue.begin()->second;
@@ -855,8 +856,14 @@ InstancePlayerBind* InstanceSaveMgr::PlayerBindToInstance(ObjectGuid guid, Insta
     if (permanent)
     {
         save->SetCanReset(false);
-        if (!bind.perm && player) // temporary changing to permanent
-            player->GetSession()->SendCalendarRaidLockout(save, true);
+        if (player)
+        {
+            if (player->GetPendingBind() == save->GetInstanceId())
+                player->SetPendingBind(0, 0);
+
+            if (!bind.perm) // temporary changing to permanent
+                player->GetSession()->SendCalendarRaidLockout(save, true);
+        }
     }
 
     bind.save = save;

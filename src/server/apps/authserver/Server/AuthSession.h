@@ -110,6 +110,7 @@ private:
     std::string _ipCountry;
     uint16 _build;
     uint8 _expversion;
+    bool _isRefused = false;
 
     QueryCallbackProcessor _queryProcessor;
 };

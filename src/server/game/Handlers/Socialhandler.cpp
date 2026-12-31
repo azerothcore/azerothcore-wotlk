@@ -19,13 +19,13 @@
 #include "CharacterCache.h"
 #include "Language.h"
 #include "Log.h"
-#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "Realm.h"
 #include "SocialMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 void WorldSession::HandleContactListOpcode(WorldPacket& recv_data)
@@ -71,13 +71,13 @@ void WorldSession::HandleAddFriendOpcode(WorldPacket& recv_data)
                 friendResult = FRIEND_ALREADY;
             else
             {
-                Player* pFriend = ObjectAccessor::FindConnectedPlayer(friendGuid);
-                if (pFriend && pFriend->IsVisibleGloballyFor(GetPlayer()) && !pFriend->GetSession()->IsGMAccount())
-                    friendResult = FRIEND_ADDED_ONLINE;
-                else
-                    friendResult = FRIEND_ADDED_OFFLINE;
                 if (GetPlayer()->GetSocial()->AddToSocialList(friendGuid, SOCIAL_FLAG_FRIEND))
+                {
                     GetPlayer()->GetSocial()->SetFriendNote(friendGuid, friendNote);
+                    FriendInfo fi;
+                    sSocialMgr->GetFriendInfo(GetPlayer(), friendGuid, fi);
+                    friendResult = fi.Status != FRIEND_STATUS_OFFLINE ? FRIEND_ADDED_ONLINE : FRIEND_ADDED_OFFLINE;
+                }
                 else
                     friendResult = FRIEND_LIST_FULL;
             }

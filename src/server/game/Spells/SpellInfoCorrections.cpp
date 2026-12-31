@@ -93,7 +93,8 @@ void SpellMgr::LoadSpellInfoCorrections()
     // Evergrove Druid Transform Crow
     ApplySpellFix({ 38776 }, [](SpellInfo* spellInfo)
     {
-        spellInfo->DurationEntry = sSpellDurationStore.LookupEntry(4); // 120 seconds
+        // The end of the ride (147 seconds) removes it, this is for a ride cut short
+        spellInfo->DurationEntry = sSpellDurationStore.LookupEntry(25); // 180 seconds
     });
 
     ApplySpellFix({
@@ -201,7 +202,10 @@ void SpellMgr::LoadSpellInfoCorrections()
         25425,  // Shoot
         45761,  // Shoot
         42611,  // Shoot
+        42530,  // Shoot Flame Arrow
+        42447,  // Snowball
         61588,  // Blazing Harpoon
+        42616,  // Cannon Fire
         36327   // Shoot Arcane Explosion Arrow
         }, [](SpellInfo* spellInfo)
     {
@@ -698,19 +702,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
     });
 
-    // Explosive Trap Effect
-    ApplySpellFix({
-        13812, // Explosive Trap Effect (Rank 1)
-        14314, // Explosive Trap Effect (Rank 2)
-        14315, // Explosive Trap Effect (Rank 3)
-        27026, // Explosive Trap Effect (Rank 4)
-        49064, // Explosive Trap Effect (Rank 5)
-        49065  // Explosive Trap Effect (Rank 6)
-        }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->DmgClass = SPELL_DAMAGE_CLASS_MAGIC;
-    });
-
     // Kill Command
     // Kill Command, Overpower
     ApplySpellFix({ 34027, 37529 }, [](SpellInfo* spellInfo)
@@ -936,13 +927,6 @@ void SpellMgr::LoadSpellInfoCorrections()
     ApplySpellFix({ 70650 }, [](SpellInfo* spellInfo)
     {
         spellInfo->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_ADD_PCT_MODIFIER;
-    });
-
-    ApplySpellFix({ 45297, 45284 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->CategoryRecoveryTime = 0;
-        spellInfo->RecoveryTime = 0;
-        spellInfo->AttributesEx6 |= SPELL_ATTR6_IGNORE_CASTER_DAMAGE_MODIFIERS;
     });
 
     // Improved Earth Shield
@@ -5248,6 +5232,27 @@ void SpellMgr::LoadSpellInfoCorrections()
     {
         spellInfo->SpellFamilyName = SPELLFAMILY_POTION;
         spellInfo->CategoryEntry = sSpellCategoryStore.LookupEntry(79);
+    });
+
+    // Duel Aura Check 01
+    // Infinite aura blocking new Death Knight Initiate duels, only the initiate on the same map can remove it
+    ApplySpellFix({ 54238 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AuraInterruptFlags |= AURA_INTERRUPT_FLAG_CHANGE_MAP;
+    });
+
+    // Create Healthstone (Soulwell)
+    // Cast by the Soulwell, which can't detect invisible players (e.g. during arena preparation)
+    ApplySpellFix({
+        34130,  // Create Master Healthstone
+        34149,  // Create Master Healthstone (Improved Healthstone rank 1)
+        34150,  // Create Master Healthstone (Improved Healthstone rank 2)
+        58890,  // Create Fel Healthstone
+        58896,  // Create Fel Healthstone (Improved Healthstone rank 1)
+        58898   // Create Fel Healthstone (Improved Healthstone rank 2)
+        }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AttributesEx6 |= SPELL_ATTR6_IGNORE_PHASE_SHIFT;
     });
 
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)

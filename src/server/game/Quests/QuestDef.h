@@ -176,7 +176,8 @@ enum QuestSpecialFlags
     QUEST_SPECIAL_FLAGS_SPEAKTO                 = 0x0400,   // Internal flag computed only
     QUEST_SPECIAL_FLAGS_KILL                    = 0x0800,   // Internal flag computed only
     QUEST_SPECIAL_FLAGS_TIMED                   = 0x1000,   // Internal flag computed only
-    QUEST_SPECIAL_FLAGS_PLAYER_KILL             = 0x2000    // Internal flag computed only
+    QUEST_SPECIAL_FLAGS_PLAYER_KILL             = 0x2000,   // Internal flag computed only
+    QUEST_SPECIAL_FLAGS_COMPLETED_AT_START      = 0x4000    // Internal flag computed only
 };
 
 struct QuestLocale
@@ -295,6 +296,7 @@ public:
     [[nodiscard]] bool   IsDFQuest() const { return SpecialFlags & QUEST_SPECIAL_FLAGS_DF_QUEST; }
     [[nodiscard]] bool   IsPVPQuest() const { return Type == QUEST_TYPE_PVP; }
     [[nodiscard]] uint32 CalculateHonorGain(uint8 level) const;
+    [[nodiscard]] uint32 GetRewardReputationMask() const { return RewardReputationMask; } // bit i: the client adds no allies of RewardFactionId[i]
 
     // multiple values
     std::string ObjectiveText[QUEST_OBJECTIVES_COUNT];
@@ -361,6 +363,7 @@ protected:
     uint32 RequiredPlayerKills;
     uint32 RewardTalents;
     int32  RewardArenaPoints;
+    uint32 RewardReputationMask;
     uint32 RewardNextQuest;
     uint32 RewardXPDifficulty;
     uint32 StartItem;

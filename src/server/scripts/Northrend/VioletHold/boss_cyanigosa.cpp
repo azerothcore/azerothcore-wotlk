@@ -117,7 +117,7 @@ struct boss_cyanigosa : public BossAI
         {
             me->UpdatePosition(me->GetPositionX(), me->GetPositionY(), h, me->GetOrientation(), true);
             me->StopMovingOnCurrentPos();
-            me->DestroyForVisiblePlayers();
+            me->DestroyForVisiblePlayers(true);
         }
     }
 

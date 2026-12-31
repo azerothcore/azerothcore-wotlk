@@ -96,6 +96,7 @@
 #include "WaypointMovementGenerator.h"
 #include "WeatherMgr.h"
 #include "WhoListCacheMgr.h"
+#include "WorldConfig.h"
 #include "WorldGlobals.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -118,7 +119,7 @@ float World::_maxVisibleDistanceInBGArenas   = DEFAULT_VISIBILITY_BGARENAS;
 Realm realm;
 
 /// World constructor
-World::World()
+World::World() : _worldConfig(std::make_unique<WorldConfig>())
 {
     _allowedSecurityLevel = SEC_PLAYER;
     _allowMovement = true;
@@ -132,6 +133,7 @@ World::World()
     _nextCalendarOldEventsDeletionTime = 0s;
     _nextGuildReset = 0s;
     _defaultDbcLocale = LOCALE_enUS;
+    _availableDbcLocaleMask = 0;
     _mail_expire_check_timer = 0s;
     _isClosed = false;
     _cleaningFlags = 0;
@@ -157,6 +159,35 @@ std::unique_ptr<IWorld>& getWorldInstance()
 bool World::IsClosed() const
 {
     return _isClosed;
+}
+
+float World::CalculateRealmPopulation(uint32 activeSessions, uint32 queuedSessions, uint32 playerLimit)
+{
+    if (!playerLimit)
+        return 0.0f;
+
+    if (queuedSessions > 0 || activeSessions >= playerLimit)
+        return REALM_POPULATION_FULL;
+
+    return 2.0f * static_cast<float>(activeSessions) / static_cast<float>(playerLimit);
+}
+
+void World::UpdateRealmStatus()
+{
+    if (IsStopped())
+        return;
+
+    float const population = CalculateRealmPopulation(
+        sWorldSessionMgr->GetActiveSessionCount(),
+        sWorldSessionMgr->GetQueuedSessionCount(),
+        sWorldSessionMgr->GetPlayerAmountLimit());
+    realm.PopulationLevel = population;
+
+    LoginDatabasePreparedStatement* statusStmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_REALM_STATUS);
+    statusStmt->SetData(0, uint8(REALM_FLAG_OFFLINE));
+    statusStmt->SetData(1, population);
+    statusStmt->SetData(2, realm.Id.Realm);
+    LoginDatabase.Execute(statusStmt);
 }
 
 void World::SetClosed(bool val)
@@ -193,7 +224,7 @@ void World::LoadConfigSettings(bool reload)
     ///- Read the player limit from the config file
     sWorldSessionMgr->SetPlayerAmountLimit(sConfigMgr->GetOption<int32>("PlayerLimit", 1000));
 
-    _worldConfig.Initialize(reload);
+    _worldConfig->Initialize(reload);
 
     ApplyMoveSpeedRates(getRate(RATE_MOVESPEED_NPC), getRate(RATE_MOVESPEED_PLAYER));
 
@@ -213,7 +244,7 @@ void World::LoadConfigSettings(bool reload)
 
     if (getIntConfig(CONFIG_CLIENTCACHE_VERSION) == 0)
     {
-        _worldConfig.OverwriteConfigValue<uint32>(CONFIG_CLIENTCACHE_VERSION, _dbClientCacheVersion);
+        _worldConfig->OverwriteConfigValue<uint32>(CONFIG_CLIENTCACHE_VERSION, _dbClientCacheVersion);
         LOG_INFO("server.loading", "Client cache version set to: {}", _dbClientCacheVersion);
     }
 
@@ -499,6 +530,9 @@ void World::SetInitialWorldSettings()
     LOG_INFO("server.loading", "Loading Spell Proc Conditions and Data...");
     sSpellMgr->LoadSpellProcs();
 
+    LOG_INFO("server.loading", "Loading Spell Batching Overrides...");
+    sSpellMgr->LoadSpellBatching();
+
     LOG_INFO("server.loading", "Loading Spell Bonus Data...");
     sSpellMgr->LoadSpellBonuses();
 
@@ -588,6 +622,9 @@ void World::SetInitialWorldSettings()
 
     LOG_INFO("server.loading", "Loading Gameobject Data...");
     sObjectMgr->LoadGameobjects();
+
+    LOG_INFO("server.loading", "Loading Spawn Entries...");
+    sObjectMgr->LoadSpawnEntries();                                // must be after LoadCreatures(), LoadGameobjects()
 
     LOG_INFO("server.loading", "Loading Spawn Group Data...");
     sObjectMgr->LoadSpawnGroups();                                 // must be after LoadCreatures() and LoadGameobjects()
@@ -691,6 +728,9 @@ void World::SetInitialWorldSettings()
     LOG_INFO("server.loading", "Loading Enchant Custom Attributes...");
     sSpellMgr->LoadEnchantCustomAttr();
 
+    LOG_INFO("server.loading", "Loading Use Spell Enchantment Spells...");
+    sSpellMgr->LoadUseSpellEnchantmentSpells();
+
     LOG_INFO("server.loading", "Loading linked Spells...");
     sSpellMgr->LoadSpellLinked();
 
@@ -761,11 +801,11 @@ void World::SetInitialWorldSettings()
 
     LOG_INFO("server.loading", "Loading Reserved Names...");
     sObjectMgr->LoadReservedPlayerNamesDB();
-    sObjectMgr->LoadReservedPlayerNamesDBC(); // Needs to be after LoadReservedPlayerNamesDB()
+    sObjectMgr->LoadReservedPlayerNamesDBC();
 
     LOG_INFO("server.loading", "Loading Profanity Names...");
     sObjectMgr->LoadProfanityNamesFromDB();
-    sObjectMgr->LoadProfanityNamesFromDBC(); // Needs to be after LoadProfanityNamesFromDB()
+    sObjectMgr->LoadProfanityNamesFromDBC();
 
     LOG_INFO("server.loading", "Loading Chat Filter...");
     sObjectMgr->LoadChatFilter();
@@ -928,7 +968,7 @@ void World::SetInitialWorldSettings()
     // our speed up
     _timers[WUPDATE_5_SECS].SetInterval(5 * IN_MILLISECONDS);
 
-    _timers[WUPDATE_WHO_LIST].SetInterval(5 * IN_MILLISECONDS); // update who list cache every 5 seconds
+    _timers[WUPDATE_REALM_STATUS].SetInterval(REALM_STATUS_UPDATE_INTERVAL);
 
     _mail_expire_check_timer = GameTime::GetGameTime() + 6h;
 
@@ -1165,13 +1205,17 @@ void World::Update(uint32 diff)
         CharacterDatabase.Execute(stmt);
     }
 
-    ///- Update Who List Cache
-    if (_timers[WUPDATE_WHO_LIST].Passed())
+    auto refreshWhoListCacheIfNeeded = []()
     {
-        METRIC_TIMER("world_update_time", METRIC_TAG("type", "Update who list"));
-        _timers[WUPDATE_WHO_LIST].Reset();
-        sWhoListCacheMgr->Update();
-    }
+        if (sWhoListCacheMgr->IsQueryRequested())
+        {
+            METRIC_TIMER("world_update_time", METRIC_TAG("type", "Update who list"));
+            sWhoListCacheMgr->UpdateIfRequested(GameTime::Now());
+        }
+    };
+
+    ///- Lazily update Who List Cache only when queried and stale
+    refreshWhoListCacheIfNeeded();
 
     {
         METRIC_TIMER("world_update_time", METRIC_TAG("type", "Check quest reset times"));
@@ -1251,6 +1295,8 @@ void World::Update(uint32 diff)
         sLFGMgr->Update(diff, 0); // pussywizard: remove obsolete stuff before finding compatibility during map update
     }
 
+    refreshWhoListCacheIfNeeded();
+
     {
         ///- Update objects when the timer has passed (maps, transport, creatures, ...)
         METRIC_TIMER("world_update_time", METRIC_TAG("type", "Update maps"));
@@ -1323,12 +1369,15 @@ void World::Update(uint32 diff)
         stmt->SetData(2, realm.Id.Realm);
         stmt->SetData(3, uint32(GameTime::GetStartTime().count()));
         LoginDatabase.Execute(stmt);
+    }
 
-        // Re-assert this realm as online in case the offline flag was set externally (e.g. an authserver restart).
-        LoginDatabasePreparedStatement* onlineStmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_REALM_ONLINE);
-        onlineStmt->SetData(0, uint8(REALM_FLAG_OFFLINE));
-        onlineStmt->SetData(1, realm.Id.Realm);
-        LoginDatabase.Execute(onlineStmt);
+    ///- Periodically update realm population and re-assert the realm as online
+    if (_timers[WUPDATE_REALM_STATUS].Passed())
+    {
+        METRIC_TIMER("world_update_time", METRIC_TAG("type", "Update realm status"));
+
+        _timers[WUPDATE_REALM_STATUS].Reset();
+        UpdateRealmStatus();
     }
 
     ///- Process Game events when necessary
@@ -1396,6 +1445,12 @@ void World::Update(uint32 diff)
     }
 }
 
+uint16 World::GetConfigMaxSkillValue() const
+{
+    uint16 lvl = uint16(getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
+    return lvl > 60 ? 300 + ((lvl - 60) * 75) / 10 : lvl * 5;
+}
+
 // Internally uses setFloatConfig. Retained for backwards compatibility
 void World::setRate(ServerConfigs index, float value)
 {
@@ -1410,42 +1465,42 @@ float World::getRate(ServerConfigs index) const
 
 void World::setBoolConfig(ServerConfigs index, bool value)
 {
-    _worldConfig.OverwriteConfigValue<bool>(index, value);
+    _worldConfig->OverwriteConfigValue<bool>(index, value);
 }
 
 bool World::getBoolConfig(ServerConfigs index) const
 {
-    return _worldConfig.GetConfigValue<bool>(index);
+    return _worldConfig->GetConfigValue<bool>(index);
 }
 
 void World::setFloatConfig(ServerConfigs index, float value)
 {
-    _worldConfig.OverwriteConfigValue<float>(index, value);
+    _worldConfig->OverwriteConfigValue<float>(index, value);
 }
 
 float World::getFloatConfig(ServerConfigs index) const
 {
-    return _worldConfig.GetConfigValue<float>(index);
+    return _worldConfig->GetConfigValue<float>(index);
 }
 
 void World::setIntConfig(ServerConfigs index, uint32 value)
 {
-    _worldConfig.OverwriteConfigValue<uint32>(index, value);
+    _worldConfig->OverwriteConfigValue<uint32>(index, value);
 }
 
 uint32 World::getIntConfig(ServerConfigs index) const
 {
-    return _worldConfig.GetConfigValue<uint32>(index);
+    return _worldConfig->GetConfigValue<uint32>(index);
 }
 
 void World::setStringConfig(ServerConfigs index, std::string const& value)
 {
-    _worldConfig.OverwriteConfigValue<std::string>(index, value);
+    _worldConfig->OverwriteConfigValue<std::string>(index, value);
 }
 
 std::string_view World::getStringConfig(ServerConfigs index) const
 {
-    return _worldConfig.GetConfigValue(index);
+    return _worldConfig->GetConfigValue(index);
 }
 
 void World::ForceGameEventUpdate()
@@ -1824,19 +1879,17 @@ void World::InitRandomBGResetTime()
 
 void World::InitCalendarOldEventsDeletionTime()
 {
-    Seconds currentDeletionTime = Seconds(sWorldState->getWorldState(WORLD_STATE_CUSTOM_DAILY_CALENDAR_DELETION_OLD_EVENTS_TIME));
-    Seconds nextDeletionTime = currentDeletionTime > 0s ? currentDeletionTime : Seconds(Acore::Time::GetNextTimeWithDayAndHour(-1, getIntConfig(CONFIG_CALENDAR_DELETE_OLD_EVENTS_HOUR)));
+    Seconds wstime = Seconds(sWorldState->getWorldState(WORLD_STATE_CUSTOM_DAILY_CALENDAR_DELETION_OLD_EVENTS_TIME));
+    _nextCalendarOldEventsDeletionTime = wstime > 0s ? wstime : Seconds(Acore::Time::GetNextTimeWithDayAndHour(-1, getIntConfig(CONFIG_CALENDAR_DELETE_OLD_EVENTS_HOUR)));
 
-    if (currentDeletionTime == 0s)
-    {
-        sWorldState->setWorldState(WORLD_STATE_CUSTOM_DAILY_CALENDAR_DELETION_OLD_EVENTS_TIME, nextDeletionTime.count());
-    }
+    if (wstime == 0s)
+        sWorldState->setWorldState(WORLD_STATE_CUSTOM_DAILY_CALENDAR_DELETION_OLD_EVENTS_TIME, _nextCalendarOldEventsDeletionTime.count());
 }
 
 void World::InitGuildResetTime()
 {
     Seconds wstime = Seconds(sWorldState->getWorldState(WORLD_STATE_CUSTOM_GUILD_DAILY_RESET_TIME));
-    _nextGuildReset = wstime > 0s ? wstime : Seconds(Acore::Time::GetNextTimeWithDayAndHour(-1, 6));
+    _nextGuildReset = wstime > 0s ? wstime : Seconds(Acore::Time::GetNextTimeWithDayAndHour(-1, getIntConfig(CONFIG_GUILD_RESET_HOUR)));
 
     if (wstime == 0s)
     {
@@ -1964,7 +2017,7 @@ void World::ResetGuildCap()
 {
     LOG_INFO("server.worldserver", "Guild Daily Cap reset.");
 
-    _nextGuildReset = Seconds(Acore::Time::GetNextTimeWithDayAndHour(-1, 6));
+    _nextGuildReset = Seconds(Acore::Time::GetNextTimeWithDayAndHour(-1, getIntConfig(CONFIG_GUILD_RESET_HOUR)));
     sWorldState->setWorldState(WORLD_STATE_CUSTOM_GUILD_DAILY_RESET_TIME, _nextGuildReset.count());
 
     sGuildMgr->ResetTimes();

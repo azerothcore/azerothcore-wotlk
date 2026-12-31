@@ -17,7 +17,6 @@
 
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
-#include "ScriptMgr.h"
 #include "CellImpl.h"
 #include "CreatureTextMgr.h"
 #include "GameGraveyard.h"
@@ -30,8 +29,11 @@
 #include "MiscPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "PlayerMovementMgr.h"
+#include "ScriptMgr.h"
 #include "Transport.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSessionMgr.h"
 
@@ -105,13 +107,17 @@ void Battlefield::HandlePlayerEnterZone(Player* player, uint32 /*zone*/)
         // If full of players > announce to player that BF is full and kick him after a few second if he doesn't leave
         if (IsWarTime())
         {
-            if (HasWarVacancy(player->GetTeamId()))
-                InvitePlayerToWar(player);
-            else
+            if (!IsPlayerInWarOrInvited(player))
             {
-                /// @todo: Send a packet to announce it to player
-                PlayersWillBeKick[player->GetTeamId()][player->GetGUID()] = GameTime::GetGameTime().count() + 10;
-                InvitePlayerToQueue(player);
+                // The invite handles players below the minimum level
+                if (player->GetLevel() < MinLevel || HasWarVacancy(player->GetTeamId()))
+                    InvitePlayerToWar(player);
+                else
+                {
+                    PlayersWillBeKick[player->GetTeamId()][player->GetGUID()] = GameTime::GetGameTime().count() + 10;
+                    InvitePlayerToQueue(player);
+                    player->GetSession()->SendBfEjectPending(BattleId);
+                }
             }
         }
         else
@@ -222,7 +228,7 @@ void Battlefield::InvitePlayerToQueue(Player* player)
         return;
 
     if (PlayersInQueue[player->GetTeamId()].size() <= MinPlayer || PlayersInQueue[GetOtherTeam(player->GetTeamId())].size() >= MinPlayer)
-        player->GetSession()->SendBfInvitePlayerToQueue(BattleId);
+        player->GetSession()->SendBfInvitePlayerToQueue(BattleId, !IsWarTime());
 }
 
 void Battlefield::InvitePlayersInQueueToWar()
@@ -242,17 +248,20 @@ void Battlefield::InvitePlayersInZoneToWar()
 {
     ForEachPlayerInZone([this](Player* player)
     {
-        // Skip GMs: they are never invited, so they would linger in PlayersWillBeKick forever
-        if (player->IsGameMaster())
+        // Skip GMs and players on a taxi: they are never invited to the war
+        if (player->IsGameMaster() || player->IsInFlight())
             return;
 
         if (IsPlayerInWarOrInvited(player))
             return;
 
-        if (HasWarVacancy(player->GetTeamId()))
+        if (player->GetLevel() < MinLevel || HasWarVacancy(player->GetTeamId()))
             InvitePlayerToWar(player);
         else if (!PlayersWillBeKick[player->GetTeamId()].count(player->GetGUID())) // Battlefield is full of players
+        {
             PlayersWillBeKick[player->GetTeamId()][player->GetGUID()] = GameTime::GetGameTime().count() + 10;
+            player->GetSession()->SendBfEjectPending(BattleId);
+        }
     });
 }
 
@@ -288,7 +297,13 @@ void Battlefield::InvitePlayerToWar(Player* player)
 
     sScriptMgr->OnBattlefieldBeforeInvitePlayerToWar(this, player);
 
-    PlayersWillBeKick[player->GetTeamId()].erase(player->GetGUID());
+    // Invited players no longer wait (both teams: the team may have changed)
+    for (GuidUnorderedSet& queue : PlayersInQueue)
+        queue.erase(player->GetGUID());
+
+    for (PlayerTimerMap& kickTimers : PlayersWillBeKick)
+        kickTimers.erase(player->GetGUID());
+
     InvitedPlayers[player->GetTeamId()][player->GetGUID()] = GameTime::GetGameTime().count() + TimeForAcceptInvite;
     player->GetSession()->SendBfInvitePlayerToWar(BattleId, ZoneId, TimeForAcceptInvite);
 }
@@ -326,7 +341,7 @@ void Battlefield::KickAfkPlayers()
     ForEachPlayerInWar([this](Player* player)
     {
         if (player->isAFK() && player->GetZoneId() == GetZoneId() && !player->IsGameMaster())
-            player->TeleportTo(KickPosition);
+            player->GetMovementMgr().TeleportTo(KickPosition);
     });
 }
 
@@ -336,12 +351,21 @@ void Battlefield::KickPlayerFromBattlefield(ObjectGuid guid)
         if (player->GetZoneId() == GetZoneId() && !player->IsGameMaster()
             && !PlayersInWar[player->GetTeamId()].count(guid))
         {
-            player->TeleportTo(KickPosition);
+            if (IsWarTime() && player->GetLevel() < MinLevel)
+                player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_LOW_LEVEL);
+
+            // After a refused teleport the player stays tracked, so the next sweep warns and kicks again
+            if (!player->GetMovementMgr().TeleportTo(KickPosition))
+                return;
+
             // Eagerly drop zone tracking: the teleport's zone change does not
             // propagate until the next Player::Update, so callers iterating
             // Players[team] in the same tick would otherwise still see them.
             for (uint8 i = 0; i < PVP_TEAMS_COUNT; ++i)
+            {
                 Players[i].erase(guid);
+                PlayersWillBeKick[i].erase(guid);
+            }
         }
 }
 
@@ -391,9 +415,18 @@ void Battlefield::StartBattle()
 
         InvitePlayersInZoneToWar();
         for (uint8 team = 0; team < PVP_TEAMS_COUNT; ++team)
-            for (PlayerTimerMap::value_type const& pair : PlayersWillBeKick[team])
-                if (pair.second <= now)
-                    KickPlayerFromBattlefield(pair.first);
+        {
+            std::vector<ObjectGuid> toKick;
+            for (auto const& [guid, kickAt] : PlayersWillBeKick[team])
+                if (kickAt <= now)
+                    toKick.push_back(guid);
+
+            for (ObjectGuid const& guid : toKick)
+            {
+                PlayersWillBeKick[team].erase(guid);
+                KickPlayerFromBattlefield(guid);
+            }
+        }
 
         context.Repeat(5s);
     });
@@ -439,6 +472,13 @@ void Battlefield::EndBattle(bool endByTimer)
             if (Group* group = sGroupMgr->GetGroupByGUID(guid.GetCounter()))
                 group->Disband();
         Groups[team].clear();
+
+        for (auto const& [guid, _] : InvitedPlayers[team])
+            if (Player* player = ObjectAccessor::FindPlayer(guid))
+                player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_CLOSE);
+
+        InvitedPlayers[team].clear();
+        PlayersWillBeKick[team].clear();
     }
 
     // Reset battlefield timer
@@ -463,17 +503,52 @@ bool Battlefield::HasPlayer(Player* player) const
 // Called in WorldSession::HandleBfQueueInviteResponse
 void Battlefield::PlayerAcceptInviteToQueue(Player* player)
 {
+    // Disabled since the invite
+    if (!IsEnabled())
+    {
+        player->GetSession()->SendBfQueueInviteResponse(BattleId, ZoneId, false, false, false);
+        return;
+    }
+
+    // The battle may have started since the queue invite: call the player to it while there is room
+    if (IsWarTime())
+    {
+        if (IsPlayerInWarOrInvited(player))
+            return;
+
+        if (HasWarVacancy(player->GetTeamId()))
+        {
+            InvitePlayerToWar(player);
+            // Not allowed to join, e.g. in flight or in a battleground
+            if (!IsPlayerInWarOrInvited(player))
+                player->GetSession()->SendBfQueueInviteResponse(BattleId, ZoneId, false, false, false);
+            return;
+        }
+    }
+
     // Add player in queue
     PlayersInQueue[player->GetTeamId()].insert(player->GetGUID());
     // Send notification
-    player->GetSession()->SendBfQueueInviteResponse(BattleId, ZoneId);
+    player->GetSession()->SendBfQueueInviteResponse(BattleId, ZoneId, true, !IsWarTime(), false);
+}
+
+void Battlefield::SendQueueStatusOnLogin(Player* player) const
+{
+    // Both teams: the team may have changed
+    for (GuidUnorderedSet const& queue : PlayersInQueue)
+        if (queue.contains(player->GetGUID()))
+        {
+            player->GetSession()->SendBfQueueInviteResponse(BattleId, ZoneId, true, !IsWarTime(), true);
+            return;
+        }
 }
 
 // Called in WorldSession::HandleBfExitRequest
 void Battlefield::AskToLeaveQueue(Player* player)
 {
-    // Remove player from queue
-    PlayersInQueue[player->GetTeamId()].erase(player->GetGUID());
+    // Remove player from queue (both teams: the team may have changed)
+    for (GuidUnorderedSet& queue : PlayersInQueue)
+        queue.erase(player->GetGUID());
     // Send notification
     player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_CLOSE);
 }
@@ -482,7 +557,23 @@ void Battlefield::AskToLeaveQueue(Player* player)
 void Battlefield::PlayerAskToLeave(Player* player)
 {
     // Player leaving Wintergrasp, teleport to homebind position.
-    player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
+    player->GetMovementMgr().TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
+}
+
+// Called in WorldSession::HandleBfEntryInviteResponse
+void Battlefield::PlayerDeclineInviteToWar(Player* player)
+{
+    bool invited = false;
+    for (PlayerTimerMap& invitedTeam : InvitedPlayers)
+        if (invitedTeam.erase(player->GetGUID()))
+            invited = true;
+
+    if (!invited)
+        return;
+
+    player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_CLOSE);
+    if (player->GetZoneId() == GetZoneId())
+        KickPlayerFromBattlefield(player->GetGUID());
 }
 
 // Called in WorldSession::HandleBfEntryInviteResponse

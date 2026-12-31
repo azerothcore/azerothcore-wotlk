@@ -30,6 +30,14 @@
 //  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
 #include "GridNotifiersImpl.h"
 
+static void RelayOwnerHook(Creature* totem, void (CreatureAI::*hook)(Unit*), Unit* who)
+{
+    for (Unit* controlled : totem->m_Controlled)
+        if (Creature* cControlled = controlled->ToCreature())
+            if (CreatureAI* controlledAI = cControlled->AI())
+                (controlledAI->*hook)(who);
+}
+
 int32 TotemAI::Permissible(Creature const* creature)
 {
     if (creature->IsTotem())
@@ -137,4 +145,16 @@ void TotemAI::AttackStart(Unit* /*victim*/)
         data << me->GetPositionY();
         me->GetOwner()->ToPlayer()->SendDirectMessage(&data);
     }
+}
+
+void TotemAI::OwnerAttackedBy(Unit* attacker)
+{
+    CreatureAI::OwnerAttackedBy(attacker);
+    RelayOwnerHook(me, &CreatureAI::OwnerAttackedBy, attacker);
+}
+
+void TotemAI::OwnerAttacked(Unit* target)
+{
+    CreatureAI::OwnerAttacked(target);
+    RelayOwnerHook(me, &CreatureAI::OwnerAttacked, target);
 }

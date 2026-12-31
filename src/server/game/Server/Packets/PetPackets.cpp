@@ -16,6 +16,7 @@
  */
 
 #include "PetPackets.h"
+#include "PetDefines.h"
 
 void WorldPackets::Pet::DismissCritter::Read()
 {
@@ -51,6 +52,24 @@ WorldPacket const* WorldPackets::Pet::PetUnlearnedSpell::Write()
     return &_worldPacket;
 }
 
+WorldPacket const* WorldPackets::Pet::PetMode::Write()
+{
+    _worldPacket << PetGUID;
+    _worldPacket << uint8(ReactState);
+    _worldPacket << uint8(CommandState);
+    _worldPacket << uint16(Flags);
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::Pet::PetActionFeedback::Write()
+{
+    _worldPacket << uint8(Response);
+    if (Response == FEEDBACK_NOTHING_TO_ATT || Response == FEEDBACK_CANT_ATT_TARGET)
+        _worldPacket << uint32(SpellID);
+
+    return &_worldPacket;
+}
+
 WorldPacket const* WorldPackets::Pet::PetActionSound::Write()
 {
     _worldPacket << UnitGUID;
@@ -64,5 +83,14 @@ WorldPacket const* WorldPackets::Pet::PetDismissSound::Write()
     _worldPacket << float(ModelPosition.x);
     _worldPacket << float(ModelPosition.y);
     _worldPacket << float(ModelPosition.z);
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::Pet::PetGUIDs::Write()
+{
+    _worldPacket << uint32(GUIDs.size());
+    for (ObjectGuid const& guid : GUIDs)
+        _worldPacket << guid;
+
     return &_worldPacket;
 }

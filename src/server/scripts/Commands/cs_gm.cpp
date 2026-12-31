@@ -26,6 +26,7 @@
 #include "RBAC.h"
 #include "Realm.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 using namespace Acore::ChatCommands;

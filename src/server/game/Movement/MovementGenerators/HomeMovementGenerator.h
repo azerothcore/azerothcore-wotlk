@@ -29,7 +29,7 @@ template <>
 class HomeMovementGenerator<Creature> : public MovementGeneratorMedium< Creature, HomeMovementGenerator<Creature> >
 {
 public:
-    HomeMovementGenerator(bool walk) : arrived(false), i_recalculateTravel(false), _walk(walk) {}
+    HomeMovementGenerator(bool walk) : arrived(false), i_recalculateTravel(false), _walk(walk), _evadeFlagSet(false) {}
     ~HomeMovementGenerator() {}
 
     void DoInitialize(Creature*);
@@ -44,5 +44,6 @@ private:
     bool arrived : 1;
     bool i_recalculateTravel : 1;
     bool _walk;
+    bool _evadeFlagSet;
 };
 #endif

@@ -23,7 +23,6 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
-#include "ScriptMgr.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -107,7 +106,7 @@ void WorldSession::HandleLfgSetCommentOpcode(WorldPacket&  recvData)
     LOG_DEBUG("network", "CMSG_LFG_SET_COMMENT [{}] comment: {}", guid.ToString(), comment);
 
     sLFGMgr->SetComment(GetPlayer()->GetGUID(), comment);
-    sLFGMgr->LfrSetComment(GetPlayer(), comment);
+    sLFGMgr->LfrSetComment(GetPlayer(), sLFGMgr->GetComment(GetPlayer()->GetGUID()));
 }
 
 void WorldSession::HandleLfgSetBootVoteOpcode(WorldPacket& recvData)
@@ -168,16 +167,9 @@ void WorldSession::HandleLfgPlayerLockInfoRequestOpcode(WorldPacket& /*recvData*
 
         if (quest)
         {
-            uint8 playerLevel = GetPlayer() ? GetPlayer()->GetLevel() : 0;
-            uint8 playerLevelForXP = playerLevel;
-            sScriptMgr->OnPlayerBeforeGetLevelForXPGain(GetPlayer(), playerLevelForXP);
-
             data << uint8(done);
-            data << uint32(quest->GetRewOrReqMoney(playerLevel));
-            if (playerLevelForXP < GetPlayer()->GetUInt32Value(PLAYER_FIELD_MAX_LEVEL))
-                data << uint32(quest->XPValue(playerLevelForXP));
-            else
-                data << uint32(0);
+            data << uint32(GetPlayer()->GetQuestWindowMoney(quest));
+            data << uint32(lfg::GetDungeonRewardXP(GetPlayer(), quest));
             data << uint32(0);
             data << uint32(0);
             data << uint8(quest->GetRewItemsCount());
@@ -213,23 +205,27 @@ void WorldSession::HandleLfgPartyLockInfoRequestOpcode(WorldPacket&  /*recvData*
     LOG_DEBUG("network", "CMSG_LFG_PARTY_LOCK_INFO_REQUEST [{}]", guid.ToString());
 
     Group* group = GetPlayer()->GetGroup();
-    if (!group)
-        return;
+    // In a battleground or battlefield raid, the player's own party is kept in GetOriginalGroup()
+    if (group && (group->isBGGroup() || group->isBFGroup()))
+        group = GetPlayer()->GetOriginalGroup();
 
-    // Get the locked dungeons of the other party members
+    // Get the locked dungeons of the other party members; send an empty list when solo so old locks clear
     lfg::LfgLockPartyMap lockMap;
-    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    if (group)
     {
-        Player* plrg = itr->GetSource();
-        if (!plrg)
-            continue;
+        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        {
+            Player* plrg = itr->GetSource();
+            if (!plrg)
+                continue;
 
-        ObjectGuid pguid = plrg->GetGUID();
-        if (pguid == guid)
-            continue;
+            ObjectGuid pguid = plrg->GetGUID();
+            if (pguid == guid)
+                continue;
 
-        sLFGMgr->InitializeLockedDungeons(plrg, group); // pussywizard
-        lockMap[pguid] = sLFGMgr->GetLockedDungeons(pguid);
+            sLFGMgr->InitializeLockedDungeons(plrg, group); // pussywizard
+            lockMap[pguid] = sLFGMgr->GetLockedDungeons(pguid);
+        }
     }
 
     uint32 size = 0;
@@ -332,6 +328,7 @@ void WorldSession::SendLfgUpdateParty(lfg::LfgUpdateData const& updateData)
             queued = true;
             [[fallthrough]];
         case lfg::LFG_UPDATETYPE_PROPOSAL_BEGIN:
+        case lfg::LFG_UPDATETYPE_JOIN_RAIDBROWSER:
             join = true;
             break;
         case lfg::LFG_UPDATETYPE_UPDATE_STATUS:
@@ -439,8 +436,8 @@ void WorldSession::SendLfgQueueStatus(lfg::LfgQueueStatusData const& queueData)
                    queueData.waitTimeHealer, queueData.waitTimeDps, queueData.queuedTime, queueData.tanks, queueData.healers, queueData.dps);
     WorldPacket data(SMSG_LFG_QUEUE_STATUS, 4 + 4 + 4 + 4 + 4 + 4 + 1 + 1 + 1 + 4);
     data << uint32(queueData.dungeonId);                   // Dungeon
-    data << int32(queueData.waitTimeAvg);                  // Average Wait time
-    data << int32(queueData.waitTime);                     // Wait Time
+    data << int32(queueData.waitTime);                     // Average wait time for the roles of the player (shown)
+    data << int32(queueData.waitTimeAvg);                  // Average wait time
     data << int32(queueData.waitTimeTank);                 // Wait Tanks
     data << int32(queueData.waitTimeHealer);               // Wait Healers
     data << int32(queueData.waitTimeDps);                  // Wait Dps
@@ -461,17 +458,13 @@ void WorldSession::SendLfgPlayerReward(lfg::LfgPlayerRewardData const& rewardDat
 
     uint8 itemNum = rewardData.quest->GetRewItemsCount();
 
-    uint8 playerLevel = GetPlayer() ? GetPlayer()->GetLevel() : 0;
-    uint8 playerLevelForXP = playerLevel;
-    sScriptMgr->OnPlayerBeforeGetLevelForXPGain(GetPlayer(), playerLevelForXP);
-
     WorldPacket data(SMSG_LFG_PLAYER_REWARD, 4 + 4 + 1 + 4 + 4 + 4 + 4 + 4 + 1 + itemNum * (4 + 4 + 4));
     data << uint32(rewardData.rdungeonEntry);              // Random Dungeon Finished
     data << uint32(rewardData.sdungeonEntry);              // Dungeon Finished
     data << uint8(rewardData.done);
     data << uint32(1);
-    data << uint32(rewardData.quest->GetRewOrReqMoney(playerLevel));
-    data << uint32(rewardData.quest->XPValue(playerLevelForXP));
+    data << uint32(rewardData.money);
+    data << uint32(rewardData.xp);
     data << uint32(0);
     data << uint32(0);
     data << uint8(itemNum);
@@ -534,7 +527,7 @@ void WorldSession::SendLfgUpdateProposal(lfg::LfgProposal const& proposal)
     if (!silent)
     {
         lfg::LfgDungeonSet const& playerDungeons = sLFGMgr->GetSelectedDungeons(guid);
-        if (playerDungeons.find(proposal.dungeonId) == playerDungeons.end())
+        if (!playerDungeons.empty() && playerDungeons.find(proposal.dungeonId) == playerDungeons.end())
             dungeonEntry = (*playerDungeons.begin());
     }
 

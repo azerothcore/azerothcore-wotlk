@@ -4,9 +4,10 @@
 
 - Keep widely included headers (`ObjectGuid.h`, `IWorld.h`, …) lean. No include dragging heavy or feature-specific
   dependencies into every translation unit: move the inline code needing it out-of-line into the `.cpp` and drop the
-  include. No unscoped `#define` constants there (they can collide with modules); use `constexpr`.
-- A type only one subsystem uses belongs in that subsystem's header. A header you add or move a type into includes
-  what that type needs directly.
+  include. A member of an explicitly instantiated template (`template class ScriptRegistry<X>;`) keeps its body in the
+  header (else MSVC C4661): move only the call needing the include, into a non-template function. No unscoped
+  `#define` constants there (they can collide with modules); use `constexpr`.
+- A type only one subsystem uses belongs in that subsystem's header.
 - **Getters**: `const` member functions, so they're callable through a const pointer or reference; `[[nodiscard]]`
   when neighbouring getters have it. Return a stored container or struct member as `Type const&`, not by value (a
   deliberate converted snapshot such as `std::vector<Roll const*>` is fine). No leading `const` on a by-value return.

@@ -26,6 +26,7 @@
 
 class Player;
 class WorldPacket;
+class WorldSession;
 
 enum FriendStatus
 {
@@ -125,6 +126,9 @@ class PlayerSocial
         PlayerSocialMap m_playerSocialMap;
         ObjectGuid m_playerGUID;
 };
+
+// Whether one of the two accounts was recruited by the other one (Refer-a-Friend). Both sessions must exist.
+bool AreAccountsRafLinked(WorldSession const* first, WorldSession const* second);
 
 class SocialMgr
 {

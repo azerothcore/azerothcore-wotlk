@@ -38,8 +38,8 @@ func (r *rollPacketLog) snapshot() []client.LootRollEvent {
 func (r *rollPacketLog) describe() string {
 	s := ""
 	for _, e := range r.snapshot() {
-		s += fmt.Sprintf("\n    rollID=0x%X target=0x%X item=%d num=%d type=%d autoPass=%d",
-			e.ItemGUID, e.TargetGUID, e.ItemID, e.RollNumber, e.RollType, e.AutoPass)
+		s += fmt.Sprintf("\n    rollID=0x%X slot=%d target=0x%X item=%d num=%d type=%d autoPass=%d",
+			e.ItemGUID, e.ItemSlot, e.TargetGUID, e.ItemID, e.RollNumber, e.RollType, e.AutoPass)
 	}
 	if s == "" {
 		return " (none)"
@@ -47,23 +47,24 @@ func (r *rollPacketLog) describe() string {
 	return s
 }
 
-// rollStillOpen reports whether the bot still holds rollID as a pending roll.
+// rollStillOpen reports whether the bot still holds roll as a pending roll.
 // A roll is dropped only when a terminating packet matches it by roll id and
 // slot, which is the identity rule the client uses to cancel its roll frame.
-func rollStillOpen(bot *e2eharness.ScenarioBot, rollID uint64) bool {
+func rollStillOpen(bot *e2eharness.ScenarioBot, roll client.LootStartRoll) bool {
 	for _, r := range bot.World.ActiveLootRolls() {
-		if r.ItemGUID == rollID {
+		if r.ItemGUID == roll.ItemGUID && r.ItemSlot == roll.ItemSlot {
 			return true
 		}
 	}
 	return false
 }
 
-// countPasses returns how many PASS lines target got for rollID.
-func countPasses(events []client.LootRollEvent, target, rollID uint64) int {
+// countPasses returns how many PASS lines target got for roll.
+func countPasses(events []client.LootRollEvent, target uint64, roll client.LootStartRoll) int {
 	n := 0
 	for _, e := range events {
-		if e.TargetGUID == target && e.RollType == client.RollPass && e.ItemGUID == rollID {
+		if e.TargetGUID == target && e.RollType == client.RollPass &&
+			e.ItemGUID == roll.ItemGUID && e.ItemSlot == roll.ItemSlot {
 			n++
 		}
 	}
@@ -163,14 +164,14 @@ func TestAC_27299_TimedOutRollTerminates(t *testing.T) {
 			e2eharness.Assertf(t, "SMSG_LOOT_ROLL_WON rollID=0x%X does not match SMSG_LOOT_START_ROLL rollID=0x%X; the client cannot close the roll window",
 				won.ItemGUID, roll.ItemGUID)
 		}
-		if rollStillOpen(silent, roll.ItemGUID) {
+		if rollStillOpen(silent, roll) {
 			e2eharness.Assertf(t, "roll 0x%X still pending after LOOT_ROLL_WON; nothing terminated it for the member who never voted", roll.ItemGUID)
 		}
 
 		// The member who never voted is told it passed, exactly once, and not as
 		// an automatic "you cannot loot that item" pass.
 		events := seen.snapshot()
-		switch n := countPasses(events, silent.GUID, roll.ItemGUID); {
+		switch n := countPasses(events, silent.GUID, roll); {
 		case n == 0:
 			e2eharness.Assertf(t, "no timeout PASS for the member who never voted (target=0x%X rollID=0x%X); SMSG_LOOT_ROLL seen:%s",
 				silent.GUID, roll.ItemGUID, seen.describe())
@@ -178,7 +179,8 @@ func TestAC_27299_TimedOutRollTerminates(t *testing.T) {
 			e2eharness.Assertf(t, "member who never voted got %d PASS lines for one roll, want 1;%s", n, seen.describe())
 		}
 		for _, e := range events {
-			if e.TargetGUID == silent.GUID && e.RollType == client.RollPass && e.ItemGUID == roll.ItemGUID && e.AutoPass != 0 {
+			if e.TargetGUID == silent.GUID && e.RollType == client.RollPass &&
+				e.ItemGUID == roll.ItemGUID && e.ItemSlot == roll.ItemSlot && e.AutoPass != 0 {
 				e2eharness.Assertf(t, "timeout PASS sent with autoPass=%d; the client prints the \"cannot loot that item\" line instead of a plain pass", e.AutoPass)
 			}
 		}
@@ -213,10 +215,10 @@ func TestAC_27299_TimedOutRollTerminates(t *testing.T) {
 			e2eharness.Assertf(t, "SMSG_LOOT_ALL_PASSED rollID=0x%X does not match SMSG_LOOT_START_ROLL rollID=0x%X",
 				all.ItemGUID, roll.ItemGUID)
 		}
-		if rollStillOpen(silent, roll.ItemGUID) {
+		if rollStillOpen(silent, roll) {
 			e2eharness.Assertf(t, "roll 0x%X still pending after LOOT_ALL_PASSED", roll.ItemGUID)
 		}
-		if n := countPasses(seen.snapshot(), silent.GUID, roll.ItemGUID); n != 1 {
+		if n := countPasses(seen.snapshot(), silent.GUID, roll); n != 1 {
 			e2eharness.Assertf(t, "member who never voted got %d PASS lines for one roll, want 1;%s", n, seen.describe())
 		}
 

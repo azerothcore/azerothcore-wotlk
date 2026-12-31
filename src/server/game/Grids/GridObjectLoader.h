@@ -21,7 +21,8 @@
 #include "Cell.h"
 #include "Define.h"
 #include "GridDefines.h"
-#include "ObjectMgr.h"
+#include "ObjectGuid.h"
+#include <set>
 
 class GridObjectLoader
 {
@@ -35,8 +36,8 @@ private:
     template<class T>
     void AddObjectHelper(Map* map, T* obj);
 
-    void LoadCreatures(CellGuidSet const& guid_set, Map* map);
-    void LoadGameObjects(CellGuidSet const& guid_set, Map* map);
+    void LoadCreatures(std::set<ObjectGuid::LowType> const& guid_set, Map* map);
+    void LoadGameObjects(std::set<ObjectGuid::LowType> const& guid_set, Map* map);
 
     MapGridType& _grid;
     Map* _map;

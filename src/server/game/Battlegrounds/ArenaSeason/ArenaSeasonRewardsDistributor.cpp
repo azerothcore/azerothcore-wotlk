@@ -19,6 +19,7 @@
 #include "AchievementMgr.h"
 #include "CharacterDatabase.h"
 #include "Mail.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include <algorithm>
 
