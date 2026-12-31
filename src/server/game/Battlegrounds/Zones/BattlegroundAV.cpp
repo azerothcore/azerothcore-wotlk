@@ -1249,7 +1249,7 @@ GraveyardStruct const* BattlegroundAV::GetClosestGraveyard(Player* player)
 
 bool BattlegroundAV::SetupBattleground()
 {
-    _avReputationRate = sWorld->getRate(RATE_REPUTATION_GAIN_AV);
+    _avReputationRate = sWorld->getFloatConfig(RATE_REPUTATION_GAIN_AV);
 
     if (sBattlegroundMgr->IsBGWeekend(GetBgTypeID(true)))
     {

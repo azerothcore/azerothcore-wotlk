@@ -21,6 +21,7 @@
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "InstanceScript.h"
+#include "LFGMgr.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"

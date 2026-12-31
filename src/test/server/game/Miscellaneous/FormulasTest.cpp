@@ -17,6 +17,7 @@
 
 #include "DBCStores.h"
 #include "Formulas.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "gtest/gtest.h"
 

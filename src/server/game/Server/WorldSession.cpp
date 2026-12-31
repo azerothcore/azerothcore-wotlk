@@ -21,6 +21,7 @@
 
 #include "WorldSession.h"
 #include "AccountMgr.h"
+#include "AddonMgr.h"
 #include "BanMgr.h"
 #include "BattlegroundMgr.h"
 #include "CharacterPackets.h"
@@ -37,6 +38,7 @@
 #include "MapMgr.h"
 #include "Metric.h"
 #include "MiscPackets.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -44,6 +46,7 @@
 #include "PacketUtilities.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "QueryHolder.h"
 #include "Realm.h"
 #include "ScriptMgr.h"
@@ -421,7 +424,7 @@ bool WorldSession::IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBy
 
 bool WorldSession::ShouldRequeueDuringFarTeleport(uint16 opcode) const
 {
-    if (!_player || _player->IsInWorld() || !_player->IsBeingTeleportedFar())
+    if (!_player || _player->IsInWorld() || !_player->GetMovementMgr().IsBeingTeleportedFar())
         return false;
 
     // The client sends each cache query once and waits for the answer until logout,
@@ -449,11 +452,11 @@ bool WorldSession::ShouldRequeueDuringFarTeleport(uint16 opcode) const
 bool WorldSession::IsFarTeleportTimedOut(time_t now, uint32 timeout) const
 {
     // A real transfer removes the player from the old map; a delayed or aborted one leaves them in world
-    if (!timeout || !_player || _player->IsInWorld() || !_player->IsBeingTeleportedFar()
-        || _player->HasDelayedTeleport())
+    if (!timeout || !_player || _player->IsInWorld() || !_player->GetMovementMgr().IsBeingTeleportedFar()
+        || _player->GetMovementMgr().HasDelayedTeleport())
         return false;
 
-    return now - _player->GetSemaphoreTeleportFar() >= time_t(timeout);
+    return now - _player->GetMovementMgr().GetSemaphoreTeleportFar() >= time_t(timeout);
 }
 
 void WorldSession::DrainDeferredFarTeleportPackets()
@@ -473,7 +476,7 @@ void WorldSession::FlushDeferredFarTeleportPackets()
     if (_farTeleportDeferredPackets.empty())
         return;
 
-    if (_player && !_player->IsInWorld() && _player->IsBeingTeleportedFar())
+    if (_player && !_player->IsInWorld() && _player->GetMovementMgr().IsBeingTeleportedFar())
         return;
 
     if (_player && _player->IsInWorld())
@@ -947,7 +950,7 @@ void WorldSession::SendPlayTimeWarning(PlayTimeFlag flag, int32 playTimeRemainin
 void WorldSession::LogoutPlayer(bool save, bool redirecting)
 {
     // finish pending transfers before starting the logout
-    while (_player && _player->IsBeingTeleportedFar())
+    while (_player && _player->GetMovementMgr().IsBeingTeleportedFar())
         HandleMoveWorldportAck();
 
     m_playerLogout = true;
@@ -1049,7 +1052,7 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
 
         // Repop at Graveyard or other player far teleport will prevent saving player because of not present map
         // Teleport player immediately for correct player save
-        while (_player && _player->IsBeingTeleportedFar())
+        while (_player && _player->GetMovementMgr().IsBeingTeleportedFar())
             HandleMoveWorldportAck();
 
         // Logging out must not cancel the homebind timer: CheckInstanceLoginValid restarts it
@@ -1091,7 +1094,7 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
             {
                 Map::PlayerList const &playerList = _player->GetMap()->GetPlayers();
                 if (playerList.IsEmpty())
-                    _player->TeleportToEntryPoint();
+                    _player->GetMovementMgr().TeleportToEntryPoint();
             }
         }
 

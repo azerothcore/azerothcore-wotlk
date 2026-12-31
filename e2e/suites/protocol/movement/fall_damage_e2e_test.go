@@ -99,7 +99,7 @@ func TestFallDamage_CappedByFallTime(t *testing.T) {
 		e2eharness.HarnessFailf(t, "unexpected environmental damage log victim=0x%X type=%d", first.victim, first.kind)
 	}
 
-	// Stock Rate.Damage.Fall = 1; same float math as Player::HandleFall.
+	// Stock Rate.Damage.Fall = 1; same float math as PlayerMovementMgr::HandleFall.
 	damagePerc := float32(0.018)*float32(40) + float32(-0.2426)
 	want := uint32(damagePerc * float32(maxHealth))
 	tolerance := int64(maxHealth/500 + 1)

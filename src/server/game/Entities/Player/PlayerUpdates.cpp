@@ -34,11 +34,11 @@
 #include "InstanceScript.h"
 #include "Language.h"
 #include "Mail.h"
-#include "MoveSpline.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SkillDiscovery.h"
 #include "SocialMgr.h"
@@ -90,10 +90,10 @@ void Player::Update(uint32 p_time)
         RestartRangedTimer();
 
     // used to implement delayed far teleports
-    SetMustDelayTeleport(true);
+    _movementMgr->SetMustDelayTeleport(true);
     ProcessSpellQueue();
     Unit::Update(p_time);
-    SetMustDelayTeleport(false);
+    _movementMgr->SetMustDelayTeleport(false);
 
     time_t now = GameTime::GetGameTime().count();
 
@@ -272,7 +272,7 @@ void Player::Update(uint32 p_time)
             {
                 _restTime = currTime;
 
-                float bubble = 0.125f * sWorld->getRate(RATE_REST_INGAME);
+                float bubble = 0.125f * sWorld->getFloatConfig(RATE_REST_INGAME);
                 // Client automatically doubles the value sent so we have to divide it by 2
                 float extraPerSec =
                     ((float) GetUInt32Value(PLAYER_NEXT_LEVEL_XP) / 144000.0f) *
@@ -438,16 +438,16 @@ void Player::Update(uint32 p_time)
     // because we don't want player's ghost teleported from graveyard
     // xinef: so we store it to the end of the world and teleport out of the ass
     // after resurrection?
-    if (HasDelayedTeleport() /* && IsAlive()*/)
+    if (_movementMgr->HasDelayedTeleport() /* && IsAlive()*/)
     {
-        SetHasDelayedTeleport(false);
-        SetSemaphoreTeleportFar(0);
-        TeleportTo(teleportStore_dest, teleportStore_options, nullptr, _teleportDestInstanceId);
+        _movementMgr->SetHasDelayedTeleport(false);
+        _movementMgr->SetSemaphoreTeleportFar(0);
+        _movementMgr->TeleportTo(_movementMgr->GetTeleportDest(), _movementMgr->GetTeleportOptions(), nullptr, _movementMgr->GetTeleportDestInstanceId());
     }
 
-    UpdateNearTeleportTimeout();
+    _movementMgr->UpdateNearTeleportTimeout();
 
-    if (!IsBeingTeleported() && bRequestForcedVisibilityUpdate)
+    if (!_movementMgr->IsBeingTeleported() && bRequestForcedVisibilityUpdate)
     {
         bRequestForcedVisibilityUpdate = false;
         UpdateObjectVisibility(true, true);
@@ -555,7 +555,7 @@ void Player::UpdateLFGChannel()
 
 void Player::UpdateLocalChannels(uint32 newZone)
 {
-    if (GetSession()->PlayerLoading() && !IsBeingTeleportedFar())
+    if (GetSession()->PlayerLoading() && !_movementMgr->IsBeingTeleportedFar())
         return; // The client handles it automatically after loading, but not after teleporting
 
     AreaTableEntry const* current_zone = sAreaTableStore.LookupEntry(newZone);
@@ -2441,47 +2441,6 @@ void Player::UpdateAchievementCriteria(AchievementCriteriaTypes type,
 {
     m_achievementMgr->UpdateAchievementCriteria(type, miscValue1, miscValue2,
                                                 unit);
-}
-
-void Player::UpdateNearTeleportTimeout()
-{
-    // Until the client acks a near teleport, the server keeps the old position: finish it as the ack would, and
-    // keep ignoring the client's positions until its ack arrives, since they may predate the teleport
-    // Set first: a teleport the completion starts (zone update, delayed operations) replaces the wait
-    if (IsBeingTeleportedNear() && !HasDelayedTeleport() &&
-        GameTime::GetGameTime().count() >= GetSemaphoreTeleportNear() + NEAR_TELEPORT_ACK_TIMEOUT)
-    {
-        SetNearTeleportAckOverdue(true);
-        GetSession()->CompleteNearTeleport();
-    }
-}
-
-void Player::UpdateFallInformationIfNeed(MovementInfo const& minfo,
-                                         uint16              opcode)
-{
-    bool const falling = minfo.HasMovementFlag(MOVEMENTFLAG_FALLING);
-
-    // A knockback restarts the client fall timer but keeps the fall start, so the timer no longer bounds the fall
-    if (opcode == CMSG_MOVE_KNOCK_BACK_ACK)
-        m_lastFallFromClient = false;
-    // Once a fall is under way, the client fall timer no longer restarts it: a higher position, a landing or the
-    // client's fall reset still do
-    else if ((!(falling && IsFallingByClient()) && m_lastFallTime >= minfo.fallTime) ||
-             m_lastFallZ <= minfo.pos.GetPositionZ() || opcode == MSG_MOVE_FALL_LAND ||
-             opcode == CMSG_MOVE_FALL_RESET)
-    {
-        SetFallInformation(minfo.fallTime, minfo.pos.GetPositionZ());
-        m_lastFallFromClient = true;
-    }
-
-    if (falling)
-        _clientFallSplineId = movespline->GetId();
-    else
-    {
-        _clientFallSplineId.reset();
-        // The start height can be kept from an earlier fall, but the next fall can't have begun before this packet
-        _lastFallServerTime = getMSTime();
-    }
 }
 
 void Player::UpdateSpecCount(uint8 count)

@@ -18,6 +18,7 @@
 #include "CharmInfo.h"
 #include "Creature.h"
 #include "Map.h"
+#include "MoveSpline.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"

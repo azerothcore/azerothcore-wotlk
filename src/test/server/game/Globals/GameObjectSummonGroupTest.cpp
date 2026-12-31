@@ -18,6 +18,7 @@
 #include "ObjectMgr.h"
 #include "SmartScriptMgr.h"
 #include "TemporarySummon.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "gtest/gtest.h"
 

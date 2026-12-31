@@ -26,6 +26,7 @@
 #include "Opcodes.h"
 #include "PassiveAI.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "QuestDef.h"
 #include "QuestPackets.h"
 #include "ScriptDefines/ServerScript.h"
@@ -221,7 +222,7 @@ protected:
         TestPlayer* player = CreateTestPlayer(guidLow, name);
         player->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
         player->SetLevel(60);
-        player->SetSemaphoreTeleportFar(1);
+        player->GetMovementMgr().SetSemaphoreTeleportFar(1);
         ObjectAccessor::AddObject<Player>(player);
         _players.push_back(player);
         return player;
