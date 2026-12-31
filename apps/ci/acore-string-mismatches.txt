@@ -1,0 +1,70 @@
+19 deDE Placeholder mismatch: missing {#1}.
+101 deDE Placeholder mismatch: missing {#23}.
+104 zhCN Placeholder mismatch: unexpected {#1}.
+105 zhCN Placeholder mismatch: unexpected {#1}.
+130 zhCN Placeholder mismatch: missing {#4}, {#5}.
+131 zhCN Placeholder mismatch: missing {#4}.
+161 zhCN Placeholder mismatch: missing {#2}.
+162 zhCN Placeholder mismatch: missing {#2}.
+168 zhCN Placeholder mismatch: missing {#1}.
+175 deDE Placeholder mismatch: missing {#5}.
+175 zhCN Placeholder mismatch: missing {#1}, {#2}, {#3}, {#4}, {#5}; unexpected {％d}.
+201 deDE Placeholder mismatch: unexpected {%X}.
+201 zhCN Placeholder mismatch: unexpected {%X}.
+206 zhCN Placeholder mismatch: missing {#5}.
+276 zhCN Placeholder mismatch: missing {#2}, {#3}.
+277 zhCN Placeholder mismatch: missing {#2}, {#3}.
+283 deDE Placeholder mismatch: missing {#4}.
+283 zhCN Placeholder mismatch: missing {#4}.
+300 zhCN Placeholder mismatch: missing {#2}, {#3}.
+349 zhCN Placeholder mismatch: missing {#1}, {#2}, {#3}, {#4}, {#5}, {#6}, {#7}; unexpected {％d}, {％s}. {％s} occurs 4 times.
+350 zhCN Placeholder mismatch: missing {#1}, {#2}, {#3}, {#4}, {#5}, {#6}; unexpected {％d}, {％s}. {％s} occurs 4 times.
+413 zhCN Placeholder mismatch: missing {#1}.
+423 zhCN Placeholder mismatch: missing {#5}, {#6}.
+438 zhCN Placeholder mismatch: missing {#6}.
+453 zhCN Placeholder mismatch: missing {#1}, {#2}, {#3}.
+468 zhCN Placeholder mismatch: missing {#10}, {#11}, {#12}, {#9}.
+469 zhCN Placeholder mismatch: missing {#2}.
+496 koKR Placeholder mismatch: missing {#4}, {#5}, {#6}.
+515 zhCN Placeholder mismatch: unexpected {#9}.
+542 deDE Placeholder mismatch: missing {#4}.
+542 zhCN Placeholder mismatch: missing {#4}.
+545 deDE Placeholder mismatch: missing {#1}.
+546 deDE Placeholder mismatch: missing {#1}.
+548 deDE Placeholder mismatch: missing {#1}, {#10}, {#2}, {#3}, {#4}, {#5}, {#6}, {#7}, {#8}, {#9}.
+548 zhCN Placeholder mismatch: missing {#10}.
+549 deDE Placeholder mismatch: missing {#5}, {#6}, {#7}.
+549 zhCN Placeholder mismatch: missing {#6}, {#7}.
+550 zhCN Placeholder mismatch: missing {#1}, {#2}, {#3}.
+555 deDE Placeholder mismatch: missing {#1}, {#2}, {#3}, {#4}, {#5}, {#6}.
+555 zhCN Placeholder mismatch: missing {#1}, {#2}, {#3}, {#4}, {#5}, {#6}.
+556 deDE Placeholder mismatch: missing {#1}, {#2}.
+562 zhCN Placeholder mismatch: missing {#1}, {#2}, {#3}; unexpected {％i}. {％i} occurs 2 times.
+566 zhCN Placeholder mismatch: missing {#3}.
+712 deDE Placeholder mismatch: unexpected {#6}, {#7}.
+712 zhCN Placeholder mismatch: unexpected {#6}, {#7}.
+714 deDE Placeholder mismatch: missing {#4}.
+714 zhCN Placeholder mismatch: missing {#4}.
+716 zhCN Placeholder mismatch: missing {#1}, {#2}; unexpected {％s}, {％u}.
+854 deDE Placeholder mismatch: missing {#2}; unexpected {%I64u}.
+878 zhCN Placeholder mismatch: missing {#1}; unexpected {％s}.
+879 zhCN Placeholder mismatch: missing {#1}, {#2}; unexpected {％s}. {％s} occurs 2 times.
+880 zhCN Placeholder mismatch: missing {#1}; unexpected {％s}.
+1128 zhCN Placeholder mismatch: missing {#8}.
+1129 zhCN Placeholder mismatch: missing {#7}.
+1139 zhCN Placeholder mismatch: missing {#1}, {#2}; unexpected {％s}.
+1140 zhCN Placeholder mismatch: missing {#1}, {#2}; unexpected {％s}.
+1143 zhCN Placeholder mismatch: missing {#1}, {#2}; unexpected {％u}.
+1144 zhCN Placeholder mismatch: missing {#1}, {#2}.
+2014 zhCN Placeholder mismatch: missing {#1}; unexpected {％d}.
+5017 deDE Placeholder mismatch: unexpected {#1}.
+5022 deDE Placeholder mismatch: missing {#1}.
+5023 deDE Placeholder mismatch: missing {#1}.
+5038 zhCN Placeholder mismatch: missing {#1}; unexpected {％u}.
+5057 koKR Placeholder mismatch: missing {#4}.
+5078 esES Placeholder mismatch: unexpected {#1}.
+5078 esMX Placeholder mismatch: unexpected {#1}.
+5089 esES Placeholder mismatch: missing {#1}.
+5089 esMX Placeholder mismatch: missing {#1}.
+6613 deDE Placeholder mismatch: unexpected {#2}.
+30000 zhCN Placeholder mismatch: missing {#1}.

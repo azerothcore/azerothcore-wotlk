@@ -66,3 +66,30 @@ jobs:
           CXX: ${{ matrix.compiler.CXX }}
           pch: true
           testing: ${{ matrix.testing }}
+
+      # The dry run above has applied both merged and pending SQL to acore_world.
+      # Only the unit-test runner needs to check the resulting translations.
+      - name: Get Wraith's brace-format validator
+        if: matrix.testing
+        uses: actions/checkout@v7
+        with:
+          repository: Colton-Cogg-1999/WraithMCP
+          ref: 965742c1fdc5f9ba31a33cd7a48ab693b27af61f
+          path: .ci-wraith
+          sparse-checkout: src
+          persist-credentials: false
+
+      - name: Check acore_string translation placeholders
+        if: matrix.testing
+        shell: bash
+        env:
+          MYSQL_PWD: root
+        run: |
+          npm ci --prefix .ci-wraith --ignore-scripts --no-audit --no-fund
+          .ci-wraith/node_modules/.bin/tsx --test apps/ci/acore-string-format.test.mjs
+          mysql -u root --default-character-set=utf8mb4 --batch --raw --skip-column-names acore_world \
+            --execute="SELECT JSON_ARRAY(s.entry, l.locale, s.content_default, l.content)
+                       FROM acore_string AS s JOIN acore_string_locale AS l USING (entry)
+                       WHERE l.locale <> 'enUS' AND OCTET_LENGTH(l.content) > 0
+                       ORDER BY s.entry, l.locale" |
+            .ci-wraith/node_modules/.bin/tsx apps/ci/check-acore-strings.mjs
