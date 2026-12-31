@@ -20,7 +20,10 @@
 #include "Define.h"
 #include "ScriptMgr.h"
 #include "ScriptMgrMacros.h"
+#include "ScriptObject.h"
+#include <string>
 #include <utility>
+#include <vector>
 
 void ScriptMgr::OnVoiceServerConnected()
 {

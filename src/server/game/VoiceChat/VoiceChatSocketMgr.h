@@ -21,9 +21,15 @@
 #include "Config.h"
 #include "Define.h"
 #include "Errors.h"
+#include "IoContext.h"
 #include "Log.h"
+#include "NetworkThread.h"
 #include "SocketMgr.h"
+#include "TcpSocket.h"
 #include "VoiceChatSocket.h"
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/socket_base.hpp>
+#include <boost/system/error_code.hpp>
 #include <memory>
 #include <utility>
 

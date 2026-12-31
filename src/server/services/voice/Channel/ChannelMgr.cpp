@@ -16,10 +16,21 @@
  */
 
 #include "ChannelMgr.h"
+#include "Channel.h"
+#include "Define.h"
 #include "Log.h"
+#include "UdpSocket.h"
+#include "VoiceChatSharedDefines.h"
 #include "VoiceScriptMgr.h"
+#include "VoiceWorldLink.h"
 #include <algorithm>
+#include <boost/asio/ip/address.hpp>
+#include <boost/asio/ip/udp.hpp>
 #include <chrono>
+#include <mutex>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 VoiceChannel* VoiceChannelMgr::GetOwnedChannel(VoiceWorldLink const& world, uint16 channelId, char const* action)
 {

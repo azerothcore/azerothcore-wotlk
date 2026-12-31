@@ -21,7 +21,10 @@
 #include "Define.h"
 #include "Errors.h"
 #include "Log.h"
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/error.hpp>
 #include <boost/asio/ip/udp.hpp>
+#include <boost/system/error_code.hpp>
 #include <cstddef>
 #include <cstring>
 #include <utility>

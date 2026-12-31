@@ -20,7 +20,10 @@
 
 #include "Channel.h"
 #include "Define.h"
+#include "UdpSocket.h"
+#include "VoiceChatSharedDefines.h"
 #include "VoiceWorldLink.h"
+#include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/udp.hpp>
 #include <map>
 #include <mutex>

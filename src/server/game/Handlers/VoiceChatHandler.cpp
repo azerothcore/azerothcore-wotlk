@@ -26,6 +26,7 @@
 #include "SocialMgr.h"
 #include "VoiceChatMgr.h"
 #include "VoiceChatPackets.h"
+#include "VoiceChatSharedDefines.h"
 #include "WorldSession.h"
 
 namespace

@@ -20,7 +20,10 @@
 
 #include "Define.h"
 #include "InternalSession.h"
+#include "IoContext.h"
+#include "NetworkThread.h"
 #include "SocketMgr.h"
+#include "TcpSocket.h"
 #include <string>
 #include <utility>
 

@@ -17,6 +17,7 @@
 
 #include "VoiceChatInternalHandler.h"
 #include "VoiceChatMgr.h"
+#include "VoiceChatSharedDefines.h"
 
 VoiceChatInternalOpcodeTable<VoiceChatMgr> internalVoiceChatOpcodeTable;
 

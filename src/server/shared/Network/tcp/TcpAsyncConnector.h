@@ -25,7 +25,10 @@
 #include "Resolver.h"
 #include "TcpSocket.h"
 #include <atomic>
-#include <boost/asio.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/steady_timer.hpp>
+#include <boost/system/error_code.hpp>
+#include <boost/system/system_error.hpp>
 #include <chrono>
 #include <memory>
 #include <string>

@@ -19,12 +19,15 @@
 #define __VoiceChatMgr_H__
 
 #include "Define.h"
+#include "IoContext.h"
 #include "LockedQueue.h"
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
 #include "TcpAsyncConnector.h"
+#include "TcpSocket.h"
 #include "Timer.h"
 #include "VoiceChatDefines.h"
+#include "VoiceChatSharedDefines.h"
 #include <atomic>
 #include <map>
 #include <memory>
@@ -76,11 +79,11 @@ struct VoiceChatGroupEvent
 /*
  * Manages the connection to the voiceserver and all voice channels.
  *
- * Except for OfferVoiceServerSocket, OnConnectAttemptFailed and
- * QueueIncomingVoiceServerPacket (called from network threads) and the
- * QueueGroup* / QueueBattleground* group hooks (also called from map threads),
- * all of which are synchronized accordingly, all methods must be called from the
- * world thread.
+ * Except for OfferVoiceServerSocket, OnConnectAttemptFailed,
+ * QueueIncomingVoiceServerPacket and DiscardVoiceServerPackets (called from network
+ * threads) and the QueueGroup* / QueueBattleground* group hooks (also called from
+ * map threads), all of which are synchronized accordingly, all methods must be
+ * called from the world thread.
  */
 class VoiceChatMgr
 {
@@ -118,6 +121,9 @@ public:
     void OnConnectAttemptFailed() { ++_failedConnectAttempts; }
     // called from the socket read handler (network thread)
     void QueueIncomingVoiceServerPacket(std::unique_ptr<VoiceChatServerPacket> packet);
+    // drops the packets a previous connection left, called from the connector callback
+    // (network thread) before the new connection is read
+    void DiscardVoiceServerPackets();
 
     // Group hooks. Groups also change on map threads (e.g. when a player leaves a
     // battleground), so these only queue the change; Update() applies it on the

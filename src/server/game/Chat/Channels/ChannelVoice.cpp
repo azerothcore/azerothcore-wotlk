@@ -25,8 +25,10 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "VoiceChatDefines.h"
 #include "VoiceChatMgr.h"
 #include "VoiceChatPackets.h"
+#include "VoiceChatSharedDefines.h"
 #include "WorldSession.h"
 #include <algorithm>
 #include <cstddef>

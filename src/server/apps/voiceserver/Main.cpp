@@ -25,8 +25,10 @@
 
 #include "Banner.h"
 #include "ChannelMgr.h"
+#include "CompilerDefs.h"
 #include "Config.h"
 #include "Define.h"
+#include "Errors.h"
 #include "GitRevision.h"
 #include "InternalSocketMgr.h"
 #include "IoContext.h"
@@ -40,6 +42,7 @@
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/signal_set.hpp>
 #include <boost/program_options.hpp>
+#include <boost/system/error_code.hpp>
 #include <boost/version.hpp>
 #include <csignal>
 #include <exception>

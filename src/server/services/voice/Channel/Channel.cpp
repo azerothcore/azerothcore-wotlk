@@ -16,7 +16,11 @@
  */
 
 #include "Channel.h"
+#include "Define.h"
 #include "HMAC.h"
+#include "UdpSocket.h"
+#include "VoiceChatSharedDefines.h"
+#include "VoiceWorldLink.h"
 #include <cstddef>
 #include <utility>
 

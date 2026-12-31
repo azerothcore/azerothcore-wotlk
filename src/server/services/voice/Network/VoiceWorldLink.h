@@ -18,12 +18,12 @@
 #ifndef _VOICE_WORLD_LINK_H_
 #define _VOICE_WORLD_LINK_H_
 
-#include "ByteBuffer.h"
 #include "Define.h"
 #include <memory>
 #include <string>
 #include <utility>
 
+class ByteBuffer;
 class InternalSession;
 
 // A worldserver connection. Several worldservers (realms) may share one voiceserver,

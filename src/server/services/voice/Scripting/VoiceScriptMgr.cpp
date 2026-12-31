@@ -17,10 +17,15 @@
 
 #include "VoiceScriptMgr.h"
 #include "ByteBuffer.h"
+#include "Channel.h"
 #include "Define.h"
 #include "Errors.h"
 #include "Log.h"
+#include "VoiceChatSharedDefines.h"
+#include "VoiceScript.h"
+#include "VoiceWorldLink.h"
 #include <algorithm>
+#include <boost/asio/ip/udp.hpp>
 #include <span>
 #include <string>
 #include <vector>

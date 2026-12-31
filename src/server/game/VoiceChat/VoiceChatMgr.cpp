@@ -27,24 +27,35 @@
 #include "CryptoRandom.h"
 #include "Define.h"
 #include "Duration.h"
-#include "GameTime.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
+#include "TcpSocket.h"
+#include "Timer.h"
+#include "VoiceChatDefines.h"
 #include "VoiceChatInternalHandler.h"
 #include "VoiceChatPackets.h"
+#include "VoiceChatSharedDefines.h"
 #include "VoiceChatSocket.h"
 #include "VoiceChatSocketMgr.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
-#include <boost/asio/ip/address.hpp>
+#include <boost/asio/ip/address_v4.hpp>
+#include <boost/system/system_error.hpp>
+#include <chrono>
 #include <limits>
+#include <memory>
+#include <mutex>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -286,6 +297,15 @@ void VoiceChatMgr::QueueIncomingVoiceServerPacket(std::unique_ptr<VoiceChatServe
     _voiceServerPacketQueue.emplace_back(std::move(packet));
 }
 
+// Warning: called from a network thread. The previous connection was read on that
+// thread and is closed by now, so nothing of it can be queued after this
+void VoiceChatMgr::DiscardVoiceServerPackets()
+{
+    std::unique_ptr<VoiceChatServerPacket> packet;
+    while (_voiceServerPacketQueue.next(packet))
+        ;
+}
+
 // Warning: the group hooks below may be called from map threads
 void VoiceChatMgr::QueueGroupMemberAdded(ObjectGuid guid, uint32 groupId, bool raid, bool battleground)
 {
@@ -510,6 +530,10 @@ void VoiceChatMgr::UpdateVoiceServerConnection(uint32 const diff)
         }
     }
 
+    // a script hook called above may have disabled voice chat
+    if (!_enabled)
+        return;
+
     // check connection status
     if (_voiceServerSocket)
     {
@@ -559,10 +583,6 @@ void VoiceChatMgr::UpdateVoiceServerConnection(uint32 const diff)
         }
 
         _reconnectTimer.SetCurrent(0);
-
-        // drop what the previous connection left, modules were told that it is gone
-        while (_voiceServerPacketQueue.next(packet))
-            ;
 
         // VoiceChat.ServerAddress is looked up on the voice network thread before each attempt
         // (nothing else runs there without a connection), one that does not resolve is retried
@@ -1267,6 +1287,8 @@ void VoiceChatMgr::SendVoiceChatServiceReconnected()
 // Warning: called from a network thread
 void VoiceServerConnector::OnConnectionSuccess(std::unique_ptr<IoContextTcpSocket> socket)
 {
+    sVoiceChatMgr->DiscardVoiceServerPackets();
+
     std::shared_ptr<VoiceChatSocket> voiceSocket = sVoiceChatSocketMgr.OnSocketOpen(std::move(*socket));
     if (voiceSocket)
         sVoiceChatMgr->OfferVoiceServerSocket(voiceSocket);

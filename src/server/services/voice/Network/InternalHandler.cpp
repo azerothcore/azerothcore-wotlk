@@ -17,6 +17,7 @@
 
 #include "InternalHandler.h"
 #include "InternalSession.h"
+#include "VoiceChatSharedDefines.h"
 
 VoiceChatInternalOpcodeTable<InternalSession> internalVoiceChatOpcodeTable;
 

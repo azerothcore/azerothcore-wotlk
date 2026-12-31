@@ -18,9 +18,13 @@
 #ifndef _VOICE_SCRIPT_MGR_H_
 #define _VOICE_SCRIPT_MGR_H_
 
+#include "Channel.h"
 #include "Define.h"
+#include "VoiceChatSharedDefines.h"
 #include "VoiceScript.h"
+#include "VoiceWorldLink.h"
 #include <array>
+#include <boost/asio/ip/udp.hpp>
 #include <cstddef>
 #include <memory>
 #include <span>

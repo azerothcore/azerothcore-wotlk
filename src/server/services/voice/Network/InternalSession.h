@@ -18,7 +18,6 @@
 #ifndef _INTERNAL_SESSION_H_
 #define _INTERNAL_SESSION_H_
 
-#include "ByteBuffer.h"
 #include "Define.h"
 #include "LockedQueue.h"
 #include "TcpSocket.h"
@@ -27,6 +26,8 @@
 #include <boost/asio/ip/tcp.hpp>
 #include <memory>
 #include <string>
+
+class ByteBuffer;
 
 using boost::asio::ip::tcp;
 

@@ -20,8 +20,10 @@
 
 #include "Define.h"
 #include "ObjectGuid.h"
+#include "Opcodes.h"
 #include "Packet.h"
-#include "VoiceChatDefines.h"
+#include "VoiceChatSharedDefines.h"
+#include "WorldPacket.h"
 #include <string>
 #include <string_view>
 #include <utility>

@@ -16,7 +16,9 @@
  */
 
 #include "InternalSession.h"
+#include "ByteBuffer.h"
 #include "ByteConverter.h"
+#include "Channel.h"
 #include "ChannelMgr.h"
 #include "Common.h"
 #include "Define.h"
@@ -24,10 +26,16 @@
 #include "InternalHandler.h"
 #include "Log.h"
 #include "MessageBuffer.h"
+#include "TcpSocket.h"
 #include "Timer.h"
 #include "VoiceChatSharedDefines.h"
 #include "VoiceScriptMgr.h"
+#include "VoiceWorldLink.h"
 #include <atomic>
+#include <boost/asio/ip/address.hpp>
+#include <boost/system/error_code.hpp>
+#include <memory>
+#include <string>
 #include <utility>
 
 namespace

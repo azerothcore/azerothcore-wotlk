@@ -21,10 +21,12 @@
 #include "Errors.h"
 #include "Log.h"
 #include "MessageBuffer.h"
+#include "TcpSocket.h"
 #include "Timer.h"
 #include "VoiceChatMgr.h"
 #include "VoiceChatSharedDefines.h"
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 

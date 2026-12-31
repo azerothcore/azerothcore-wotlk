@@ -19,7 +19,9 @@
 #define _CHANNEL_H
 
 #include "ObjectGuid.h"
+#include "SharedDefines.h"
 #include "VoiceChatDefines.h"
+#include "VoiceChatSharedDefines.h"
 #include "WorldPacket.h"
 #include <map>
 #include <string>

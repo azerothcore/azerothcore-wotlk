@@ -16,14 +16,22 @@
  */
 
 #include "VoiceServer.h"
+#include "Channel.h"
 #include "ChannelMgr.h"
+#include "Define.h"
 #include "InternalHandler.h"
 #include "Log.h"
+#include "UdpSocket.h"
+#include "VoiceChatSharedDefines.h"
 #include "VoiceScriptMgr.h"
+#include "VoiceWorldLink.h"
 #include <algorithm>
 #include <boost/asio/ip/address.hpp>
+#include <boost/system/system_error.hpp>
 #include <cstddef>
+#include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
 void VoiceClientSocket::ProcessPacket(UdpSocketPacket const& packet, udp::endpoint const& remoteEndpoint)

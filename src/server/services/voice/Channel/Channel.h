@@ -23,6 +23,7 @@
 #include "VoiceChatSharedDefines.h"
 #include "VoiceWorldLink.h"
 #include <boost/asio/ip/address.hpp>
+#include <boost/asio/ip/address_v6.hpp>
 #include <boost/asio/ip/udp.hpp>
 #include <chrono>
 #include <cstddef>

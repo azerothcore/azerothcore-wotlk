@@ -20,8 +20,6 @@
 
 #include "Define.h"
 #include "ObjectGuid.h"
-#include "SharedDefines.h"
-#include "VoiceChatSharedDefines.h"
 
 // Talker priority sent in the voice roster. The client plays up to 4 talkers at
 // once; another talker only takes the channel of the one with the lowest priority

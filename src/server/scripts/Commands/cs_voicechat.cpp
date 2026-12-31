@@ -16,8 +16,10 @@
  */
 
 #include "Chat.h"
+#include "ChatCommand.h"
 #include "CommandScript.h"
 #include "RBAC.h"
+#include "VoiceChatDefines.h"
 #include "VoiceChatMgr.h"
 #include "World.h"
 #include "WorldConfig.h"
