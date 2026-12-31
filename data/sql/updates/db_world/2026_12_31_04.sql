@@ -1,3 +1,4 @@
+-- DB update 2026_12_31_03 -> 2026_12_31_04
 --
 -- Blood elf casters stood still when silenced or interrupted. SMARTCAST_COMBAT_MOVE (64) on Fireball
 -- makes them close to melee when a cast fails and replaces their range and mana movement rows.

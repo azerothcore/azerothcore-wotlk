@@ -18,6 +18,7 @@
 #include "CombatAI.h"
 #include "CreatureScript.h"
 #include "CreatureTextMgr.h"
+#include "DBCStores.h"
 #include "GameObjectScript.h"
 #include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
