@@ -27,9 +27,8 @@
 #include "DBCStores.h"
 #include "DynamicObject.h"
 #include "GameEventMgr.h"
-#include "Group.h"
 #include "InstanceScript.h"
-#include "LFGMgr.h"
+#include "LFG.h"
 #include "Log.h"
 #include "PetDefines.h"
 #include "SharedDefines.h"
@@ -248,6 +247,9 @@ public: /* GameObjectScript */
 
 public: /* AreaTriggerScript */
     bool OnAreaTrigger(Player* player, AreaTrigger const* trigger);
+
+public: /* EventScript */
+    void OnEventTrigger(WorldObject* object, WorldObject* invoker, uint32 eventId);
 
 public: /* BattlegroundScript */
     Battleground* CreateBattleground(BattlegroundTypeId typeId);
@@ -581,7 +583,9 @@ public: /* UnitScript */
     bool CanSetPhaseMask(Unit const* unit, uint32 newPhaseMask, bool update);
     bool IsCustomBuildValuesUpdate(Unit const* unit, uint8 updateType, ByteBuffer& fieldBuffer, Player const* target, uint16 index);
     bool ShouldTrackValuesUpdatePosByIndex(Unit const* unit, uint8 updateType, uint16 index);
+    [[nodiscard]] bool HasEnabledShouldTrackValuesUpdatePosByIndex() const;
     void OnPatchValuesUpdate(Unit const* unit, ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target);
+    [[nodiscard]] bool HasEnabledOnPatchValuesUpdate() const;
     void OnUnitUpdate(Unit* unit, uint32 diff);
     void OnDisplayIdChange(Unit* unit, uint32 displayId);
     void OnUnitEnterEvadeMode(Unit* unit, uint8 why);
@@ -591,7 +595,7 @@ public: /* UnitScript */
     void OnUnitSetShapeshiftForm(Unit* unit, uint8 form);
 
 public: /* MovementHandlerScript */
-    void OnPlayerMove(Player* player, MovementInfo movementInfo, uint32 opcode);
+    void OnPlayerMove(Player* player, MovementInfo const& movementInfo, uint32 opcode);
 
 public: /* AllCreatureScript */
     //listener function (OnAllCreatureUpdate) is called by OnCreatureUpdate

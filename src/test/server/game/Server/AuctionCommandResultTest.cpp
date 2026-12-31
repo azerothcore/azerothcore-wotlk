@@ -26,6 +26,7 @@
 #include "ScriptDefines/AuctionHouseScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -102,10 +103,10 @@ protected:
         ON_CALL(*worldMock, GetDataPath()).WillByDefault(ReturnRef(emptyString));
         ON_CALL(*worldMock, GetRealmName()).WillByDefault(ReturnRef(emptyString));
         ON_CALL(*worldMock, GetDefaultDbcLocale()).WillByDefault(Return(LOCALE_enUS));
-        ON_CALL(*worldMock, getRate(_)).WillByDefault(Return(1.0f));
         ON_CALL(*worldMock, getBoolConfig(_)).WillByDefault(Return(false));
         ON_CALL(*worldMock, getIntConfig(_)).WillByDefault(Return(0));
         ON_CALL(*worldMock, getFloatConfig(_)).WillByDefault(Return(0.0f));
+        ON_CALL(*worldMock, getFloatConfig(AnyRate())).WillByDefault(Return(1.0f));
 
         session = new WorldSession(1, "auction", 0, nullptr, SEC_PLAYER, EXPANSION_WRATH_OF_THE_LICH_KING,
             0, LOCALE_enUS, 0, false, false, 0);

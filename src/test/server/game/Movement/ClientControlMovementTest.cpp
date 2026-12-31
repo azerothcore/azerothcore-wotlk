@@ -17,6 +17,7 @@
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "MovementGenerator.h"
+#include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
@@ -56,6 +57,8 @@ namespace
         {
             _sent.push_back(*data);
         }
+
+        bool HasBroadcastRecipients(Player const* /*skipped_rcvr*/) const override { return true; }
 
         // The movement flags in the last movement packet other players got for this player
         std::optional<uint32> LastFlagsSeenByOthers() const

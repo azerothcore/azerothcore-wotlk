@@ -27,6 +27,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -689,13 +690,13 @@ uint32 ArenaTeam::GetPoints(uint32 memberRating)
 
     // Type penalties for teams < 5v5
     if (Type == ARENA_TEAM_2v2)
-        points *= sWorld->getRate(RATE_ARENA_POINTS_2V2);
+        points *= sWorld->getFloatConfig(RATE_ARENA_POINTS_2V2);
     else if (Type == ARENA_TEAM_3v3)
-        points *= sWorld->getRate(RATE_ARENA_POINTS_3V3);
+        points *= sWorld->getFloatConfig(RATE_ARENA_POINTS_3V3);
 
     sScriptMgr->OnGetArenaPoints(this, points);
 
-    points *= sWorld->getRate(RATE_ARENA_POINTS);
+    points *= sWorld->getFloatConfig(RATE_ARENA_POINTS);
 
     return (uint32) points;
 }
@@ -813,6 +814,11 @@ void ArenaTeam::FinishGame(int32 mod, Map const* bgMap)
     Stats.WeekGames += 1;
     Stats.SeasonGames += 1;
 
+    UpdateRank();
+}
+
+void ArenaTeam::UpdateRank()
+{
     // Update team's rank, start with rank 1 and increase until no team with more rating was found
     Stats.Rank = 1;
     ArenaTeamMgr::ArenaTeamContainer::const_iterator i = sArenaTeamMgr->GetArenaTeamMapBegin();

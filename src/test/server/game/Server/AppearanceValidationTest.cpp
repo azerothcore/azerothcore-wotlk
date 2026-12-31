@@ -30,6 +30,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "UpdateFields.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"

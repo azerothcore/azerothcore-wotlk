@@ -21,11 +21,14 @@
 #include "Chat.h"
 #include "Common.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "MiscPackets.h"
 #include "ObjectMgr.h"
 #include "Random.h"
+#include "World.h"
+#include "WorldConfig.h"
 
 class CreatureTextBuilder
 {

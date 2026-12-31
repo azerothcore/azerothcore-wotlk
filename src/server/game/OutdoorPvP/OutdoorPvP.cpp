@@ -17,15 +17,21 @@
 
 #include "OutdoorPvP.h"
 #include "CellImpl.h"
+#include "DBCStores.h"
 #include "GridNotifiers.h"
 #include "Group.h"
+#include "Log.h"
 #include "Map.h"
 #include "MapMgr.h"
+#include "MiscPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
-#include "WorldPacket.h"
+#include "Player.h"
 #include "World.h"
+#include "WorldConfig.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
 
 OPvPCapturePoint::OPvPCapturePoint(OutdoorPvP* pvp) :
     _pvp(pvp)
@@ -637,6 +643,27 @@ void OutdoorPvP::BroadcastPacket(WorldPacket& data) const
         for (auto itr : playerSet)
             if (Player* const player = ObjectAccessor::FindPlayer(itr))
                 player->SendDirectMessage(&data);
+}
+
+void OutdoorPvP::SendDefenseMessage(uint32 zoneId, uint32 broadcastTextId) const
+{
+    BroadcastText const* text = sObjectMgr->GetBroadcastText(broadcastTextId);
+    if (!text)
+    {
+        LOG_ERROR("outdoorpvp", "OutdoorPvP: Missing broadcast_text {} for a defense message in zone {}", broadcastTextId, zoneId);
+        return;
+    }
+
+    for (PlayerSet const& playerSet : _players)
+        for (ObjectGuid const& guid : playerSet)
+            if (Player* player = ObjectAccessor::FindPlayer(guid))
+                if (player->GetZoneId() == zoneId)
+                {
+                    WorldPackets::Misc::DefenseMessage packet;
+                    packet.ZoneID = zoneId;
+                    packet.MessageText = text->GetText(player->GetSession()->GetSessionDbLocaleIndex());
+                    player->SendDirectMessage(packet.Write());
+                }
 }
 
 void OutdoorPvP::RegisterZone(uint32 zoneId)

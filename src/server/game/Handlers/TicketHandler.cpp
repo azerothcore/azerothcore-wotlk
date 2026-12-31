@@ -16,13 +16,18 @@
  */
 
 #include "Chat.h"
+#include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "GameTime.h"
+#include "GridDefines.h"
 #include "Language.h"
+#include "Log.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "TicketMgr.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <zlib.h>
@@ -121,6 +126,11 @@ void WorldSession::HandleGMTicketCreateOpcode(WorldPacket& recvData)
         ChatHandler(nullptr).SendGMText(LANG_COMMAND_TICKETNEW, GetPlayer()->GetName(), ticket->GetId());
 
         response = GMTICKET_RESPONSE_CREATE_SUCCESS;
+    }
+    else
+    {
+        recvData.rfinish();
+        response = GMTICKET_RESPONSE_ALREADY_EXIST;
     }
 
     WorldPacket data(SMSG_GMTICKET_CREATE, 4);
@@ -264,6 +274,9 @@ void WorldSession::HandleReportLag(WorldPacket& recv_data)
     recv_data >> x;
     recv_data >> y;
     recv_data >> z;
+
+    if (lagType > LAG_REPORT_TYPE_SPELL || !sMapStore.LookupEntry(mapId) || !Acore::IsValidMapCoord(x, y, z))
+        return;
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_LAG_REPORT);
     stmt->SetData(0, GetPlayer()->GetGUID().GetCounter());

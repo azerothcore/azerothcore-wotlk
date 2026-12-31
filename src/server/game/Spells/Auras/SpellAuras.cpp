@@ -19,6 +19,7 @@
 #include "ArenaSpectator.h"
 #include "CellImpl.h"
 #include "Common.h"
+#include "ConditionMgr.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Log.h"
@@ -30,6 +31,7 @@
 #include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
+#include "SpellBatching.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -50,7 +52,7 @@ static constexpr int32 UPDATE_TARGET_MAP_INTERVAL = 500;
 
 AuraApplication::AuraApplication(Unit* target, Unit* caster, Aura* aura, uint8 effMask):
     _target(target), _base(aura), _removeMode(AURA_REMOVE_NONE), _slot(MAX_AURAS),
-    _flags(AFLAG_NONE), _effectsToApply(effMask), _needClientUpdate(false), _disableMask(0)
+    _flags(AFLAG_NONE), _effectsToApply(effMask), _needClientUpdate(false), _isApplied(false), _disableMask(0)
 {
     ASSERT(GetTarget() && GetBase());
 
@@ -632,6 +634,9 @@ void Aura::UpdateTargetMap(Unit* caster, bool apply)
                     }
                 }
             }
+            else if (IsPassive() && m_spellInfo->CasterAuraState && existing->first == GetOwner() &&
+                     !existing->first->HasAuraState(AuraStateType(m_spellInfo->CasterAuraState)))
+                keepEffectless = true;
 
             // needs readding - remove now, will be applied in next update cycle
             // (dbcs do not have auras which apply on same type of targets but have different radius, so this is not really needed)
@@ -861,6 +866,10 @@ void Aura::UpdateOwner(uint32 diff, WorldObject* owner)
     if (modSpell)
         modOwner->SetSpellModTakingSpell(modSpell, false);
 
+    // last, as it can remove the aura
+    if ((_pendingChargeDrops || _pendingStackDrops) && uint64(GameTime::GetGameTimeMS().count()) >= _pendingDropTime)
+        DropPendingCharges();
+
     if (HasRemovedApplications)
         _DeleteRemovedApplications();
 }
@@ -932,6 +941,12 @@ int32 Aura::CalcMaxDuration(Unit* caster) const
     // IsPermanent() checks max duration (which we are supposed to calculate here)
     if (maxDuration != -1 && modOwner)
         modOwner->ApplySpellMod(GetId(), SPELLMOD_DURATION, maxDuration);
+
+    if (maxDuration > 0 && caster
+        && (caster->HasAuraTypeWithAffectMask(SPELL_AURA_PERIODIC_HASTE, m_spellInfo)
+            || m_spellInfo->HasAttribute(SPELL_ATTR5_SPELL_HASTE_AFFECTS_PERIODIC)))
+        maxDuration = int32(maxDuration * caster->GetFloatValue(UNIT_MOD_CAST_SPEED));
+
     return maxDuration;
 }
 
@@ -1004,10 +1019,6 @@ void Aura::RefreshTimersWithMods()
 {
     Unit* caster = GetCaster();
     m_maxDuration = CalcMaxDuration();
-    if ((caster && caster->HasAuraTypeWithAffectMask(SPELL_AURA_PERIODIC_HASTE, m_spellInfo)) || m_spellInfo->HasAttribute(SPELL_ATTR5_SPELL_HASTE_AFFECTS_PERIODIC))
-    {
-        m_maxDuration = int32(m_maxDuration * caster->GetFloatValue(UNIT_MOD_CAST_SPEED));
-    }
 
     // xinef: we should take ModSpellDuration into account, but none of the spells using this function is affected by contents of ModSpellDuration
     RefreshDuration();
@@ -1033,13 +1044,23 @@ void Aura::SetCharges(uint8 charges)
 uint8 Aura::CalcMaxCharges(Unit* caster) const
 {
     uint32 maxProcCharges = m_spellInfo->ProcCharges;
-    if (SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(GetId()))
+    if (SpellProcEntry const* procEntry = m_spellInfo->GetProcEntry())
         maxProcCharges = procEntry->Charges;
 
     if (caster)
         if (Player* modOwner = caster->GetSpellModOwner())
             modOwner->ApplySpellMod(GetId(), SPELLMOD_CHARGES, maxProcCharges);
     return maxProcCharges;
+}
+
+void Aura::ResetCharges(uint8 charges)
+{
+    SetCharges(charges);
+
+    // charges used before the refresh, waiting for their spell batch, no longer drop
+    _pendingChargeDrops = 0;
+    if (!_pendingStackDrops)
+        _pendingDropTime = 0;
 }
 
 bool Aura::ModCharges(int32 num, AuraRemoveMode removeMode)
@@ -1101,7 +1122,13 @@ void Aura::SetStackAmount(uint8 stackAmount)
 
 bool Aura::ModStackAmount(int32 num, AuraRemoveMode removeMode, bool periodicReset /*= false*/)
 {
-    int32 stackAmount = m_stackAmount + num;
+    // a re-application after uses whose drop waits for the batch: the uses came first, as without batching
+    int32 const currentStacks = (num > 0 && _pendingStackDrops) ?
+        std::max<int32>(m_stackAmount - _pendingStackDrops, 0) : m_stackAmount;
+    if (num > 0)
+        _pendingStackDrops = 0;
+
+    int32 stackAmount = currentStacks + num;
 
     // limit the stack amount (only on stack increase, stack amount may be changed manually)
     if ((num > 0) && (stackAmount > int32(m_spellInfo->StackAmount)))
@@ -1119,7 +1146,8 @@ bool Aura::ModStackAmount(int32 num, AuraRemoveMode removeMode, bool periodicRes
         return true;
     }
 
-    bool refresh = stackAmount >= GetStackAmount() && (m_spellInfo->StackAmount || !m_spellInfo->HasAttribute(SPELL_ATTR1_AURA_UNIQUE));
+    bool refresh = stackAmount >= currentStacks &&
+        (m_spellInfo->StackAmount || !m_spellInfo->HasAttribute(SPELL_ATTR1_AURA_UNIQUE));
 
     // Update stack amount
     if (refresh)
@@ -1128,8 +1156,11 @@ bool Aura::ModStackAmount(int32 num, AuraRemoveMode removeMode, bool periodicRes
         RefreshTimers(periodicReset);
 
         // reset charges
-        SetCharges(CalcMaxCharges());
+        ResetCharges(CalcMaxCharges());
     }
+
+    if (!_pendingChargeDrops && !_pendingStackDrops)
+        _pendingDropTime = 0;
 
     SetStackAmount(stackAmount);
 
@@ -1506,7 +1537,7 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
                             if (Aura* aur = target->GetAura(74396))
                             {
                                 // Aura already there. Refresh duration and set original charges
-                                aur->SetCharges(2);
+                                aur->ResetCharges(2);
                                 aur->RefreshDuration();
                             }
                             else
@@ -2272,16 +2303,24 @@ void Aura::PrepareProcToTrigger(AuraApplication* aurApp, ProcEventInfo& eventInf
     if (!prepare)
         return;
 
+    SpellProcEntry const* procEntry = m_spellInfo->GetProcEntry();
+
+    ASSERT(procEntry);
+
     // take one charge, aura expiration will be handled in Aura::TriggerProcOnEvent (if needed)
     if (IsUsingCharges() && (!eventInfo.GetSpellInfo() || !eventInfo.GetSpellInfo()->HasAttribute(SPELL_ATTR6_DO_NOT_CONSUME_RESOURCES)))
     {
-        --m_procCharges;
-        SetNeedClientUpdateForTargets();
+        if (DelaysChargeDrop(procEntry))
+        {
+            ++_pendingChargeDrops;
+            SetPendingDropTime(eventInfo.GetProcSpell());
+        }
+        else
+        {
+            --m_procCharges;
+            SetNeedClientUpdateForTargets();
+        }
     }
-
-    SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(GetId());
-
-    ASSERT(procEntry);
 
     // cooldowns should be added to the whole aura (see 51698 area aura)
     AddProcCooldown(now + procEntry->Cooldown);
@@ -2289,7 +2328,7 @@ void Aura::PrepareProcToTrigger(AuraApplication* aurApp, ProcEventInfo& eventInf
 
 uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo, TimePoint now) const
 {
-    SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(GetId());
+    SpellProcEntry const* procEntry = m_spellInfo->GetProcEntry();
 
     // only auras with spell proc entry can trigger proc
     if (!procEntry)
@@ -2349,10 +2388,13 @@ uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo,
     }
 
     // do checks using conditions table
-    ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_SPELL_PROC, GetId());
-    ConditionSourceInfo condInfo = ConditionSourceInfo(eventInfo.GetActor(), eventInfo.GetActionTarget());
-    if (!sConditionMgr->IsObjectMeetToConditions(condInfo, conditions))
-        return 0;
+    ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_SPELL_PROC, GetId());
+    if (!conditions.empty())
+    {
+        ConditionSourceInfo condInfo = ConditionSourceInfo(eventInfo.GetActor(), eventInfo.GetActionTarget());
+        if (!sConditionMgr->IsObjectMeetToConditions(condInfo, conditions))
+            return 0;
+    }
 
     // AuraScript Hook
     if (!const_cast<Aura*>(this)->CallScriptCheckProcHandlers(aurApp, eventInfo))
@@ -2480,11 +2522,22 @@ void Aura::TriggerProcOnEvent(uint8 procEffectMask, AuraApplication* aurApp, Pro
         CallScriptAfterProcHandlers(aurApp, eventInfo);
     }
 
-    ConsumeProcCharges(sSpellMgr->GetSpellProcEntry(GetId()));
+    ConsumeProcCharges(m_spellInfo->GetProcEntry(), eventInfo.GetProcSpell());
 }
 
-void Aura::ConsumeProcCharges(SpellProcEntry const* procEntry)
+void Aura::ConsumeProcCharges(SpellProcEntry const* procEntry, Spell const* procSpell /*= nullptr*/)
 {
+    if (DelaysChargeDrop(procEntry))
+    {
+        if (procEntry->AttributesMask & PROC_ATTR_USE_STACKS_FOR_CHARGES)
+            ++_pendingStackDrops;
+
+        if (_pendingChargeDrops || _pendingStackDrops)
+            SetPendingDropTime(procSpell);
+
+        return;
+    }
+
     // Remove aura if we've used last charge to proc
     if (procEntry->AttributesMask & PROC_ATTR_USE_STACKS_FOR_CHARGES)
     {
@@ -2495,6 +2548,38 @@ void Aura::ConsumeProcCharges(SpellProcEntry const* procEntry)
         if (!GetCharges())
             Remove();
     }
+}
+
+void Aura::SetPendingDropTime(Spell const* consumingSpell)
+{
+    // every use in the consuming spell's batch drops together on its boundary; a batched spell hits on that boundary
+    // already, so its use drops at once
+    uint64 const dropTime = (consumingSpell && consumingSpell->IsBatched()) ? consumingSpell->GetBatchResolveTime() :
+        uint64(GameTime::GetGameTimeMS().count()) + SpellBatching::GetDelayToNextBatch();
+
+    if (!_pendingDropTime || dropTime < _pendingDropTime)
+        _pendingDropTime = dropTime;
+}
+
+bool Aura::DelaysChargeDrop(SpellProcEntry const* procEntry) const
+{
+    return (procEntry->AttributesMask & PROC_ATTR_DELAYED_CHARGE_DROP) && SpellBatching::IsEnabled();
+}
+
+void Aura::DropPendingCharges()
+{
+    uint8 const chargeDrops = _pendingChargeDrops;
+    uint8 const stackDrops = _pendingStackDrops;
+    _pendingChargeDrops = 0;
+    _pendingStackDrops = 0;
+    _pendingDropTime = 0;
+
+    // either call can remove the aura
+    if (stackDrops && ModStackAmount(-int32(stackDrops)))
+        return;
+
+    if (chargeDrops)
+        ModCharges(-int32(chargeDrops));
 }
 
 void Aura::_DeleteRemovedApplications()

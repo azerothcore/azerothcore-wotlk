@@ -28,6 +28,7 @@
 #include "World.h"
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/read_until.hpp>
+#include <boost/system/system_error.hpp>
 #include <thread>
 
 using boost::asio::ip::tcp;
@@ -211,7 +212,8 @@ bool RASession::ProcessCommand(std::string& command)
     // Wait for the command to finish
     _commandExecuting->get_future().wait();
 
-    return false;
+    // CommandPrint closes the socket when the client is gone
+    return !_socket.is_open();
 }
 
 void RASession::CommandPrint(void* callbackArg, std::string_view text)
@@ -222,7 +224,22 @@ void RASession::CommandPrint(void* callbackArg, std::string_view text)
     }
 
     RASession* session = static_cast<RASession*>(callbackArg);
-    session->Send(text);
+
+    // Closed below after a failed write: drop the rest of the output
+    if (!session->_socket.is_open())
+        return;
+
+    // This runs on the world thread, where nothing catches an exception
+    try
+    {
+        session->Send(text);
+    }
+    catch (boost::system::system_error const& err)
+    {
+        LOG_INFO("commands.ra", "RA client disconnected while its command was running: {}", err.what());
+        boost::system::error_code ignored;
+        session->_socket.close(ignored);
+    }
 }
 
 void RASession::CommandFinished(void* callbackArg, bool /*success*/)

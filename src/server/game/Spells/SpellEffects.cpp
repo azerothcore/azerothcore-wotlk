@@ -44,6 +44,7 @@
 #include "Pet.h"
 #include "PetPackets.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "RBAC.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
@@ -63,6 +64,7 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <vector>
@@ -1139,7 +1141,7 @@ void Spell::EffectJumpDest(SpellEffIndex effIndex)
 
         if (Player* player = unitCaster->ToPlayer())
         {
-            player->SetCanTeleport(true);
+            player->GetMovementMgr().SetCanTeleport(true);
         }
 
         if (unitCaster->IsPlayer())
@@ -1162,7 +1164,7 @@ void Spell::EffectJumpDest(SpellEffIndex effIndex)
 
     if (Player* player = unitCaster->ToPlayer())
     {
-        player->SetCanTeleport(true);
+        player->GetMovementMgr().SetCanTeleport(true);
     }
     unitCaster->GetMotionMaster()->MoveJump(x, y, z, speedXY, speedZ);
 
@@ -1224,7 +1226,7 @@ void Spell::EffectTeleportUnits(SpellEffIndex /*effIndex*/)
                 uint32 mapid = destTarget->GetMapId();
                 float x, y, z, orientation;
                 destTarget->GetPosition(x, y, z, orientation);
-                target->TeleportTo(mapid, x, y, z, orientation, TELE_TO_GM_MODE); // skip PlayerCannotEnter check
+                target->GetMovementMgr().TeleportTo(mapid, x, y, z, orientation, TELE_TO_GM_MODE); // skip PlayerCannotEnter check
             }
             return;
     }
@@ -1259,7 +1261,7 @@ void Spell::EffectTeleportUnits(SpellEffIndex /*effIndex*/)
         }
     }
     else if (unitTarget->IsPlayer())
-        unitTarget->ToPlayer()->TeleportTo(mapid, x, y, z, orientation, unitTarget == m_caster ? TELE_TO_SPELL : 0);
+        unitTarget->ToPlayer()->GetMovementMgr().TeleportTo(mapid, x, y, z, orientation, unitTarget == m_caster ? TELE_TO_SPELL : 0);
     else
     {
         LOG_ERROR("spells.effect", "Spell::EffectTeleportUnits - spellId {} attempted to teleport creature to a different map.", m_spellInfo->Id);
@@ -1462,7 +1464,7 @@ void Spell::EffectSendEvent(SpellEffIndex effIndex)
     else if (InstanceScript* instanceScript = m_caster->GetInstanceScript())    // needed in case Player is the caster
         instanceScript->ProcessEvent(target, m_spellInfo->Effects[effIndex].MiscValue);
 
-    m_caster->GetMap()->ScriptsStart(sEventScripts, m_spellInfo->Effects[effIndex].MiscValue, m_caster, target);
+    m_caster->GetMap()->TriggerEvent(m_spellInfo->Effects[effIndex].MiscValue, m_caster, target);
 }
 
 void Spell::EffectPowerBurn(SpellEffIndex effIndex)
@@ -3424,7 +3426,9 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
 
             OldSummon->SetHealth(OldSummon->GetMaxHealth());
             OldSummon->SetPower(OldSummon->getPowerType(), OldSummon->GetMaxPower(OldSummon->getPowerType()));
-            OldSummon->GetSpellHistory()->ResetAllCooldowns();
+            if (OldSummon->HasSpellHistory())
+                OldSummon->GetSpellHistory()->ResetAllCooldowns();
+
             Unit::AuraApplicationMap& myAuras = OldSummon->GetAppliedAuras();
             for (Unit::AuraApplicationMap::iterator i = myAuras.begin(); i != myAuras.end();)
             {
@@ -3469,7 +3473,9 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
     // Reset cooldowns
     if (!owner->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET))
     {
-        pet->GetSpellHistory()->ResetAllCooldowns();
+        if (pet->HasSpellHistory())
+            pet->GetSpellHistory()->ResetAllCooldowns();
+
         owner->PetSpellInitialize();
     }
 
@@ -3672,9 +3678,6 @@ void Spell::EffectWeaponDmg(SpellEffIndex effIndex)
                 // Stormstrike
                 if (AuraEffect* aurEff = unitCaster->IsScriptOverriden(m_spellInfo, 5634))
                     unitCaster->CastSpell(unitCaster, 38430, true, nullptr, aurEff);
-                // Lava lash damage increased by Flametongue weapon
-                if (unitCaster->GetAuraEffect(SPELL_AURA_DUMMY, SPELLFAMILY_SHAMAN, 688, EFFECT_0))
-                    AddPct(totalDamagePercentMod, 25.0f);
                 break;
             }
         case SPELLFAMILY_DRUID:
@@ -3948,7 +3951,8 @@ void Spell::EffectHealMaxHealth(SpellEffIndex /*effIndex*/)
 
 void Spell::EffectInterruptCast(SpellEffIndex effIndex)
 {
-    if (effectHandleMode != SPELL_EFFECT_HANDLE_LAUNCH_TARGET)
+    // a batched interrupt lands with the rest of its batch, not at the cast
+    if (effectHandleMode != (_batched ? SPELL_EFFECT_HANDLE_HIT_TARGET : SPELL_EFFECT_HANDLE_LAUNCH_TARGET))
         return;
 
     if (!unitTarget || !unitTarget->IsAlive())
@@ -4293,6 +4297,9 @@ void Spell::EffectSanctuary(SpellEffIndex /*effIndex*/)
         }
     }
 
+    // hits of its own that wait for the spell batch would put it back in combat
+    unitTarget->DropBatchedHostileHits();
+
     // Xinef: Set last sanctuary time
     unitTarget->m_lastSanctuaryTime = GameTime::GetGameTimeMS().count();
 }
@@ -4446,7 +4453,7 @@ void Spell::EffectSummonPlayer(SpellEffIndex /*effIndex*/)
     if (unitTarget->HasAura(23445))
         return;
 
-    player->SetSummonPoint(unitCaster);
+    player->GetMovementMgr().SetSummonPoint(unitCaster);
 
     WorldPacket data(SMSG_SUMMON_REQUEST, 8 + 4 + 4);
     data << unitCaster->GetGUID();                                // summoner guid
@@ -5176,6 +5183,14 @@ void Spell::EffectCharge(SpellEffIndex /*effIndex*/)
     if (!unitCaster)
         return;
 
+    if (effectHandleMode == SPELL_EFFECT_HANDLE_LAUNCH)
+    {
+        if (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR && unitCaster->IsScriptOverriden(m_spellInfo, 6953))
+            unitCaster->RemoveMovementImpairingAuras(true);
+
+        return;
+    }
+
     if (effectHandleMode == SPELL_EFFECT_HANDLE_LAUNCH_TARGET)
     {
         if (!unitTarget)
@@ -5186,7 +5201,7 @@ void Spell::EffectCharge(SpellEffIndex /*effIndex*/)
         if (player)
         {
             // charge changes fall time
-            player->SetFallInformation(GameTime::GetGameTime().count(), unitCaster->GetPositionZ());
+            player->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), unitCaster->GetPositionZ());
 
             if (!m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT) && !m_spellInfo->IsPositive() && unitCaster->GetTarget() == unitTarget->GetGUID())
             {
@@ -5268,9 +5283,9 @@ void Spell::EffectKnockBack(SpellEffIndex effIndex)
     if (unitTarget->HasUnitState(UNIT_STATE_ROOT))
         return;
 
-    // Instantly interrupt non melee spells being casted
+    // Instantly interrupt non melee spells being casted; a batched spell already cast still lands
     if (unitTarget->IsNonMeleeSpellCast(true))
-        unitTarget->InterruptNonMeleeSpells(true);
+        unitTarget->InterruptNonMeleeSpells(true, 0, true, false, false);
 
     float ratio = 0.1f;
     float speedxy = float(m_spellInfo->Effects[effIndex].MiscValue) * ratio;
@@ -5340,7 +5355,7 @@ void Spell::EffectLeapBack(SpellEffIndex effIndex)
 
     // xinef: changes fall time
     if (unitCaster->IsPlayer())
-        unitCaster->ToPlayer()->SetFallInformation(GameTime::GetGameTime().count(), unitCaster->GetPositionZ());
+        unitCaster->ToPlayer()->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), unitCaster->GetPositionZ());
 }
 
 void Spell::EffectQuestClear(SpellEffIndex effIndex)
@@ -5798,7 +5813,7 @@ void Spell::EffectTransmitted(SpellEffIndex effIndex)
 
     if (Player* player = unitCaster->ToPlayer())
     {
-        player->SetCanTeleport(true);
+        player->GetMovementMgr().SetCanTeleport(true);
     }
 }
 
@@ -6706,7 +6721,7 @@ void Spell::EffectSummonRaFFriend(SpellEffIndex  /*effIndex*/)
         return;
     }
 
-    player->SetSummonPoint(unitCaster);
+    player->GetMovementMgr().SetSummonPoint(unitCaster);
     WorldPacket data(SMSG_SUMMON_REQUEST, 8 + 4 + 4);
     data << unitCaster->GetGUID();
     data << uint32(unitCaster->GetZoneId());

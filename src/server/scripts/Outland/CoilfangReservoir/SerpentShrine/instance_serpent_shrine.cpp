@@ -17,15 +17,16 @@
 
 #include "AreaDefines.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
-#include "SpellScriptLoader.h"
-#include "TemporarySummon.h"
 #include "serpent_shrine.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
+#include "SpellScriptLoader.h"
+#include "TemporarySummon.h"
 
 ObjectData const creatureData[] =
 {

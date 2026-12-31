@@ -23,6 +23,7 @@
 #include "Player.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
@@ -132,7 +133,7 @@ protected:
         }
 
         ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_MAX_PLAYER_LEVEL)).WillByDefault(Return(80));
-        ON_CALL(*GetWorldMock(), getRate(RATE_XP_EXPLORE)).WillByDefault(Return(1.0f));
+        ON_CALL(*GetWorldMock(), getFloatConfig(RATE_XP_EXPLORE)).WillByDefault(Return(1.0f));
 
         Explorer = CreateTestPlayer(9701, "Explorer");
         Explorer->setDeathState(DeathState::Alive);

@@ -33,6 +33,8 @@
 #include "RBAC.h"
 #include "TargetedMovementGenerator.h"                      // for HandleNpcUnFollowCommand
 #include "Transport.h"
+#include "World.h"
+#include "WorldConfig.h"
 #include <string>
 #include <unordered_set>
 
@@ -925,6 +927,7 @@ public:
             if (creature->IsAlive())                            // dead creature will reset movement generator at respawn
             {
                 creature->setDeathState(DeathState::JustDied);
+                creature->DestroyForVisiblePlayers(false);
                 creature->Respawn();
             }
         }
@@ -1073,6 +1076,7 @@ public:
             if (creature->IsAlive())                            // dead creature will reset movement generator at respawn
             {
                 creature->setDeathState(DeathState::JustDied);
+                creature->DestroyForVisiblePlayers(false);
                 creature->Respawn();
             }
 
@@ -1145,6 +1149,7 @@ public:
         if (creature->IsAlive())                                // dead creature will reset movement generator at respawn
         {
             creature->setDeathState(DeathState::JustDied);
+            creature->DestroyForVisiblePlayers(false);
             creature->Respawn();
         }
 

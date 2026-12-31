@@ -15,7 +15,7 @@ import (
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
 
-// BIND-* : instance party baselines + ritual summon (3 roles) + #10708.
+// BIND-* : instance party baselines + ritual summon (3 roles) + #10708 + #19515.
 
 // game_tele name on this realm (not "Stockades"). Exterior entrance on map 0.
 const teleTheStockade = "TheStockade"
@@ -345,6 +345,182 @@ func resetWithPendingSummon(t *testing.T, prefix string, farLeavesParty bool) {
 	initiator.AssertWorldAlive(t)
 	t.Logf("PASS #10708 stale summon refused after reset leftParty=%v cancel=%v summoner=0x%X",
 		farLeavesParty, gotCancel, req.SummonerGUID)
+}
+
+// SMSG_RAID_GROUP_ONLY starts (ms > 0) or hides (ms == 0) the client's instance kick timer.
+const (
+	smsgRaidGroupOnly uint16 = 0x286
+	kickTimerMs       uint32 = 60000
+)
+
+// armKickTimer delivers the milliseconds of every SMSG_RAID_GROUP_ONLY w receives.
+func armKickTimer(w *client.WorldClient) (ch <-chan uint32, cancel func()) {
+	c := make(chan uint32, 8)
+	cancel = w.AddPacketHook(func(opcode uint16, data []byte) {
+		if opcode != smsgRaidGroupOnly || len(data) < 4 {
+			return
+		}
+		select {
+		case c <- binary.LittleEndian.Uint32(data[:4]):
+		default:
+		}
+	})
+	return c, cancel
+}
+
+// relogArmed is ScenarioBot.Relog with the kick timer hook armed before the connection opens:
+// the server sends the timer right after the login, before Relog returns.
+func relogArmed(t *testing.T, bot *e2eharness.ScenarioBot) (timer <-chan uint32) {
+	t.Helper()
+	if err := bot.World.SendLogout(); err != nil {
+		e2eharness.HarnessFailf(t, "%s logout: %v", bot.Name, err)
+	}
+	if err := bot.World.WaitForLogout(30 * time.Second); err != nil {
+		e2eharness.Preconditionf(t, "%s did not log out: %v", bot.Name, err)
+	}
+	bot.Close()
+
+	// A logon proof read can time out under load; the harness's own login retries the same way.
+	var auth *client.AuthClient
+	var realms []client.RealmInfo
+	var err error
+	for attempt := 1; attempt <= 3; attempt++ {
+		auth = client.NewAuthClient(bot.User, e2eharness.DefaultPassword)
+		if realms, err = auth.Authenticate(e2eharness.AuthAddr); err == nil && len(realms) > 0 {
+			break
+		}
+		time.Sleep(time.Duration(attempt) * 300 * time.Millisecond)
+	}
+	if err != nil || len(realms) == 0 {
+		e2eharness.HarnessFailf(t, "%s relog auth: %d realms, err=%v", bot.Name, len(realms), err)
+	}
+
+	w := client.NewWorldClient(bot.User, auth.SessionKey(), func(string, ...interface{}) {})
+	t.Cleanup(w.Close)
+	w.SetCharRace(bot.Ident.Race)
+	timer, _ = armKickTimer(w)
+	// The server only lets a session log in characters it has listed.
+	listed := make(chan struct{}, 1)
+	w.OnCharList = func([]client.CharEnumEntry) {
+		select {
+		case listed <- struct{}{}:
+		default:
+		}
+	}
+	if err := w.Connect(realms[0].Address); err != nil {
+		e2eharness.HarnessFailf(t, "%s relog connect: %v", bot.Name, err)
+	}
+	go func() { _ = w.Run() }()
+	if err := w.WaitForSessionPhase(client.PhaseAuthed, 20*time.Second); err != nil {
+		e2eharness.HarnessFailf(t, "%s relog world auth: %v", bot.Name, err)
+	}
+	for _, send := range []func() error{w.SendReadyForAccountDataTimes, w.SendRealmSplit, w.RequestCharList} {
+		if err := send(); err != nil {
+			e2eharness.HarnessFailf(t, "%s relog character list: %v", bot.Name, err)
+		}
+	}
+	select {
+	case <-listed:
+	case <-time.After(15 * time.Second):
+		e2eharness.HarnessFailf(t, "%s relog: no character list within 15s", bot.Name)
+	}
+	if err := w.LoginCharacter(bot.GUID); err != nil {
+		e2eharness.HarnessFailf(t, "%s relog login: %v", bot.Name, err)
+	}
+	if err := w.WaitForLogin(60 * time.Second); err != nil {
+		e2eharness.HarnessFailf(t, "%s relog login: %v", bot.Name, err)
+	}
+	bot.Session = &e2eharness.Session{World: w, GUID: bot.GUID, Name: bot.Name, User: bot.User}
+	return timer
+}
+
+// Logging out while the instance kick timer runs must keep the player in the instance with
+// the timer running again. Unfixed, the logout itself moves them to the graveyard.
+// Issue: https://github.com/azerothcore/azerothcore-wotlk/issues/19515
+func TestAC_19515_RelogKeepsKickTimer(t *testing.T) {
+	meta.Begin(t, meta.TestMeta{
+		Tags:     []string{"med", "instance", "issue", "multi_bot", "serial"},
+		Runtime:  "med",
+		Issue:    19515,
+		Category: "instances/bind_reset",
+	})
+
+	// The party disbands and nobody else is inside: the relog must not cancel the timer.
+	t.Run("Alone", func(t *testing.T) {
+		bots := e2eharness.NewScenario(t, e2eharness.ScenarioOpts{Prefix: "KickAl", Count: 2, Level: 80})
+		leaver, mate := bots[0], bots[1]
+		e2eharness.FormParty(t, leaver, mate)
+		leaver.Teleport(t, stockadeInterior.X, stockadeInterior.Y, stockadeInterior.Z, stockadeInterior.Map)
+		relogDuringKickTimer(t, leaver, mate)
+	})
+	// The rest of the party stays inside: the login must not eject the former member.
+	t.Run("PartyInside", func(t *testing.T) {
+		bots := e2eharness.NewScenario(t, e2eharness.ScenarioOpts{Prefix: "KickPt", Count: 3, Level: 80})
+		leader, mate, leaver := bots[0], bots[1], bots[2]
+		partyInStockadeForRitual(t, leader, mate, leaver)
+		// GMs don't count as players inside.
+		for _, b := range []*e2eharness.ScenarioBot{leader, mate} {
+			b.GM(t, ".gm off")
+			b.FlushWorld(t)
+		}
+		relogDuringKickTimer(t, leaver, leader)
+	})
+}
+
+// relogDuringKickTimer has leaver, inside the Stockade, leave the party and relog, then lets
+// inviter take them back. The new session must get a full timer, and the re-invite must hide
+// it, which the server does only if leaver is still in the copy they are bound to.
+func relogDuringKickTimer(t *testing.T, leaver, inviter *e2eharness.ScenarioBot) {
+	t.Helper()
+	if _, _, _, m := leaver.Pos(); m != stockadeInterior.Map {
+		e2eharness.Preconditionf(t, "%s not on Stockade map %d (got %d)", leaver.Name, stockadeInterior.Map, m)
+	}
+	// GMs never get the timer; the relog keeps GM mode off.
+	leaver.GM(t, ".gm off")
+	leaver.FlushWorld(t)
+
+	started, cancelStarted := armKickTimer(leaver.World)
+	defer cancelStarted()
+	leaver.LeaveGroup(t)
+	select {
+	case ms := <-started:
+		if ms != kickTimerMs {
+			e2eharness.Preconditionf(t, "%s kick timer is %d ms after leaving the party, want %d", leaver.Name, ms, kickTimerMs)
+		}
+	case <-time.After(10 * time.Second):
+		e2eharness.Preconditionf(t, "%s got no kick timer within 10s of leaving the party", leaver.Name)
+	}
+
+	leaver.CombatStop(t) // combat refuses the logout
+	timer := relogArmed(t, leaver)
+	if _, _, _, m := leaver.Pos(); m != stockadeInterior.Map {
+		e2eharness.ConfirmedBugf(t, 19515, "%s logged out during the kick timer and logged in on map %d, want Stockade map %d",
+			leaver.Name, m, stockadeInterior.Map)
+	}
+
+	select {
+	case ms := <-timer:
+		if ms != kickTimerMs {
+			e2eharness.ConfirmedBugf(t, 19515, "%s kick timer restarted at %d ms after the relog, want %d", leaver.Name, ms, kickTimerMs)
+		}
+	case <-time.After(10 * time.Second):
+		e2eharness.ConfirmedBugf(t, 19515, "%s got no kick timer within 10s of the relog", leaver.Name)
+	}
+
+	e2eharness.FormParty(t, inviter, leaver)
+	select {
+	case ms := <-timer:
+		if ms != 0 {
+			e2eharness.Assertf(t, "%s got a %d ms kick timer on re-invite, want it hidden", leaver.Name, ms)
+		}
+	case <-time.After(10 * time.Second):
+		e2eharness.Assertf(t, "%s kick timer still running 10s after the re-invite", leaver.Name)
+	}
+	if _, _, _, m := leaver.Pos(); m != stockadeInterior.Map {
+		e2eharness.ConfirmedBugf(t, 19515, "%s is on map %d after the re-invite, want Stockade map %d", leaver.Name, m, stockadeInterior.Map)
+	}
+	leaver.AssertWorldAlive(t)
+	t.Logf("PASS #19515 %s kept the instance and the kick timer over a relog", leaver.Name)
 }
 
 // BIND-05: character_instance row present after instance map enter + save.

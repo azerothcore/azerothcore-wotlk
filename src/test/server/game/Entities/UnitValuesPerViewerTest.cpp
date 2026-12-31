@@ -19,15 +19,22 @@
 #include "DBCStores.h"
 #include "Group.h"
 #include "IntegrationTestFixture.h"
+#include "MovementGenerator.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
+#include "Opcodes.h"
+#include "PassiveAI.h"
+#include "ScriptDefines/ServerScript.h"
 #include "SpellAuraDefines.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "SpellInfoTestHelper.h"
+#include "Trainer.h"
 #include "Unit.h"
 #include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "UpdateFields.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <cstring>
@@ -41,14 +48,95 @@ constexpr uint32 TEST_FACTION_ALLIANCE = 90501;
 constexpr uint32 TEST_FACTION_HORDE    = 90502;
 constexpr uint32 TEST_EMPATHY_SPELL_1  = 90511;
 constexpr uint32 TEST_EMPATHY_SPELL_2  = 90512;
+constexpr uint32 TEST_PROFESSION_SPELL = 90513;
+constexpr uint32 TEST_CLASS_TRAINER_ENTRY = 95610;
+constexpr uint32 TEST_CLASS_TRAINER_ID    = 95611;
+constexpr uint32 TEST_PROF_TRAINER_ENTRY  = 95620;
+constexpr uint32 TEST_PROF_TRAINER_ID     = 95621;
 
 class BeastTestCreature : public TestCreature
 {
 public:
     void SetCreatureTemplateForTest(CreatureTemplate const* tmpl) { m_creatureInfo = tmpl; }
+
+    uint32 GetUpdateFieldDataForTest(Player const* target) const
+    {
+        uint32* flags = nullptr;
+        return GetUpdateFieldData(target, flags);
+    }
+
+    void BuildValuesUpdateForTest(uint8 updateType, ByteBuffer* data, Player* target)
+    {
+        BuildValuesUpdate(updateType, data, target);
+    }
+};
+
+class UpdateObjectCapture : public ServerScript
+{
+public:
+    UpdateObjectCapture() : ServerScript("UpdateObjectCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (Capturing && session == TargetSession && packet.GetOpcode() == SMSG_UPDATE_OBJECT)
+            Sent.push_back(packet);
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new UpdateObjectCapture();
+    }
+
+    inline static UpdateObjectCapture* Instance = nullptr;
+    inline static bool Capturing = false;
+    inline static WorldSession* TargetSession = nullptr;
+    inline static std::vector<WorldPacket> Sent;
 };
 
 using FieldMap = std::unordered_map<uint16, uint32>;
+
+FieldMap ReadRawValuesFields(ByteBuffer& buf)
+{
+    uint8 maskBlocks = 0;
+    buf >> maskBlocks;
+
+    std::vector<uint32> mask(maskBlocks, 0);
+    for (uint8 i = 0; i < maskBlocks; ++i)
+        buf >> mask[i];
+
+    FieldMap fields;
+    for (uint16 index = 0; index < static_cast<uint16>(maskBlocks) * 32; ++index)
+    {
+        if (mask[index >> 5] & (1u << (index & 31)))
+        {
+            uint32 value = 0;
+            buf >> value;
+            fields[index] = value;
+        }
+    }
+
+    EXPECT_EQ(buf.rpos(), buf.wpos());
+    return fields;
+}
+
+FieldMap ReadValuesUpdatePacketFields(WorldPacket& packet, ObjectGuid expectedGuid)
+{
+    uint32 blockCount = 0;
+    uint8 updateType = 0;
+    ObjectGuid guid;
+
+    packet >> blockCount;
+    EXPECT_EQ(blockCount, 1u);
+
+    packet >> updateType;
+    EXPECT_EQ(updateType, static_cast<uint8>(UPDATETYPE_VALUES));
+
+    packet >> guid.ReadAsPacked();
+    EXPECT_EQ(guid, expectedGuid);
+
+    return ReadRawValuesFields(packet);
+}
 
 FieldMap ReadValuesUpdateFields(Unit* source, Player* viewer)
 {
@@ -58,38 +146,14 @@ FieldMap ReadValuesUpdateFields(Unit* source, Player* viewer)
     WorldPacket packet;
     EXPECT_TRUE(data.BuildPacket(packet));
 
-    uint32 blockCount = 0;
-    uint8 updateType = 0;
-    ObjectGuid guid;
-    uint8 maskBlocks = 0;
+    return ReadValuesUpdatePacketFields(packet, source->GetGUID());
+}
 
-    packet >> blockCount;
-    EXPECT_EQ(blockCount, 1u);
-
-    packet >> updateType;
-    EXPECT_EQ(updateType, static_cast<uint8>(UPDATETYPE_VALUES));
-
-    packet >> guid.ReadAsPacked();
-    EXPECT_EQ(guid, source->GetGUID());
-
-    packet >> maskBlocks;
-    std::vector<uint32> mask(maskBlocks, 0);
-    for (uint8 i = 0; i < maskBlocks; ++i)
-        packet >> mask[i];
-
-    FieldMap fields;
-    for (uint16 index = 0; index < static_cast<uint16>(maskBlocks) * 32; ++index)
-    {
-        if (mask[index >> 5] & (1u << (index & 31)))
-        {
-            uint32 value = 0;
-            packet >> value;
-            fields[index] = value;
-        }
-    }
-
-    EXPECT_EQ(packet.rpos(), packet.wpos());
-    return fields;
+FieldMap ReadCreateValuesFields(BeastTestCreature* source, Player* viewer)
+{
+    ByteBuffer buf;
+    source->BuildValuesUpdateForTest(UPDATETYPE_CREATE_OBJECT, &buf, viewer);
+    return ReadRawValuesFields(buf);
 }
 
 class UnitValuesPerViewerTest : public IntegrationTestFixture
@@ -98,26 +162,40 @@ protected:
     void SetUp() override
     {
         IntegrationTestFixture::SetUp();
+        if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
+            (new IdleMovementFactory())->RegisterSelf();
+
         EnsureOppositeFactions();
     }
 
     void TearDown() override
     {
+        sObjectMgr->RemoveTrainerForTest(TEST_CLASS_TRAINER_ENTRY, TEST_CLASS_TRAINER_ID);
+        sObjectMgr->RemoveTrainerForTest(TEST_PROF_TRAINER_ENTRY, TEST_PROF_TRAINER_ID);
+
+        for (BeastTestCreature* creature : _extraCreatures)
+        {
+            if (creature->HasUnitState(UNIT_STATE_CHARMED))
+                creature->RemoveCharmedBy(nullptr);
+
+            creature->AttackStop();
+            creature->GetCombatManager().EndAllCombat();
+            creature->GetObjectVisibilityContainer().CleanVisibilityReferences();
+            creature->RemoveAllAuras();
+            delete creature;
+        }
+        _extraCreatures.clear();
+
         for (TestPlayer* player : _extraPlayers)
         {
+            player->GetCombatManager().EndAllCombat();
+            player->GetObjectVisibilityContainer().CleanVisibilityReferences();
             player->SetGroup(nullptr);
             ObjectAccessor::RemoveObject<Player>(player);
             if (player->IsInWorld())
                 player->RemoveFromWorld();
         }
         _extraPlayers.clear();
-
-        for (BeastTestCreature* creature : _extraCreatures)
-        {
-            creature->RemoveAllAuras();
-            delete creature;
-        }
-        _extraCreatures.clear();
 
         IntegrationTestFixture::TearDown();
     }
@@ -391,4 +469,249 @@ TEST_F(UnitValuesPerViewerTest, ForcedFieldNotifyDoesNotPoisonValuesUpdateCache)
     ASSERT_TRUE(normalToViewer.contains(UNIT_FIELD_POWER1));
     EXPECT_EQ(normalToViewer.at(UNIT_FIELD_POWER1), 250u);
     EXPECT_FALSE(normalToViewer.contains(UNIT_FIELD_LEVEL));
+}
+
+TEST_F(UnitValuesPerViewerTest, UnavailableClassTrainerClearsMinimapTrackingFlags)
+{
+    TestPlayer* warrior = CreatePlayerWithSession(9561, "WarriorViewer", 9561);
+    TestPlayer* mage = CreatePlayerWithSession(9562, "MageViewer", 9562);
+    warrior->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_WARRIOR);
+    mage->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_MAGE);
+
+    sObjectMgr->AddTrainerForTest(TEST_CLASS_TRAINER_ENTRY, TEST_CLASS_TRAINER_ID, Trainer::Type::Class, CLASS_MAGE);
+
+    BeastTestCreature* trainer = CreateBeastCreature(9563, TEST_CLASS_TRAINER_ENTRY);
+    trainer->SetEntry(TEST_CLASS_TRAINER_ENTRY);
+    trainer->ReplaceAllNpcFlags(UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_TRAINER | UNIT_NPC_FLAG_TRAINER_CLASS);
+
+    // Populate the values update cache with an ineligible viewer first, then check an eligible viewer.
+    FieldMap toWarrior = ReadValuesUpdateFields(trainer, warrior);
+    ASSERT_TRUE(toWarrior.contains(UNIT_NPC_FLAGS));
+    EXPECT_EQ(toWarrior.at(UNIT_NPC_FLAGS), static_cast<uint32>(UNIT_NPC_FLAG_GOSSIP));
+
+    FieldMap toMage = ReadValuesUpdateFields(trainer, mage);
+    ASSERT_TRUE(toMage.contains(UNIT_NPC_FLAGS));
+    EXPECT_EQ(toMage.at(UNIT_NPC_FLAGS),
+        static_cast<uint32>(UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_TRAINER | UNIT_NPC_FLAG_TRAINER_CLASS));
+}
+
+TEST_F(UnitValuesPerViewerTest, UnavailableProfessionTrainerClearsAndRestoresMinimapTrackingFlags)
+{
+    TestPlayer* viewer = CreatePlayerWithSession(9564, "ProfessionViewer", 9564);
+
+    sObjectMgr->AddTrainerForTest(TEST_PROF_TRAINER_ENTRY, TEST_PROF_TRAINER_ID,
+        Trainer::Type::Tradeskill, TEST_PROFESSION_SPELL);
+
+    BeastTestCreature* trainer = CreateBeastCreature(9565, TEST_PROF_TRAINER_ENTRY);
+    trainer->SetEntry(TEST_PROF_TRAINER_ENTRY);
+    trainer->ReplaceAllNpcFlags(UNIT_NPC_FLAG_TRAINER | UNIT_NPC_FLAG_TRAINER_PROFESSION);
+
+    FieldMap beforeLearn = ReadValuesUpdateFields(trainer, viewer);
+    ASSERT_TRUE(beforeLearn.contains(UNIT_NPC_FLAGS));
+    EXPECT_EQ(beforeLearn.at(UNIT_NPC_FLAGS), 0u);
+
+    auto* learnedSpell = new PlayerSpell{ PLAYERSPELL_UNCHANGED, true, SPEC_MASK_ALL };
+    viewer->GetSpellMap()[TEST_PROFESSION_SPELL] = learnedSpell;
+
+    FieldMap afterLearn = ReadValuesUpdateFields(trainer, viewer);
+    ASSERT_TRUE(afterLearn.contains(UNIT_NPC_FLAGS));
+    EXPECT_EQ(afterLearn.at(UNIT_NPC_FLAGS),
+        static_cast<uint32>(UNIT_NPC_FLAG_TRAINER | UNIT_NPC_FLAG_TRAINER_PROFESSION));
+
+    viewer->GetSpellMap().erase(TEST_PROFESSION_SPELL);
+    delete learnedSpell;
+}
+
+TEST_F(UnitValuesPerViewerTest, CharmedUnitCreateBlockIncludesOwnerFieldsOnlyForCharmer)
+{
+    TestPlayer* charmer = CreatePlayerWithSession(9571, "Charmer", 9571);
+    TestPlayer* bystander = CreatePlayerWithSession(9572, "Bystander", 9572);
+    BeastTestCreature* demon = CreateBeastCreature(9573, 95730);
+
+    demon->SetUInt32Value(UNIT_FIELD_STAT0, 110);
+    demon->SetUInt32Value(UNIT_FIELD_RESISTANCES, 450);
+    demon->SetUInt32Value(UNIT_FIELD_RESISTANCES + 2, 75);
+    demon->SetInt32Value(UNIT_FIELD_ATTACK_POWER, 220);
+    demon->SetInt32Value(UNIT_FIELD_POWER_COST_MODIFIER, -15);
+    demon->SetCharmerGUID(charmer->GetGUID());
+
+    EXPECT_NE(demon->GetUpdateFieldDataForTest(charmer) & UF_FLAG_OWNER, 0u);
+    EXPECT_EQ(demon->GetUpdateFieldDataForTest(bystander) & UF_FLAG_OWNER, 0u);
+
+    // Populate the create-block cache with a bystander first, then read as the charmer.
+    FieldMap toBystander = ReadCreateValuesFields(demon, bystander);
+    FieldMap toCharmer = ReadCreateValuesFields(demon, charmer);
+
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_STAT0));
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_RESISTANCES));
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_RESISTANCES + 2));
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_MINDAMAGE));
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_ATTACK_POWER));
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_POWER_COST_MODIFIER));
+
+    ASSERT_TRUE(toCharmer.contains(UNIT_FIELD_STAT0));
+    EXPECT_EQ(toCharmer.at(UNIT_FIELD_STAT0), 110u);
+    ASSERT_TRUE(toCharmer.contains(UNIT_FIELD_RESISTANCES));
+    EXPECT_EQ(toCharmer.at(UNIT_FIELD_RESISTANCES), 450u);
+    ASSERT_TRUE(toCharmer.contains(UNIT_FIELD_RESISTANCES + 2));
+    EXPECT_EQ(toCharmer.at(UNIT_FIELD_RESISTANCES + 2), 75u);
+    EXPECT_TRUE(toCharmer.contains(UNIT_FIELD_MINDAMAGE));
+    ASSERT_TRUE(toCharmer.contains(UNIT_FIELD_ATTACK_POWER));
+    EXPECT_EQ(toCharmer.at(UNIT_FIELD_ATTACK_POWER), 220u);
+    EXPECT_TRUE(toCharmer.contains(UNIT_FIELD_POWER_COST_MODIFIER));
+}
+
+TEST_F(UnitValuesPerViewerTest, CharmedUnitValuesUpdateSeparatesCharmerFromBystanderInCache)
+{
+    TestPlayer* charmer = CreatePlayerWithSession(9581, "Charmer", 9581);
+    TestPlayer* bystander = CreatePlayerWithSession(9582, "Bystander", 9582);
+    BeastTestCreature* demon = CreateBeastCreature(9583, 95830);
+
+    demon->SetCharmerGUID(charmer->GetGUID());
+    demon->ClearUpdateMask(false);
+
+    // Populate the values-update cache with the charmer first, then verify a bystander does not receive owner fields.
+    demon->SetUInt32Value(UNIT_FIELD_HEALTH, 9000);
+    demon->SetUInt32Value(UNIT_FIELD_STAT0, 130);
+    demon->SetInt32Value(UNIT_FIELD_ATTACK_POWER, 300);
+    demon->SetUInt32Value(UNIT_FIELD_RESISTANCES, 600);
+
+    FieldMap toCharmer = ReadValuesUpdateFields(demon, charmer);
+    FieldMap toBystander = ReadValuesUpdateFields(demon, bystander);
+
+    EXPECT_TRUE(toCharmer.contains(UNIT_FIELD_HEALTH));
+    ASSERT_TRUE(toCharmer.contains(UNIT_FIELD_STAT0));
+    EXPECT_EQ(toCharmer.at(UNIT_FIELD_STAT0), 130u);
+    ASSERT_TRUE(toCharmer.contains(UNIT_FIELD_ATTACK_POWER));
+    EXPECT_EQ(toCharmer.at(UNIT_FIELD_ATTACK_POWER), 300u);
+    ASSERT_TRUE(toCharmer.contains(UNIT_FIELD_RESISTANCES));
+    EXPECT_EQ(toCharmer.at(UNIT_FIELD_RESISTANCES), 600u);
+
+    EXPECT_TRUE(toBystander.contains(UNIT_FIELD_HEALTH));
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_STAT0));
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_ATTACK_POWER));
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_RESISTANCES));
+}
+
+TEST_F(UnitValuesPerViewerTest, OwnedPetCharmedByEnemyKeepsOwnerFieldsForBothOwnerAndCharmer)
+{
+    TestPlayer* owner = CreatePlayerWithSession(9591, "PetOwner", 9591);
+    TestPlayer* enemy = CreatePlayerWithSession(9592, "EnemyCharmer", 9592);
+    TestPlayer* bystander = CreatePlayerWithSession(9593, "Bystander", 9593);
+    BeastTestCreature* pet = CreateBeastCreature(9594, 95940);
+
+    pet->SetOwnerGUID(owner->GetGUID());
+    pet->SetCharmerGUID(enemy->GetGUID());
+    pet->ClearUpdateMask(false);
+
+    pet->SetInt32Value(UNIT_FIELD_ATTACK_POWER, 180);
+    pet->SetUInt32Value(UNIT_FIELD_RESISTANCES, 320);
+
+    FieldMap toBystander = ReadValuesUpdateFields(pet, bystander);
+    FieldMap toOwner = ReadValuesUpdateFields(pet, owner);
+    FieldMap toEnemy = ReadValuesUpdateFields(pet, enemy);
+
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_ATTACK_POWER));
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_RESISTANCES));
+
+    ASSERT_TRUE(toOwner.contains(UNIT_FIELD_ATTACK_POWER));
+    EXPECT_EQ(toOwner.at(UNIT_FIELD_ATTACK_POWER), 180u);
+    ASSERT_TRUE(toOwner.contains(UNIT_FIELD_RESISTANCES));
+    EXPECT_EQ(toOwner.at(UNIT_FIELD_RESISTANCES), 320u);
+
+    ASSERT_TRUE(toEnemy.contains(UNIT_FIELD_ATTACK_POWER));
+    EXPECT_EQ(toEnemy.at(UNIT_FIELD_ATTACK_POWER), 180u);
+    ASSERT_TRUE(toEnemy.contains(UNIT_FIELD_RESISTANCES));
+    EXPECT_EQ(toEnemy.at(UNIT_FIELD_RESISTANCES), 320u);
+}
+
+TEST_F(UnitValuesPerViewerTest, CharmedPlayerSendsUnitOwnerFieldsWithoutPrivatePlayerFields)
+{
+    TestPlayer* priest = CreatePlayerWithSession(9601, "PriestCharmer", 9601);
+    TestPlayer* victim = CreatePlayerWithSession(9602, "CharmedVictim", 9602);
+    TestPlayer* bystander = CreatePlayerWithSession(9603, "Bystander", 9603);
+
+    victim->SetCharmerGUID(priest->GetGUID());
+    victim->ClearUpdateMask(false);
+
+    victim->SetInt32Value(UNIT_FIELD_POWER_COST_MODIFIER, -20);
+    victim->SetInt32Value(UNIT_FIELD_ATTACK_POWER, 500);
+    victim->SetUInt32Value(PLAYER_FIELD_COINAGE, 999999);
+    victim->SetUInt32Value(PLAYER_QUEST_LOG_1_2, 777);
+    victim->SetUInt32Value(PLAYER_SKILL_INFO_1_1, 300);
+
+    FieldMap toPriest = ReadValuesUpdateFields(victim, priest);
+    FieldMap toBystander = ReadValuesUpdateFields(victim, bystander);
+
+    EXPECT_TRUE(toPriest.contains(UNIT_FIELD_POWER_COST_MODIFIER));
+    ASSERT_TRUE(toPriest.contains(UNIT_FIELD_ATTACK_POWER));
+    EXPECT_EQ(toPriest.at(UNIT_FIELD_ATTACK_POWER), 500u);
+    EXPECT_FALSE(toPriest.contains(PLAYER_FIELD_COINAGE));
+    EXPECT_FALSE(toPriest.contains(PLAYER_QUEST_LOG_1_2));
+    EXPECT_FALSE(toPriest.contains(PLAYER_SKILL_INFO_1_1));
+
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_POWER_COST_MODIFIER));
+    EXPECT_FALSE(toBystander.contains(UNIT_FIELD_ATTACK_POWER));
+    EXPECT_FALSE(toBystander.contains(PLAYER_FIELD_COINAGE));
+}
+
+TEST_F(UnitValuesPerViewerTest, CharmingAlreadyVisibleUnitSendsOwnerFieldsAndClearsNotifyFlag)
+{
+    UpdateObjectCapture::EnsureRegistered();
+
+    TestPlayer* charmer = CreatePlayerWithSession(9611, "Warlock", 9611);
+    TestPlayer* bystander = CreatePlayerWithSession(9612, "Bystander", 9612);
+    BeastTestCreature* demon = CreateBeastCreature(9613, 96130);
+    demon->AIM_Initialize(new PassiveAI(demon));
+
+    demon->SetUInt32Value(UNIT_FIELD_STAT0, 125);
+    demon->SetUInt32Value(UNIT_FIELD_RESISTANCES, 480);
+    demon->SetUInt32Value(UNIT_FIELD_RESISTANCES + 2, 75);
+    demon->SetInt32Value(UNIT_FIELD_ATTACK_POWER, 260);
+    demon->ClearUpdateMask(false);
+
+    charmer->GetObjectVisibilityContainer().LinkWorldObjectVisibility(demon);
+
+    UpdateObjectCapture::Sent.clear();
+    UpdateObjectCapture::TargetSession = charmer->GetSession();
+    UpdateObjectCapture::Capturing = true;
+
+    bool const charmed = demon->SetCharmedBy(charmer, CHARM_TYPE_CHARM);
+
+    UpdateObjectCapture::Capturing = false;
+    UpdateObjectCapture::TargetSession = nullptr;
+
+    ASSERT_TRUE(charmed);
+    ASSERT_FALSE(UpdateObjectCapture::Sent.empty());
+
+    FieldMap pushedFields = ReadValuesUpdatePacketFields(UpdateObjectCapture::Sent.back(), demon->GetGUID());
+    ASSERT_TRUE(pushedFields.contains(UNIT_FIELD_STAT0));
+    EXPECT_EQ(pushedFields.at(UNIT_FIELD_STAT0), 125u);
+    ASSERT_TRUE(pushedFields.contains(UNIT_FIELD_RESISTANCES));
+    EXPECT_EQ(pushedFields.at(UNIT_FIELD_RESISTANCES), 480u);
+    ASSERT_TRUE(pushedFields.contains(UNIT_FIELD_RESISTANCES + 2));
+    EXPECT_EQ(pushedFields.at(UNIT_FIELD_RESISTANCES + 2), 75u);
+    ASSERT_TRUE(pushedFields.contains(UNIT_FIELD_ATTACK_POWER));
+    EXPECT_EQ(pushedFields.at(UNIT_FIELD_ATTACK_POWER), 260u);
+    EXPECT_TRUE(pushedFields.contains(UNIT_FIELD_MINDAMAGE));
+
+    // UF_FLAG_OWNER notify flag must be cleared so subsequent updates only send changed fields.
+    demon->ClearUpdateMask(false);
+    demon->SetUInt32Value(UNIT_FIELD_HEALTH, 8000);
+
+    FieldMap nextToCharmer = ReadValuesUpdateFields(demon, charmer);
+    FieldMap nextToBystander = ReadValuesUpdateFields(demon, bystander);
+
+    EXPECT_TRUE(nextToCharmer.contains(UNIT_FIELD_HEALTH));
+    EXPECT_FALSE(nextToCharmer.contains(UNIT_FIELD_STAT0));
+    EXPECT_FALSE(nextToCharmer.contains(UNIT_FIELD_ATTACK_POWER));
+    EXPECT_TRUE(nextToBystander.contains(UNIT_FIELD_HEALTH));
+    EXPECT_FALSE(nextToBystander.contains(UNIT_FIELD_STAT0));
+    EXPECT_FALSE(nextToBystander.contains(UNIT_FIELD_ATTACK_POWER));
+
+    demon->RemoveCharmedBy(charmer);
+    demon->AttackStop();
+    demon->GetCombatManager().EndAllCombat();
+    charmer->GetCombatManager().EndAllCombat();
+    charmer->GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(demon);
 }

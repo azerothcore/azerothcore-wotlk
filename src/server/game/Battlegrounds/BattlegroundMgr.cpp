@@ -45,9 +45,11 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldState.h"
 #include "WorldStateDefines.h"
@@ -688,7 +690,7 @@ bool BattlegroundMgr::SendToBattleground(Player* player, uint32 instanceId, Batt
         Position const* pos = bg->GetTeamStartPosition(player->GetBgTeamId());
 
         LOG_DEBUG("bg.battleground", "BattlegroundMgr::SendToBattleground: Sending {} to map {}, {} (bgType {})", player->GetName(), mapid, pos->ToString(), bgTypeId);
-        return player->TeleportTo(mapid, pos->GetPositionX(), pos->GetPositionY(), pos->GetPositionZ(), pos->GetOrientation());
+        return player->GetMovementMgr().TeleportTo(mapid, pos->GetPositionX(), pos->GetPositionY(), pos->GetPositionZ(), pos->GetOrientation());
     }
 
     LOG_ERROR("bg.battleground", "BattlegroundMgr::SendToBattleground: Instance {} (bgType {}) not found while trying to teleport player {}", instanceId, bgTypeId, player->GetName());
@@ -799,6 +801,44 @@ void BattlegroundMgr::SetHolidayWeekends(uint32 mask)
             continue;
         if (Battleground* bgt = GetBattlegroundTemplate(BattlegroundTypeId(bgtype)))
             bgt->SetHoliday(mask & (1 << bgtype));
+    }
+}
+
+void BattlegroundMgr::RemovePlayerFromAllQueues(Player* player, PvPQueueRemovalReason reason)
+{
+    if (!player)
+        return;
+
+    bool removed = false;
+    for (uint8 i = 0; i < PLAYER_MAX_BATTLEGROUND_QUEUES; ++i)
+    {
+        BattlegroundQueueTypeId bgQueueTypeId = player->GetBattlegroundQueueTypeId(i);
+        if (bgQueueTypeId == BATTLEGROUND_QUEUE_NONE)
+            continue;
+
+        BattlegroundQueue& bgQueue = GetBattlegroundQueue(bgQueueTypeId);
+        GroupQueueInfo ginfo;
+        if (!bgQueue.GetPlayerGroupInfoData(player->GetGUID(), &ginfo))
+            continue;
+
+        bgQueue.RemovePlayer(player->GetGUID(), true);
+        player->RemoveBattlegroundQueueId(bgQueueTypeId);
+
+        WorldPacket data;
+        BuildBattlegroundStatusPacket(&data, nullptr, i, STATUS_NONE, 0, 0, 0, TEAM_NEUTRAL);
+        player->SendDirectMessage(&data);
+
+        if (!ginfo.ArenaType)
+            ScheduleQueueUpdate(ginfo.ArenaMatchmakerRating, ginfo.ArenaType, bgQueueTypeId, ginfo.BgTypeId,
+                BattlegroundBracketId(ginfo.BracketId));
+
+        removed = true;
+    }
+
+    if (removed)
+    {
+        WorldPackets::Misc::RemovedFromPvPQueue packet(reason);
+        player->SendDirectMessage(packet.Write());
     }
 }
 

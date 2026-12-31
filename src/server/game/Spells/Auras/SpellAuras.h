@@ -22,6 +22,7 @@
 #include "Unit.h"
 
 class Unit;
+class Spell;
 class SpellInfo;
 struct SpellModifier;
 struct ProcTriggerSpell;
@@ -39,6 +40,7 @@ class AuraApplication
     friend void Unit::_ApplyAura(AuraApplication* aurApp, uint8 effMask);
     friend void Unit::_UnapplyAura(AuraApplicationMap::iterator& i, AuraRemoveMode removeMode);
     friend void Unit::_ApplyAuraEffect(Aura* aura, uint8 effIndex);
+    friend void Unit::ModifyAuraState(AuraStateType flag, bool apply);
     friend void Unit::RemoveAura(AuraApplication* aurApp, AuraRemoveMode mode);
     friend AuraApplication* Unit::_CreateAuraApplication(Aura* aura, uint8 effMask);
 private:
@@ -49,6 +51,7 @@ private:
     uint8 _flags;                                  // Aura info flag
     uint8 _effectsToApply;                         // Used only at spell hit to determine which effect should be applied
     bool _needClientUpdate: 1;
+    bool _isApplied: 1;
 
     // xinef: stacking
     uint8 _disableMask;
@@ -94,6 +97,7 @@ public:
 
 class Aura
 {
+    friend class AuraChargeResetTest;
     friend class AuraEffect;
     friend Aura* Unit::_TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8 effMask, Unit* caster, int32* baseAmount, Item* castItem, ObjectGuid casterGUID, bool noPeriodicReset);
 public:
@@ -151,6 +155,7 @@ public:
 
     uint8 GetCharges() const { return m_procCharges; }
     void SetCharges(uint8 charges);
+    void ResetCharges(uint8 charges); // a refresh: also cancels the drops of charges used in the current batch
     uint8 CalcMaxCharges(Unit* caster) const;
     uint8 CalcMaxCharges() const { return CalcMaxCharges(GetCaster()); }
     bool ModCharges(int32 num, AuraRemoveMode removeMode = AURA_REMOVE_BY_DEFAULT);
@@ -215,7 +220,7 @@ public:
     uint8 GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo, TimePoint now) const;
     float CalcProcChance(SpellProcEntry const& procEntry, ProcEventInfo& eventInfo) const;
     void TriggerProcOnEvent(uint8 procEffectMask, AuraApplication* aurApp, ProcEventInfo& eventInfo);
-    void ConsumeProcCharges(SpellProcEntry const* procEntry);
+    void ConsumeProcCharges(SpellProcEntry const* procEntry, Spell const* procSpell = nullptr);
 
     // AuraScript
     void LoadScripts();
@@ -263,6 +268,9 @@ public:
 
 private:
     void _DeleteRemovedApplications();
+    bool DelaysChargeDrop(SpellProcEntry const* procEntry) const;
+    void SetPendingDropTime(Spell const* consumingSpell);
+    void DropPendingCharges();
     void _SetPeriodicEffect(uint8 effIndex, bool isPeriodic)
     {
         ASSERT(effIndex < MAX_SPELL_EFFECTS);
@@ -304,6 +312,11 @@ protected:
 
 private:
     Unit::AuraApplicationList m_removedApplications;
+
+    // charges and stacks used in the current batch, dropped on its boundary (PROC_ATTR_DELAYED_CHARGE_DROP)
+    uint8 _pendingChargeDrops{0};
+    uint8 _pendingStackDrops{0};
+    uint64 _pendingDropTime{0};
 
     SpellInfo const* m_triggeredByAuraSpellInfo;
 };

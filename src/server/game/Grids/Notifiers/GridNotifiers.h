@@ -20,18 +20,20 @@
 
 #include "Corpse.h"
 #include "CreatureAI.h"
+#include "Define.h"
 #include "DynamicObject.h"
 #include "GameObject.h"
 #include "GridObjectLoader.h"
-#include "Group.h"
 #include "Object.h"
+#include "ObjectGuid.h"
 #include "Optional.h"
 #include "Player.h"
+#include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellMgr.h"
 #include "Unit.h"
 #include "UpdateData.h"
-#include "WorldSession.h"
+#include "WorldPacket.h"
 #include <algorithm>
 #include <boost/version.hpp>
 #if BOOST_VERSION >= 108100
@@ -41,6 +43,8 @@
 #endif
 #include <cstddef>
 #include <iostream>
+#include <list>
+#include <utility>
 #include <vector>
 
 class Player;
@@ -55,7 +59,6 @@ namespace Acore
 
         void AppendCreate(Player* observer, WorldObject* target);
         void AddOutOfRangeGuid(Player* observer, ObjectGuid guid);
-        void FlushIfCreated(Player* observer, ObjectGuid guid);
         void FlushIfFull(Player* observer);
         void FlushAll();
 
@@ -1607,47 +1610,7 @@ namespace Acore
         MostHPMissingGroupInRange(Unit const* obj, float range, uint32 hp, Player const* assister = nullptr)
             : i_obj(obj), i_range(range), i_hp(hp), i_assister(assister) {}
 
-        bool operator()(Unit* u)
-        {
-            if (i_obj == u)
-            {
-                return false;
-            }
-
-            Player* player = nullptr;
-            if (u->IsPlayer())
-            {
-                player = u->ToPlayer();
-            }
-
-            else if (u->IsPet() && u->GetOwner())
-            {
-                player = u->GetOwner()->ToPlayer();
-            }
-
-            if (!player)
-            {
-                return false;
-            }
-
-            Group* group = player->GetGroup();
-            if (!group || !group->IsMember(i_obj->IsPet() ? i_obj->GetOwnerGUID() : i_obj->GetGUID()))
-            {
-                return false;
-            }
-
-            // can't assist player which is dueling someone
-            if (i_assister && player != i_assister && player->duel)
-                return false;
-
-            if (u->IsAlive() && !i_obj->IsHostileTo(u) && i_obj->IsWithinDistInMap(u, i_range) && u->GetMaxHealth() - u->GetHealth() >= i_hp)
-            {
-                i_hp = u->GetMaxHealth() - u->GetHealth();
-                return true;
-            }
-
-            return false;
-        }
+        bool operator()(Unit* u);
 
     private:
         Unit const* i_obj;

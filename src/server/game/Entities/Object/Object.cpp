@@ -42,6 +42,7 @@
 #include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
+#include "SpellBatching.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
@@ -51,6 +52,7 @@
 #include "Totem.h"
 #include "TotemAI.h"
 #include "Transport.h"
+#include "Unit.h"
 #include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "UpdateMask.h"
@@ -58,7 +60,12 @@
 #include "Vehicle.h"
 #include "VehicleDefines.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <vector>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -75,6 +82,18 @@ constexpr float VisibilityDistances[AsUnderlyingType(VisibilityDistanceType::Max
     VISIBILITY_DISTANCE_GIGANTIC,
     VISIBILITY_DISTANCE_INFINITE
 };
+
+namespace
+{
+    inline void InvalidateUnitCollisionCacheIfNeeded(Object* obj, uint16 index, uint32 oldval, uint32 newval)
+    {
+        if (index == OBJECT_FIELD_SCALE_X || index == UNIT_FIELD_COMBATREACH ||
+            index == UNIT_FIELD_NATIVEDISPLAYID || index == UNIT_FIELD_MOUNTDISPLAYID ||
+            (index == UNIT_FIELD_FLAGS && ((oldval ^ newval) & UNIT_FLAG_MOUNT)))
+            if (Unit* unit = obj->ToUnit())
+                unit->InvalidateCollisionCache();
+    }
+}
 
 Object::Object()
 {
@@ -519,26 +538,71 @@ void Object::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* targe
     if (!target)
         return;
 
-    ByteBuffer fieldBuffer;
-    UpdateMask updateMask;
-    updateMask.SetCount(m_valuesCount);
-
     uint32* flags = nullptr;
-    uint32 visibleFlag = GetUpdateFieldData(target, flags);
+    uint32 const visibleFlag = GetUpdateFieldData(target, flags);
 
-    for (uint16 index = 0; index < m_valuesCount; ++index)
+    uint32 const blockCount = m_valuesCount ? ((m_valuesCount - 1) / UpdateMask::CLIENT_UPDATE_MASK_BITS) + 1 : 0;
+    std::array<UpdateMask::ClientUpdateMaskType, ((CONTAINER_END - 1) / UpdateMask::CLIENT_UPDATE_MASK_BITS) + 1> inlineMaskBlocks{};
+    std::vector<UpdateMask::ClientUpdateMaskType> heapMaskBlocks;
+    UpdateMask::ClientUpdateMaskType* maskBlocks = inlineMaskBlocks.data();
+    if (blockCount > inlineMaskBlocks.size())
     {
-        if (_fieldNotifyFlags & flags[index] ||
-                ((updateType == UPDATETYPE_VALUES ? _changesMask.GetBit(index) : m_uint32Values[index]) && (flags[index] & visibleFlag)))
+        heapMaskBlocks.assign(blockCount, 0);
+        maskBlocks = heapMaskBlocks.data();
+    }
+
+    *data << uint8(blockCount);
+    std::size_t const maskBlocksPos = data->wpos();
+    if (blockCount)
+        data->append(maskBlocks, blockCount);
+
+    bool const noDynamicFlags = (flags == ItemUpdateFieldFlags || flags == DynamicObjectUpdateFieldFlags);
+    if (updateType == UPDATETYPE_VALUES && (_fieldNotifyFlags & ~UF_FLAG_DYNAMIC) == 0 && noDynamicFlags)
+    {
+        UpdateMask::ClientUpdateMaskType const* changesBlocks = _changesMask.GetBlocks();
+        for (uint32 block = 0; block < blockCount; ++block)
         {
-            updateMask.SetBit(index);
-            fieldBuffer << m_uint32Values[index];
+            UpdateMask::ClientUpdateMaskType word = changesBlocks[block];
+            uint32 const baseIndex = block << 5;
+            while (word)
+            {
+                uint32 const bit = static_cast<uint32>(std::countr_zero(word));
+                word &= word - 1;
+
+                uint16 const index = static_cast<uint16>(baseIndex + bit);
+                if (index >= m_valuesCount)
+                    break;
+
+                if (flags[index] & visibleFlag)
+                {
+                    maskBlocks[block] |= (UpdateMask::ClientUpdateMaskType(1) << bit);
+                    *data << m_uint32Values[index];
+                }
+            }
+        }
+    }
+    else
+    {
+        for (uint16 index = 0; index < m_valuesCount; ++index)
+        {
+            if (_fieldNotifyFlags & flags[index] ||
+                ((updateType == UPDATETYPE_VALUES ? _changesMask.GetBit(index) : m_uint32Values[index]) && (flags[index] & visibleFlag)))
+            {
+                maskBlocks[index >> 5] |= (UpdateMask::ClientUpdateMaskType(1) << (index & 31));
+                *data << m_uint32Values[index];
+            }
         }
     }
 
-    *data << uint8(updateMask.GetBlockCount());
-    updateMask.AppendToPacket(data);
-    data->append(fieldBuffer);
+    if (blockCount)
+    {
+#if ACORE_ENDIAN == ACORE_BIGENDIAN
+        for (uint32 i = 0; i < blockCount; ++i)
+            data->put<UpdateMask::ClientUpdateMaskType>(maskBlocksPos + i * sizeof(UpdateMask::ClientUpdateMaskType), maskBlocks[i]);
+#else
+        data->put(maskBlocksPos, reinterpret_cast<uint8 const*>(maskBlocks), blockCount * sizeof(UpdateMask::ClientUpdateMaskType));
+#endif
+    }
 }
 
 void Object::AddToObjectUpdateIfNeeded()
@@ -593,7 +657,7 @@ uint32 Object::GetUpdateFieldData(Player const* target, uint32*& flags) const
             {
                 Player* plr = ToUnit()->GetCharmerOrOwnerPlayerOrPlayerItself();
                 flags = UnitUpdateFieldFlags;
-                if (ToUnit()->GetOwnerGUID() == target->GetGUID())
+                if (ToUnit()->GetOwnerGUID() == target->GetGUID() || ToUnit()->GetCharmerGUID() == target->GetGUID())
                     visibleFlag |= UF_FLAG_OWNER;
 
                 if (HasDynamicFlag(UNIT_DYNFLAG_SPECIALINFO))
@@ -648,6 +712,9 @@ bool Object::_LoadIntoDataField(std::string const& data, uint32 startOffset, uin
         _changesMask.SetBit(startOffset + index);
     }
 
+    if (Unit* unit = ToUnit())
+        unit->InvalidateCollisionCache();
+
     return true;
 }
 
@@ -657,8 +724,11 @@ void Object::SetInt32Value(uint16 index, int32 value)
 
     if (m_int32Values[index] != value)
     {
+        uint32 const oldval = static_cast<uint32>(m_int32Values[index]);
         m_int32Values[index] = value;
         _changesMask.SetBit(index);
+
+        InvalidateUnitCollisionCacheIfNeeded(this, index, oldval, static_cast<uint32>(value));
 
         AddToObjectUpdateIfNeeded();
     }
@@ -670,8 +740,11 @@ void Object::SetUInt32Value(uint16 index, uint32 value)
 
     if (m_uint32Values[index] != value)
     {
+        uint32 const oldval = m_uint32Values[index];
         m_uint32Values[index] = value;
         _changesMask.SetBit(index);
+
+        InvalidateUnitCollisionCacheIfNeeded(this, index, oldval, value);
 
         AddToObjectUpdateIfNeeded();
     }
@@ -681,8 +754,11 @@ void Object::UpdateUInt32Value(uint16 index, uint32 value)
 {
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
 
+    uint32 const oldval = m_uint32Values[index];
     m_uint32Values[index] = value;
     _changesMask.SetBit(index);
+
+    InvalidateUnitCollisionCacheIfNeeded(this, index, oldval, value);
 }
 
 void Object::SetUInt64Value(uint16 index, uint64 value)
@@ -759,6 +835,10 @@ void Object::SetFloatValue(uint16 index, float value)
     {
         m_floatValues[index] = value;
         _changesMask.SetBit(index);
+
+        if (index == OBJECT_FIELD_SCALE_X || index == UNIT_FIELD_COMBATREACH)
+            if (Unit* unit = ToUnit())
+                unit->InvalidateCollisionCache();
 
         AddToObjectUpdateIfNeeded();
     }
@@ -863,6 +943,8 @@ void Object::SetFlag(uint16 index, uint32 newFlag)
         m_uint32Values[index] = newval;
         _changesMask.SetBit(index);
 
+        InvalidateUnitCollisionCacheIfNeeded(this, index, oldval, newval);
+
         AddToObjectUpdateIfNeeded();
     }
 }
@@ -879,6 +961,8 @@ void Object::RemoveFlag(uint16 index, uint32 oldFlag)
     {
         m_uint32Values[index] = newval;
         _changesMask.SetBit(index);
+
+        InvalidateUnitCollisionCacheIfNeeded(this, index, oldval, newval);
 
         AddToObjectUpdateIfNeeded();
     }
@@ -1082,7 +1166,7 @@ void MovementInfo::OutDebug()
 }
 
 WorldObject::WorldObject() : WorldLocation(),
-    LastUsedScriptID(0), m_name(""), m_isActive(false), _visibilityDistanceOverrideType(VisibilityDistanceType::Normal), m_zoneScript(nullptr),
+    LastUsedScriptID(0), m_name(""), m_isActive(false), _visibilityDistanceOverrideType(VisibilityDistanceType::Normal), _lastPositionDataPhaseMask(0), m_zoneScript(nullptr),
     _zoneId(0), _areaId(0), _floorZ(INVALID_HEIGHT), _outdoors(false), _liquidData(), _updatePositionData(false), m_transport(nullptr),
     m_currMap(nullptr), _heartbeatTimer(HEARTBEAT_INTERVAL), m_InstanceId(0), m_phaseMask(PHASEMASK_NORMAL), m_useCombinedPhases(true),
     m_notifyflags(0), m_executed_notifies(0), _objectVisibilityContainer(this)
@@ -1195,18 +1279,19 @@ void WorldObject::_Create(ObjectGuid::LowType guidlow, HighGuid guidhigh, uint32
     SetPhaseMask(phaseMask, false);
 }
 
-void WorldObject::SetPositionDataUpdate()
+void WorldObject::SetPositionDataUpdate(bool updateCharmed /*= true*/)
 {
     _updatePositionData = true;
 
     // Calls immediately for charmed units
-    if (IsCreature() && ToUnit()->IsCharmedOwnedByPlayerOrPlayer())
+    if (updateCharmed && IsCreature() && ToUnit()->IsCharmedOwnedByPlayerOrPlayer())
         UpdatePositionData();
 }
 
 void WorldObject::UpdatePositionData()
 {
     _updatePositionData = false;
+    _lastPositionDataPhaseMask = GetPhaseMask();
 
     PositionFullTerrainStatus data;
     GetMap()->GetFullTerrainStatusForPosition(GetPhaseMask(), GetPositionX(), GetPositionY(), GetPositionZ(), GetCollisionHeight(), data);
@@ -1256,7 +1341,11 @@ void WorldObject::RemoveFromWorld()
 
     RemoveFromMapVisibilityOverrideContainers();
 
-    DestroyForVisiblePlayers();
+    bool onDeath = false;
+    if (Creature const* creature = ToCreature())
+        onDeath = creature->IsRemovedAsDead();
+
+    DestroyForVisiblePlayers(onDeath);
 
     GetObjectVisibilityContainer().CleanVisibilityReferences();
 
@@ -2214,6 +2303,18 @@ void WorldObject::SendMessageToSet(WorldPacket const* data, Player const* skippe
     notifier.Visit(GetObjectVisibilityContainer().GetVisiblePlayersMap());
 }
 
+bool WorldObject::HasBroadcastRecipients(Player const* skipped_rcvr) const
+{
+    VisiblePlayersMap const& visiblePlayers = GetObjectVisibilityContainer().GetVisiblePlayersMap();
+    if (visiblePlayers.empty())
+        return false;
+
+    if (visiblePlayers.size() == 1 && visiblePlayers.begin()->second == skipped_rcvr)
+        return false;
+
+    return true;
+}
+
 void WorldObject::SendObjectDeSpawnAnim(ObjectGuid guid)
 {
     WorldPacket data(SMSG_GAMEOBJECT_DESPAWN_ANIM, 8);
@@ -3088,7 +3189,7 @@ void WorldObject::PlayRadiusMusic(uint32 music_id, float radius)
 }
 
 // Removes us from visibility for all players who are currently able to see us
-void WorldObject::DestroyForVisiblePlayers()
+void WorldObject::DestroyForVisiblePlayers(bool onDeath)
 {
     if (!IsInWorld())
         return;
@@ -3098,7 +3199,7 @@ void WorldObject::DestroyForVisiblePlayers()
     {
         Player* player = itr->second;
 
-        DestroyForPlayer(player);
+        DestroyForPlayer(player, onDeath);
 
         // Clean up visibility references now
         itr = GetObjectVisibilityContainer().UnlinkVisibilityFromWorldObject(player, itr);
@@ -3607,7 +3708,7 @@ SpellMissInfo WorldObject::MagicSpellHitResult(Unit* victim, SpellInfo const* sp
     }
     else
     {
-        MISS_CHANCE_MULTIPLIER = sWorld->getRate(
+        MISS_CHANCE_MULTIPLIER = sWorld->getFloatConfig(
             victim->IsPlayer()
             ? RATE_MISS_CHANCE_MULTIPLIER_TARGET_PLAYER
             : RATE_MISS_CHANCE_MULTIPLIER_TARGET_CREATURE);
@@ -3913,29 +4014,11 @@ void WorldObject::SendTriggeredSpellMiss(Unit* target, uint32 spellID, SpellMiss
 
 void WorldObject::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 damage, SpellSchoolMask schoolMask, uint32 absorb, uint32 resist)
 {
-    // in cheat mode swap absorb with damage, this way damage stays visible while the hp bar will not drop
-    if (target->IsPlayer() && target->ToPlayer()->GetCommandStatus(CHEAT_GOD))
-    {
-        absorb = damage;
-        damage = 0;
-    }
-
-    WorldPacket data(SMSG_SPELLNONMELEEDAMAGELOG, (16 + 4 + 4 + 4 + 1 + 4 + 4 + 1 + 1 + 4 + 4 + 1));
-    data << target->GetPackGUID();
-    data << GetPackGUID();
-    data << uint32(spellInfo->Id);
-    data << uint32(damage);
-    int32 overkill = int32(damage) - int32(target->GetHealth());
-    data << uint32(overkill > 0 ? overkill : 0);
-    data << uint8(schoolMask);
-    data << uint32(absorb);
-    data << uint32(resist);
-    data << uint8(0);  // periodic
-    data << uint8(0);  // unused
-    data << uint32(0); // blocked
-    data << uint32(0); // HitInfo
-    data << uint8(0);  // debug flags
-    SendMessageToSet(&data, true);
+    SpellNonMeleeDamage log(ToUnit(), target, spellInfo, schoolMask);
+    log.damage = damage;
+    log.absorb = absorb;
+    log.resist = resist;
+    Unit::SendSpellNonMeleeDamageLog(&log, GetGUID());
 }
 
 FactionTemplateEntry const* WorldObject::GetFactionTemplateEntry() const
@@ -4127,12 +4210,12 @@ Unit* WorldObject::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spel
                     && IsValidAttackTarget(magnet, spellInfo))
             {
                 // Flight time is unavailable during target selection, so use a short queue delay for the charge drop.
-                magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), auraEffect),
-                    magnet->m_Events.CalculateQueueTime(100));
+                // With spell batching it drops on the batch boundary: every spell redirected in that batch is grounded.
+                uint64 queueTime = SpellBatching::CalculateEventTime(magnet->m_Events, 100);
+                magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), auraEffect), queueTime);
 
                 if (magnet->IsTotem())
                 {
-                    uint64 queueTime = magnet->m_Events.CalculateQueueTime(100);
                     if (spellInfo->Speed > 0.0f) // a bit later than the hit, the missile doesn't hit a dead totem
                         queueTime = magnet->m_Events.CalculateTime(
                             Spell::CalculateMissileFlightTime(GetExactDist(magnet), spellInfo->Speed) + 100);

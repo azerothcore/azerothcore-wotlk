@@ -20,6 +20,7 @@
 #include "CellImpl.h"
 #include "Channel.h"
 #include "ChannelMgr.h"
+#include "ConditionMgr.h"
 #include "DBCStores.h"
 #include "Formulas.h"
 #include "GameTime.h"
@@ -34,11 +35,11 @@
 #include "InstanceScript.h"
 #include "Language.h"
 #include "Mail.h"
-#include "MoveSpline.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SkillDiscovery.h"
 #include "SocialMgr.h"
@@ -46,15 +47,19 @@
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
+#include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "Vehicle.h"
 #include "Weather.h"
 #include "WeatherMgr.h"
+#include "WorldConfig.h"
+#include "WorldPacket.h"
 #include "WorldState.h"
 #include "WorldStatePackets.h"
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -86,10 +91,10 @@ void Player::Update(uint32 p_time)
         RestartRangedTimer();
 
     // used to implement delayed far teleports
-    SetMustDelayTeleport(true);
+    _movementMgr->SetMustDelayTeleport(true);
     ProcessSpellQueue();
     Unit::Update(p_time);
-    SetMustDelayTeleport(false);
+    _movementMgr->SetMustDelayTeleport(false);
 
     time_t now = GameTime::GetGameTime().count();
 
@@ -268,7 +273,7 @@ void Player::Update(uint32 p_time)
             {
                 _restTime = currTime;
 
-                float bubble = 0.125f * sWorld->getRate(RATE_REST_INGAME);
+                float bubble = 0.125f * sWorld->getFloatConfig(RATE_REST_INGAME);
                 // Client automatically doubles the value sent so we have to divide it by 2
                 float extraPerSec =
                     ((float) GetUInt32Value(PLAYER_NEXT_LEVEL_XP) / 144000.0f) *
@@ -434,16 +439,16 @@ void Player::Update(uint32 p_time)
     // because we don't want player's ghost teleported from graveyard
     // xinef: so we store it to the end of the world and teleport out of the ass
     // after resurrection?
-    if (HasDelayedTeleport() /* && IsAlive()*/)
+    if (_movementMgr->HasDelayedTeleport() /* && IsAlive()*/)
     {
-        SetHasDelayedTeleport(false);
-        SetSemaphoreTeleportFar(0);
-        TeleportTo(teleportStore_dest, teleportStore_options, nullptr, _teleportDestInstanceId);
+        _movementMgr->SetHasDelayedTeleport(false);
+        _movementMgr->SetSemaphoreTeleportFar(0);
+        _movementMgr->TeleportTo(_movementMgr->GetTeleportDest(), _movementMgr->GetTeleportOptions(), nullptr, _movementMgr->GetTeleportDestInstanceId());
     }
 
-    UpdateNearTeleportTimeout();
+    _movementMgr->UpdateNearTeleportTimeout();
 
-    if (!IsBeingTeleported() && bRequestForcedVisibilityUpdate)
+    if (!_movementMgr->IsBeingTeleported() && bRequestForcedVisibilityUpdate)
     {
         bRequestForcedVisibilityUpdate = false;
         UpdateObjectVisibility(true, true);
@@ -551,7 +556,7 @@ void Player::UpdateLFGChannel()
 
 void Player::UpdateLocalChannels(uint32 newZone)
 {
-    if (GetSession()->PlayerLoading() && !IsBeingTeleportedFar())
+    if (GetSession()->PlayerLoading() && !_movementMgr->IsBeingTeleportedFar())
         return; // The client handles it automatically after loading, but not after teleporting
 
     AreaTableEntry const* current_zone = sAreaTableStore.LookupEntry(newZone);
@@ -1297,8 +1302,22 @@ void Player::UpdateSkillsToMaxSkillsForLevel()
 bool Player::UpdatePosition(float x, float y, float z, float orientation,
                             bool teleport)
 {
+    bool const relocated = teleport ||
+        std::fabs(GetPositionX() - x) > 0.001f ||
+        std::fabs(GetPositionY() - y) > 0.001f ||
+        std::fabs(GetPositionZ() - z) > 0.001f;
+    bool phaseChanged = GetLastPositionDataPhaseMask() != GetPhaseMask();
+
     if (!Unit::UpdatePosition(x, y, z, orientation, teleport))
         return false;
+
+    if (GetLastPositionDataPhaseMask() != GetPhaseMask())
+    {
+        phaseChanged = true;
+        UpdatePositionData();
+    }
+
+    bool const needZoneUpdate = m_needZoneUpdate;
 
     // Update player zone if needed
     if (m_needZoneUpdate)
@@ -1309,10 +1328,11 @@ bool Player::UpdatePosition(float x, float y, float z, float orientation,
         m_needZoneUpdate = false;
     }
 
-    if (GetGroup())
+    if (relocated && GetGroup())
         SetGroupUpdateFlag(GROUP_UPDATE_FLAG_POSITION);
 
-    CheckAreaExploreAndOutdoor();
+    if (relocated || needZoneUpdate || phaseChanged || IsPositionDataUpdatePending() || _wasOutdoor != IsOutdoors())
+        CheckAreaExploreAndOutdoor();
 
     return true;
 }
@@ -1335,8 +1355,6 @@ void Player::UpdateHonorFields()
             SetUInt32Value(PLAYER_FIELD_YESTERDAY_CONTRIBUTION,
                            GetUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION));
 
-            // this is the first update today, reset today's contribution
-            SetUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION, 0);
             SetUInt32Value(PLAYER_FIELD_KILLS, MAKE_PAIR32(0, kills_today));
         }
         else
@@ -1345,6 +1363,9 @@ void Player::UpdateHonorFields()
             SetUInt32Value(PLAYER_FIELD_YESTERDAY_CONTRIBUTION, 0);
             SetUInt32Value(PLAYER_FIELD_KILLS, 0);
         }
+
+        // this is the first update today, reset today's contribution
+        SetUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION, 0);
     }
 
     m_lastHonorUpdateTime = now;
@@ -1357,6 +1378,9 @@ void Player::UpdateArea(uint32 newArea)
         instance->OnPlayerAreaUpdate(this, m_areaUpdateId, newArea);
 
     sScriptMgr->OnPlayerUpdateArea(this, m_areaUpdateId, newArea);
+
+    if (m_areaUpdateId != newArea && GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_FLAG_ZONE);
 
     // FFA_PVP flags are area and not zone id dependent
     // so apply them accordingly
@@ -1890,7 +1914,11 @@ void Player::UpdateVisibilityOf(WorldObject* target)
             if (target->IsCreature())
                 BeforeVisibilityDestroy<Creature>(target->ToCreature(), this);
 
-            target->DestroyForPlayer(this);
+            UpdateData data;
+            target->BuildOutOfRangeUpdateBlock(&data);
+            WorldPacket packet;
+            data.BuildPacket(packet);
+            SendDirectMessage(&packet);
             GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(target);
         }
     }
@@ -1929,14 +1957,7 @@ void Player::UpdateVisibilityOf(WorldObject* target, Acore::VisibilityUpdateBatc
                 }
             }
 
-            if (!addPendingUpdate && (target->IsUnit() || target->IsPlayer()) && InArena())
-            {
-                batch.FlushIfCreated(this, target->GetGUID());
-                target->DestroyForPlayer(this);
-            }
-            else
-                batch.AddOutOfRangeGuid(this, target->GetGUID());
-
+            batch.AddOutOfRangeGuid(this, target->GetGUID());
             GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(target);
         }
     }
@@ -2023,7 +2044,7 @@ void Player::UpdateForQuestWorldObjects()
                 {
                     //! This code doesn't look right, but it was logically converted to condition system to do the exact
                     //! same thing it did before. It definitely needs to be overlooked for intended functionality.
-                    ConditionList conds = sConditionMgr->GetConditionsForSpellClickEvent(obj->GetEntry(), _itr->second.spellId);
+                    ConditionList const& conds = sConditionMgr->GetConditionsForSpellClickEvent(obj->GetEntry(), _itr->second.spellId);
                     bool buildUpdateBlock = false;
                     for (ConditionList::const_iterator jtr = conds.begin(); jtr != conds.end() && !buildUpdateBlock; ++jtr)
                         if ((*jtr)->ConditionType == CONDITION_QUESTREWARDED || (*jtr)->ConditionType == CONDITION_QUESTTAKEN)
@@ -2423,47 +2444,6 @@ void Player::UpdateAchievementCriteria(AchievementCriteriaTypes type,
                                                 unit);
 }
 
-void Player::UpdateNearTeleportTimeout()
-{
-    // Until the client acks a near teleport, the server keeps the old position: finish it as the ack would, and
-    // keep ignoring the client's positions until its ack arrives, since they may predate the teleport
-    // Set first: a teleport the completion starts (zone update, delayed operations) replaces the wait
-    if (IsBeingTeleportedNear() && !HasDelayedTeleport() &&
-        GameTime::GetGameTime().count() >= GetSemaphoreTeleportNear() + NEAR_TELEPORT_ACK_TIMEOUT)
-    {
-        SetNearTeleportAckOverdue(true);
-        GetSession()->CompleteNearTeleport();
-    }
-}
-
-void Player::UpdateFallInformationIfNeed(MovementInfo const& minfo,
-                                         uint16              opcode)
-{
-    bool const falling = minfo.HasMovementFlag(MOVEMENTFLAG_FALLING);
-
-    // A knockback restarts the client fall timer but keeps the fall start, so the timer no longer bounds the fall
-    if (opcode == CMSG_MOVE_KNOCK_BACK_ACK)
-        m_lastFallFromClient = false;
-    // Once a fall is under way, the client fall timer no longer restarts it: a higher position, a landing or the
-    // client's fall reset still do
-    else if ((!(falling && IsFallingByClient()) && m_lastFallTime >= minfo.fallTime) ||
-             m_lastFallZ <= minfo.pos.GetPositionZ() || opcode == MSG_MOVE_FALL_LAND ||
-             opcode == CMSG_MOVE_FALL_RESET)
-    {
-        SetFallInformation(minfo.fallTime, minfo.pos.GetPositionZ());
-        m_lastFallFromClient = true;
-    }
-
-    if (falling)
-        _clientFallSplineId = movespline->GetId();
-    else
-    {
-        _clientFallSplineId.reset();
-        // The start height can be kept from an earlier fall, but the next fall can't have begun before this packet
-        _lastFallServerTime = getMSTime();
-    }
-}
-
 void Player::UpdateSpecCount(uint8 count)
 {
     uint32 curCount = GetSpecsCount();
@@ -2588,6 +2568,13 @@ Optional<SystemTimePoint> Player::GetQueuedCastEarliestGcdStart() const
 
     // Bounded by the queue window too, so a replay after a long world update still gets most of its GCD
     return std::max(*_executingCastRequestQueuedTime, GameTime::GetSystemTime() - Milliseconds(GetSpellQueueWindow()));
+}
+
+PendingSpellCastRequest::PendingSpellCastRequest(uint32 spellId, uint32 category, uint8 castCount, WorldPacket&& packet,
+    bool item /*= false*/, uint32 itemEntry /*= 0*/)
+    : spellId(spellId), category(category), CastCount(castCount), requestPacket(std::move(packet)), isItem(item),
+      ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime())
+{
 }
 
 bool Player::CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry /*= 0*/)

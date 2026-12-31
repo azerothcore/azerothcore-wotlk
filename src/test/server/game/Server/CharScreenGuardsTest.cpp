@@ -16,18 +16,24 @@
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "CharacterCache.h"
+#include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
+#include "Field.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
+#include "Player.h"
+#include "PreparedStatement.h"
 #include "QueryResult.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <memory>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace
@@ -45,6 +51,66 @@ struct TestRenameInfo : public CharacterRenameInfo
         Guid = guid;
         Name = std::move(name);
     }
+};
+
+template <class T>
+size_t DrainQueuedOperations(DatabaseWorkerPool<T>& db)
+{
+    size_t count = 0;
+    while (SQLOperation* op = db.PopQueuedOperationForTest())
+    {
+        ++count;
+        delete op;
+    }
+
+    return count;
+}
+
+class RenameResultField : public ::Field
+{
+public:
+    RenameResultField(void const* data, uint32 length, QueryResultFieldMetadata const* fieldMeta)
+    {
+        SetMetadata(fieldMeta);
+        SetByteValue(reinterpret_cast<char const*>(data), length);
+    }
+};
+
+class InMemoryRenameInfoResultSet : public PreparedResultSet
+{
+public:
+    InMemoryRenameInfoResultSet(uint32 guidLow, std::string oldName, uint16 atLoginFlags, uint64 nameInUse)
+        : PreparedResultSet(nullptr, nullptr, 0, 0), _guidLow(guidLow), _oldName(std::move(oldName)),
+          _atLoginFlags(atLoginFlags), _nameInUse(nameInUse)
+    {
+        m_fieldCount = 4;
+        m_rowCount = 1;
+        m_rowPosition = 0;
+        m_fieldMetadata.resize(4);
+        m_fieldMetadata[0].Index = 0;
+        m_fieldMetadata[0].Type = DatabaseFieldTypes::Int32;
+        m_fieldMetadata[0].TypeName = "INT";
+        m_fieldMetadata[1].Index = 1;
+        m_fieldMetadata[1].Type = DatabaseFieldTypes::Binary;
+        m_fieldMetadata[1].TypeName = "VARCHAR";
+        m_fieldMetadata[2].Index = 2;
+        m_fieldMetadata[2].Type = DatabaseFieldTypes::Int16;
+        m_fieldMetadata[2].TypeName = "SMALLINT";
+        m_fieldMetadata[3].Index = 3;
+        m_fieldMetadata[3].Type = DatabaseFieldTypes::Int64;
+        m_fieldMetadata[3].TypeName = "BIGINT";
+        m_rows.resize(4);
+        m_rows[0] = RenameResultField(&_guidLow, sizeof(_guidLow), &m_fieldMetadata[0]);
+        m_rows[1] = RenameResultField(_oldName.data(), uint32(_oldName.size()), &m_fieldMetadata[1]);
+        m_rows[2] = RenameResultField(&_atLoginFlags, sizeof(_atLoginFlags), &m_fieldMetadata[2]);
+        m_rows[3] = RenameResultField(&_nameInUse, sizeof(_nameInUse), &m_fieldMetadata[3]);
+    }
+
+private:
+    uint32 _guidLow;
+    std::string _oldName;
+    uint16 _atLoginFlags;
+    uint64 _nameInUse;
 };
 
 struct TestCustomizeInfo : public CharacterCustomizeInfo
@@ -99,6 +165,9 @@ protected:
         IntegrationTestFixture::SetUp();
         CharScreenPacketCapture::EnsureRegistered();
 
+        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 128);
+        DrainQueuedOperations(CharacterDatabase);
+
         InWorldPlayer = CreateTestPlayer(101, "InWorldHero");
         InWorldPlayer->SetName("InWorldHero");
 
@@ -139,6 +208,7 @@ protected:
             sCharacterCache->DeleteCharacterCacheEntry(guid, name);
 
         _cachedEntries.clear();
+        DrainQueuedOperations(CharacterDatabase);
 
         IntegrationTestFixture::TearDown();
     }
@@ -439,6 +509,75 @@ TEST_F(CharScreenGuardsTest, RenameCallbackRefusedWhenSessionHasPlayer)
 
     CharScreenPacketCapture::Session = InWorldPlayer->GetSession();
     InWorldPlayer->GetSession()->HandleCharRenameCallBack(info, MakeEmptySentinelResult());
+
+    ASSERT_EQ(CharScreenPacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(CharScreenPacketCapture::Sent[0].Opcode, SMSG_CHAR_RENAME);
+    ASSERT_EQ(CharScreenPacketCapture::Sent[0].Body.size(), 1u);
+    EXPECT_EQ(CharScreenPacketCapture::Sent[0].Body[0], uint8(CHAR_CREATE_ERROR));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharScreenGuardsTest, RenameReportsNameInUseOnlyWhenFlaggedAndTaken)
+{
+    ObjectGuid const ownGuid = ObjectGuid::Create<HighGuid::Player>(9996);
+    CharScreenPacketCapture::Session = CharSelectSession;
+
+    // Handler binds (normalized name, guid, account) to CHAR_SEL_CHAR_RENAME_INFO.
+    WorldPacket pkt(CMSG_CHAR_RENAME, 24);
+    pkt << ownGuid << std::string("takenHero");
+    CharSelectSession->HandleCharRenameOpcode(pkt);
+
+    std::unique_ptr<SQLOperation> op(CharacterDatabase.PopQueuedOperationForTest());
+    auto* task = dynamic_cast<PreparedStatementTask*>(op.get());
+    ASSERT_NE(task, nullptr);
+
+    PreparedStatementBase const* stmt = task->GetStatementForTest();
+    ASSERT_NE(stmt, nullptr);
+    EXPECT_EQ(stmt->GetIndex(), uint32(CHAR_SEL_CHAR_RENAME_INFO));
+
+    auto const& params = stmt->GetParameters();
+    ASSERT_GE(params.size(), 3u);
+    if (auto const* boundName = std::get_if<std::string>(&params[0].data))
+        EXPECT_EQ(*boundName, "Takenhero");
+    else
+        ADD_FAILURE() << "Parameter 0 should be the normalized name";
+
+    if (auto const* boundGuid = std::get_if<uint32>(&params[1].data))
+        EXPECT_EQ(*boundGuid, ownGuid.GetCounter());
+    else
+        ADD_FAILURE() << "Parameter 1 should be the character guid";
+
+    if (auto const* boundAccount = std::get_if<uint32>(&params[2].data))
+        EXPECT_EQ(*boundAccount, CharSelectSession->GetAccountId());
+    else
+        ADD_FAILURE() << "Parameter 2 should be the account id";
+
+    // Rename flag set and requested name already taken -> CHAR_CREATE_NAME_IN_USE, no DB update.
+    task->SetResultForTest(std::make_shared<InMemoryRenameInfoResultSet>(
+        ownGuid.GetCounter(), "OldHero", AT_LOGIN_RENAME, 1));
+    CharSelectSession->GetQueryProcessor().ProcessReadyCallbacks();
+
+    ASSERT_EQ(CharScreenPacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(CharScreenPacketCapture::Sent[0].Opcode, SMSG_CHAR_RENAME);
+    ASSERT_EQ(CharScreenPacketCapture::Sent[0].Body.size(), 1u);
+    EXPECT_EQ(CharScreenPacketCapture::Sent[0].Body[0], uint8(CHAR_CREATE_NAME_IN_USE));
+    EXPECT_EQ(DrainQueuedOperations(CharacterDatabase), 0u);
+
+    std::shared_ptr<CharacterRenameInfo> info = std::make_shared<TestRenameInfo>(ownGuid, "Takenhero");
+
+    // Only a character that has to be renamed gets this answer.
+    CharScreenPacketCapture::Sent.clear();
+    CharSelectSession->HandleCharRenameCallBack(
+        info, std::make_shared<InMemoryRenameInfoResultSet>(ownGuid.GetCounter(), "OldHero", 0, 1));
+
+    ASSERT_EQ(CharScreenPacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(CharScreenPacketCapture::Sent[0].Opcode, SMSG_CHAR_RENAME);
+    ASSERT_EQ(CharScreenPacketCapture::Sent[0].Body.size(), 1u);
+    EXPECT_EQ(CharScreenPacketCapture::Sent[0].Body[0], uint8(CHAR_CREATE_ERROR));
+
+    // No matching character row keeps CHAR_CREATE_ERROR.
+    CharScreenPacketCapture::Sent.clear();
+    CharSelectSession->HandleCharRenameCallBack(info, PreparedQueryResult(nullptr));
 
     ASSERT_EQ(CharScreenPacketCapture::Sent.size(), 1u);
     EXPECT_EQ(CharScreenPacketCapture::Sent[0].Opcode, SMSG_CHAR_RENAME);

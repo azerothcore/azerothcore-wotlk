@@ -24,6 +24,7 @@
 #include "SpellAuraDefines.h"
 #include "Util.h"
 #include <boost/container/flat_set.hpp>
+#include <vector>
 
 class Unit;
 class Player;
@@ -32,6 +33,7 @@ class Spell;
 class SpellInfo;
 class AuraEffect;
 struct SpellChainNode;
+struct SpellProcEntry;
 struct SpellTargetPosition;
 struct SpellDurationEntry;
 struct SpellModifier;
@@ -291,7 +293,7 @@ public:
     uint32    ItemType;
     uint32    TriggerSpell;
     flag96    SpellClassMask;
-    std::list<Condition*>* ImplicitTargetConditions;
+    std::vector<Condition*>* ImplicitTargetConditions;
 
     SpellEffectInfo() : _spellInfo(nullptr), EffectIndex(0), Effect(0), ApplyAuraName(SPELL_AURA_NONE), Amplitude(0), DieSides(0),
         RealPointsPerLevel(0), BasePoints(0), PointsPerComboPoint(0), ValueMultiplier(0), DamageMultiplier(0),
@@ -418,6 +420,9 @@ public:
     uint32 SchoolMask;
     std::array<SpellEffectInfo, MAX_SPELL_EFFECTS> Effects;
     uint32 ExplicitTargetMask;
+private:
+    bool _hasSpellGroup;
+public:
     SpellChainNode const* ChainEntry;
 
     // Mine
@@ -533,6 +538,7 @@ public:
     uint64 GetSpellMechanicMaskByEffectMask(uint32 effectMask) const;
     Mechanics GetEffectMechanic(uint8 effIndex) const;
     bool HasAnyEffectMechanic() const;
+    [[nodiscard]] SpellProcEntry const* GetProcEntry() const { return _procEntry; }
     [[nodiscard]] ImmunityInfo const* GetImmunityInfo(uint8 effIndex) const { return effIndex < MAX_SPELL_EFFECTS ? &_immunityInfo[effIndex] : nullptr; }
     uint32 GetDispelMask() const;
     static uint32 GetDispelMask(DispelType type);
@@ -564,6 +570,7 @@ public:
     bool IsRankOf(SpellInfo const* spellInfo) const;
     bool IsDifferentRankOf(SpellInfo const* spellInfo) const;
     bool IsHighRankOf(SpellInfo const* spellInfo) const;
+    [[nodiscard]] bool HasSpellGroup() const { return _hasSpellGroup; }
 
     std::array<SpellEffectInfo, MAX_SPELL_EFFECTS> const& GetEffects() const { return Effects; }
     SpellEffectInfo const& GetEffect(SpellEffIndex index) const { ASSERT(index < Effects.size()); return Effects[index]; }
@@ -589,6 +596,9 @@ public:
     ImmunityInfo _immunityInfo[MAX_SPELL_EFFECTS];
     std::array<SpellEffectInfo, MAX_SPELL_EFFECTS>& _GetEffects() { return Effects; }
     SpellEffectInfo& _GetEffect(SpellEffIndex index) { ASSERT(index < Effects.size()); return Effects[index]; }
+
+private:
+    SpellProcEntry const* _procEntry;
 };
 
 #endif // _SPELLINFO_H

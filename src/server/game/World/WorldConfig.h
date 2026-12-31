@@ -20,7 +20,7 @@
 
 #include "ConfigValueCache.h"
 
-enum ServerConfigs
+enum ServerConfigs : uint32
 {
     CONFIG_DURABILITY_LOSS_IN_PVP = 0,
     CONFIG_ADDON_CHANNEL,
@@ -156,6 +156,7 @@ enum ServerConfigs
     CONFIG_ENABLE_DAZE,
     CONFIG_ENABLE_INFINITEAMMO,
     CONFIG_SPELL_QUEUE_ENABLED,
+    CONFIG_SPELL_BATCHING_ENABLED,
     CONFIG_GROUP_XP_DISTANCE,
     CONFIG_MAX_RECRUIT_A_FRIEND_DISTANCE,
     CONFIG_SIGHT_MONSTER,
@@ -400,6 +401,7 @@ enum ServerConfigs
     CONFIG_DAILY_RBG_MIN_LEVEL_AP_REWARD,
     CONFIG_AUCTIONHOUSE_WORKERTHREADS,
     CONFIG_SPELL_QUEUE_WINDOW,
+    CONFIG_SPELL_BATCHING_WINDOW,
     CONFIG_SUNSREACH_COUNTER_MAX,
     CONFIG_SCOURGEINVASION_COUNTER_FIRST,
     CONFIG_SCOURGEINVASION_COUNTER_SECOND,
@@ -535,7 +537,7 @@ enum ServerConfigs
     MAX_NUM_SERVER_CONFIGS
 };
 
-class WorldConfig : public ConfigValueCache<ServerConfigs>
+class WorldConfig final : public ConfigValueCache<ServerConfigs>
 {
 public:
     WorldConfig() : ConfigValueCache(MAX_NUM_SERVER_CONFIGS) { }

@@ -27,6 +27,7 @@
 #include "Formulas.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "MiscPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "Opcodes.h"
@@ -39,6 +40,7 @@
 #include "TestMap.h"
 #include "TestPlayer.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -144,6 +146,10 @@ protected:
             ObjectAccessor::RemoveObject<Player>(Mate);
             Mate->RemoveFromWorld();
         }
+
+        BattlegroundQueue& arenaQueue = sBattlegroundMgr->GetBattlegroundQueue(BATTLEGROUND_QUEUE_2v2);
+        if (arenaQueue.m_QueuedPlayers.count(TestChar->GetGUID()))
+            arenaQueue.RemovePlayer(TestChar->GetGUID(), true);
 
         TestChar->RemoveBattlegroundQueueId(BATTLEGROUND_QUEUE_WS);
         if (InObjectAccessor)
@@ -359,4 +365,132 @@ TEST_F(BattlegroundRewardsAndPortTest, LeaveQueueSendsTheMembersTheirOwnSlot)
         BgPacketCapture::Packets[0] >> slot;
         EXPECT_EQ(slot, 1u);
     }
+}
+
+// cppcheck-suppress syntaxError
+TEST(RemovedFromPvPQueuePacketTest, WritesReasonForGrantLevelAndXpGain)
+{
+    for (PvPQueueRemovalReason reason : { PVP_QUEUE_REMOVAL_GRANT_LEVEL, PVP_QUEUE_REMOVAL_XP_GAIN })
+    {
+        WorldPackets::Misc::RemovedFromPvPQueue packet(reason);
+        WorldPacket data(*packet.Write());
+
+        EXPECT_EQ(data.GetOpcode(), SMSG_REMOVED_FROM_PVP_QUEUE);
+        ASSERT_EQ(data.size(), 4u);
+        EXPECT_EQ(data.read<uint32>(), static_cast<uint32>(reason));
+    }
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlegroundRewardsAndPortTest, RemovePlayerFromAllQueuesClearsBgAndArenaAndKeepsActiveBg)
+{
+    // Active battleground slot without a queue entry must stay untouched and send no notice.
+    ASSERT_EQ(TestChar->AddBattlegroundQueueId(BATTLEGROUND_QUEUE_AB), 0u);
+    sBattlegroundMgr->RemovePlayerFromAllQueues(TestChar, PVP_QUEUE_REMOVAL_XP_GAIN);
+    EXPECT_TRUE(TestChar->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_AB));
+    EXPECT_TRUE(BgPacketCapture::Packets.empty());
+    TestChar->RemoveBattlegroundQueueId(BATTLEGROUND_QUEUE_AB);
+
+    PvPDifficultyEntry bracket(TEST_WSG_MAP_ID, 0, 80, 80, 0);
+
+    auto& wsQueue = sBattlegroundMgr->GetBattlegroundQueue(BATTLEGROUND_QUEUE_WS);
+    auto& arenaQueue = sBattlegroundMgr->GetBattlegroundQueue(BATTLEGROUND_QUEUE_2v2);
+    wsQueue.AddGroup(TestChar, nullptr, BATTLEGROUND_WS, &bracket, 0, false, false, 0, 0);
+    arenaQueue.AddGroup(TestChar, nullptr, BATTLEGROUND_AA, &bracket, ARENA_TYPE_2v2, false, false, 0, 0);
+    ASSERT_EQ(TestChar->AddBattlegroundQueueId(BATTLEGROUND_QUEUE_WS), 0u);
+    ASSERT_EQ(TestChar->AddBattlegroundQueueId(BATTLEGROUND_QUEUE_2v2), 1u);
+
+    sBattlegroundMgr->RemovePlayerFromAllQueues(TestChar, PVP_QUEUE_REMOVAL_XP_GAIN);
+
+    EXPECT_FALSE(TestChar->InBattlegroundQueue());
+    EXPECT_EQ(wsQueue.m_QueuedPlayers.count(TestChar->GetGUID()), 0u);
+    EXPECT_EQ(arenaQueue.m_QueuedPlayers.count(TestChar->GetGUID()), 0u);
+
+    ASSERT_EQ(BgPacketCapture::Packets.size(), 3u);
+    for (uint32 slot = 0; slot < 2; ++slot)
+    {
+        WorldPacket status(BgPacketCapture::Packets[slot]);
+        EXPECT_EQ(status.GetOpcode(), SMSG_BATTLEFIELD_STATUS);
+        uint32 gotSlot = 99;
+        uint64 bgGuid = 1;
+        status >> gotSlot >> bgGuid;
+        EXPECT_EQ(gotSlot, slot);
+        EXPECT_EQ(bgGuid, 0u);
+    }
+
+    WorldPacket removed(BgPacketCapture::Packets[2]);
+    EXPECT_EQ(removed.GetOpcode(), SMSG_REMOVED_FROM_PVP_QUEUE);
+    ASSERT_EQ(removed.size(), 4u);
+    EXPECT_EQ(removed.read<uint32>(), static_cast<uint32>(PVP_QUEUE_REMOVAL_XP_GAIN));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlegroundRewardsAndPortTest, RemovePlayerFromAllQueuesReleasesInviteWithoutDesertionAndKeepsMate)
+{
+    PvPDifficultyEntry bracket(TEST_WSG_MAP_ID, 0, 80, 80, 0);
+
+    Battleground bg;
+    bg.SetBgTypeID(BATTLEGROUND_WS);
+    bg.SetInstanceID(TEST_BG_INSTANCE_ID);
+    bg.SetMapId(TEST_WSG_MAP_ID);
+    bg.SetStatus(STATUS_IN_PROGRESS);
+    bg.SetMaxPlayersPerTeam(10);
+    bg.IncreaseInvitedCount(TEAM_ALLIANCE);
+    bg.IncreaseInvitedCount(TEAM_ALLIANCE);
+    sBattlegroundMgr->AddBattleground(&bg);
+    auto& wsQueue = sBattlegroundMgr->GetBattlegroundQueue(BATTLEGROUND_QUEUE_WS);
+
+    // bg is on the stack: nothing may refer to it after the test, also when an assertion ends it early
+    struct Cleanup
+    {
+        BattlegroundQueue& Queue;
+        std::vector<ObjectGuid> Guids;
+
+        ~Cleanup()
+        {
+            for (ObjectGuid const& guid : Guids)
+                if (Queue.m_QueuedPlayers.count(guid))
+                    Queue.RemovePlayer(guid, true);
+
+            sBattlegroundMgr->RemoveFromBGFreeSlotQueue(BATTLEGROUND_WS, TEST_BG_INSTANCE_ID);
+            sBattlegroundMgr->RemoveBattleground(BATTLEGROUND_WS, TEST_BG_INSTANCE_ID);
+        }
+    } cleanup{ wsQueue, { TestChar->GetGUID() } };
+
+    auto* mateSession = new WorldSession(90813, "BgMate2", 0, nullptr, SEC_PLAYER,
+        EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0, false, false, 0);
+    mateSession->InitRBACDataForTest();
+    auto* mate = new TestPlayer(mateSession);
+    Mate = mate;
+    mate->ForceInitValues(90813);
+    mateSession->SetPlayer(mate);
+    mate->SetMap(TestChar->GetMap());
+    mate->AddToWorld();
+    ObjectAccessor::AddObject<Player>(mate);
+    cleanup.Guids.push_back(mate->GetGUID());
+
+    GroupQueueInfo* info = wsQueue.AddGroup(TestChar, nullptr, BATTLEGROUND_WS, &bracket, 0, false, false, 0, 0);
+    info->teamId = TEAM_ALLIANCE;
+    info->IsInvitedToBGInstanceGUID = TEST_BG_INSTANCE_ID;
+    info->Players.insert(mate->GetGUID());
+    wsQueue.m_QueuedPlayers[mate->GetGUID()] = info;
+    ASSERT_EQ(TestChar->AddBattlegroundQueueId(BATTLEGROUND_QUEUE_WS), 0u);
+    TestChar->SetInviteForBattlegroundQueueType(BATTLEGROUND_QUEUE_WS, TEST_BG_INSTANCE_ID);
+    ASSERT_EQ(mate->AddBattlegroundQueueId(BATTLEGROUND_QUEUE_WS), 0u);
+
+    auto* worldMock = static_cast<WorldMock*>(sWorld.get());
+    ON_CALL(*worldMock, getBoolConfig(CONFIG_BATTLEGROUND_TRACK_DESERTERS)).WillByDefault(::testing::Return(true));
+
+    sBattlegroundMgr->RemovePlayerFromAllQueues(TestChar, PVP_QUEUE_REMOVAL_XP_GAIN);
+
+    EXPECT_FALSE(TestChar->InBattlegroundQueue());
+    EXPECT_TRUE(mate->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_WS));
+    EXPECT_EQ(wsQueue.m_QueuedPlayers.count(mate->GetGUID()), 1u);
+    EXPECT_EQ(bg.GetInvitedCount(TEAM_ALLIANCE), 1u);
+    EXPECT_EQ(CharacterDatabase.PopQueuedOperationForTest(), nullptr);
+
+    ASSERT_EQ(BgPacketCapture::Packets.size(), 2u);
+    EXPECT_EQ(BgPacketCapture::Packets[0].GetOpcode(), SMSG_BATTLEFIELD_STATUS);
+    EXPECT_EQ(BgPacketCapture::Packets[1].GetOpcode(), SMSG_REMOVED_FROM_PVP_QUEUE);
+    EXPECT_EQ(BgPacketCapture::Packets[1].read<uint32>(), static_cast<uint32>(PVP_QUEUE_REMOVAL_XP_GAIN));
 }

@@ -18,6 +18,7 @@
 #include "ObjectMgr.h"
 #include "SmartScriptMgr.h"
 #include "TemporarySummon.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "gtest/gtest.h"
 
@@ -111,7 +112,8 @@ TEST_F(GameObjectSummonGroupTest, SmartActionEnumValue)
 {
     EXPECT_EQ(SMART_ACTION_SUMMON_GAMEOBJECT_GROUP, 241);
     EXPECT_EQ(SMART_ACTION_INC_DATA, 242);
-    EXPECT_EQ(SMART_ACTION_AC_END, 243);
+    EXPECT_EQ(SMART_ACTION_SET_INTERACTION_PAUSE, 244);
+    EXPECT_EQ(SMART_ACTION_AC_END, 245);
 }
 
 TEST_F(GameObjectSummonGroupTest, SmartActionUnionSize)
