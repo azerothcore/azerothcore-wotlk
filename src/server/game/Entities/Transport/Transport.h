@@ -24,6 +24,8 @@
 #include "VehicleDefines.h"
 #include "ZoneScript.h"
 
+class Player;
+class WorldPacket;
 struct CreatureData;
 
 class Transport : public GameObject, public TransportBase
