@@ -49,6 +49,9 @@ test('reports missing, extra, repeated and old printf arguments', () => {
   assert.match(check(repeated, 'Quest 100 %dms, 100 % complete')[0], /%d/);
   assert.match(check(repeated, '100 %prêt, Quête 100 %dms')[0], /%d/);
   assert.match(check(repeated, 'Quête 100 %dms, 100 %prêt')[0], /%d/);
+  const range = '50% to 100% complete, Quest 100';
+  assert.match(check(range, '50%-100% complete, Quest 100 %dms')[0], /%d/);
+  assert.match(check(range, 'Quest 100 %dms, 50%-100% complete')[0], /%d/);
   for (const field of ['%lldms', '%s', '%d', '%dms', '%02d'])
     assert.match(check(`${repeated} ${field}`, `100% complete, ${field} pour Quête 100 %dms`)[0], /%d/);
   assert.match(check('100% sure, %d seconds', '100 %sûr, %dsec, %dsec')[0], /%d/);

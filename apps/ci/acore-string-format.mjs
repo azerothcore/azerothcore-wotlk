@@ -11,7 +11,8 @@ function normalizePercentSpacing(english, localized) {
 
   // A field may move next to a number in translation. Count literal
   // percentages separately from printf fields, using Wraith for both sides.
-  const tokens = /(?<!\d)(\d+)(\p{Zs}*)%([\p{Script=Latin}\d.+#-]*)/gu;
+  // Inspect the suffix without consuming the next number in "50%-100%".
+  const tokens = /(?<!\d)(\d+)(\p{Zs}*)%(?=([\p{Script=Latin}\d.+#-]*))/gu;
   const missing = new Map();
   const candidates = new Map();
   for (const [text, delta] of [[english, 1], [localized, -1]]) {
@@ -51,7 +52,7 @@ function normalizePercentSpacing(english, localized) {
   } while (candidates.size < previous);
 
   return localized.replace(tokens, (match, number, space, word, index) =>
-    replacements.has(index) ? `${number}% ${word}` : match);
+    replacements.has(index) ? `${number}% ` : match);
 }
 
 function normalize(text) {
