@@ -126,14 +126,14 @@ enum ArchmageLandalockImages
 
 enum ArchmageLandalockSpells
 {
-    // Channeled by the image on a Northrend Daily Dungeon Image Bunny (conditions pick the bunny)
+    // Channeled by the image on the Northrend Daily Dungeon Image Bunny (set by conditions)
     SPELL_NORTHREND_HEROIC_IMAGE_CHANNEL = 60316
 };
 
-// Sniffed Lord Marrowgar Image spawn; the flying bosses hover higher, at the sniffed
-// Ley-Guardian Eregos Image height from the heroic daily images at the same spot.
+// Sniffed spawns: the images use one of three positions
 Position const LandalockImagePos       = { 5703.0747f, 583.9792f, 654.91754f, 3.9095376f };
-Position const LandalockFlyingImagePos = { 5703.0747f, 583.9792f, 656.7774f, 3.9095376f };
+Position const LandalockNaxxImagePos   = { 5703.077f, 583.9757f, 654.9343f, 3.9095376f };
+Position const LandalockDragonImagePos = { 5703.077f, 583.9757f, 656.9372f, 3.9269907f };
 
 class npc_archmage_landalock : public CreatureScript
 {
@@ -186,14 +186,32 @@ public:
             }
         }
 
+        Position const& GetImagePosition(uint32 imageEntry)
+        {
+            switch (imageEntry)
+            {
+                case NPC_ANUBREKHAN_IMAGE:
+                case NPC_NOTH_THE_PLAGUEBINGER_IMAGE:
+                case NPC_INSTRUCTOR_RAZUVIOUS_IMAGE:
+                case NPC_PATCHWERK_IMAGE:
+                    return LandalockNaxxImagePos;
+                case NPC_SARTHARION_IMAGE:
+                case NPC_MALYGOS_IMAGE:
+                case NPC_RAZORSCALE_IMAGE:
+                    return LandalockDragonImagePos;
+                default:
+                    return LandalockImagePos;
+            }
+        }
+
         void JustSummoned(Creature* image) override
         {
             _summonGUID = image->GetGUID();
             StartImageChannel(image);
         }
 
-        // The image channels on a bunny and keeps it as its target, so it turns to face the bunny
-        // as it flies its loop. A channel starts on the caster's next update, so the bunny it picked
+        // The image channels on the bunny and keeps it as its target, so it turns to face the bunny
+        // as it flies its loop. A channel starts on the caster's next update, so its target
         // is only known from then on: UpdateAI sets the target once it is.
         void StartImageChannel(Creature* image)
         {
@@ -245,9 +263,7 @@ public:
                         if (image)
                             image->DespawnOrUnsummon();
 
-                        bool const flying = newEntry == NPC_MALYGOS_IMAGE || newEntry == NPC_RAZORSCALE_IMAGE ||
-                                            newEntry == NPC_SARTHARION_IMAGE;
-                        me->SummonCreature(newEntry, flying ? LandalockFlyingImagePos : LandalockImagePos);
+                        me->SummonCreature(newEntry, GetImagePosition(newEntry));
                     }
                     else if (image)
                         StartImageChannel(image);
