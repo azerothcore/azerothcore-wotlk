@@ -15,11 +15,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "ConditionMgr.h"
 #include "DBCStores.h"
-#include "IntegrationTestFixture.h"
 #include "World.h"
 #include "WorldMock.h"
+#include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 
 /**

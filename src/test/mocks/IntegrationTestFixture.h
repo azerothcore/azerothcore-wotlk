@@ -18,20 +18,28 @@
 #ifndef AZEROTHCORE_INTEGRATION_TEST_FIXTURE_H
 #define AZEROTHCORE_INTEGRATION_TEST_FIXTURE_H
 
+#include "Common.h"
+#include "CreatureData.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "SharedDefines.h"
 #include "TestCreature.h"
 #include "TestMap.h"
 #include "TestPlayer.h"
-#include "World.h"
 #include "WorldMock.h"
 #include "WorldSession.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <cstring>
+#include <string>
 #include <vector>
 
-// Game headers that mention Field, such as ObjectMgr.h, must be included above: testing::Field clashes with it.
+class IWorld;
+
+// Game headers that mention Field or Optional, such as ObjectMgr.h, must be included above: testing::Field and
+// testing::Optional clash with them. A test that needs World.h includes it before this header for the same reason.
 using namespace testing;
 
 // Faction template IDs for test creatures
@@ -41,61 +49,8 @@ static constexpr uint32 TEST_FACTION_HOSTILE_TO_ALL      = 90002;
 class IntegrationTestFixture : public ::testing::Test
 {
 protected:
-    void SetUp() override
-    {
-        TestMap::EnsureDBC();
-        EnsureFactionTemplates();
-
-        _originalWorld = sWorld.release();
-        _worldMock = new NiceMock<WorldMock>();
-        sWorld.reset(_worldMock);
-
-        static std::string emptyString;
-        ON_CALL(*_worldMock, GetDataPath()).WillByDefault(ReturnRef(emptyString));
-        ON_CALL(*_worldMock, GetRealmName()).WillByDefault(ReturnRef(emptyString));
-        ON_CALL(*_worldMock, GetDefaultDbcLocale()).WillByDefault(Return(LOCALE_enUS));
-        ON_CALL(*_worldMock, getBoolConfig(_)).WillByDefault(Return(false));
-        ON_CALL(*_worldMock, getIntConfig(_)).WillByDefault(Return(0));
-        ON_CALL(*_worldMock, getFloatConfig(_)).WillByDefault(Return(0.0f));
-        ON_CALL(*_worldMock, getFloatConfig(AnyRate())).WillByDefault(Return(1.0f));
-        ON_CALL(*_worldMock, GetPlayerSecurityLimit()).WillByDefault(Return(SEC_PLAYER));
-
-        _testMap = new TestMap();
-    }
-
-    void TearDown() override
-    {
-        for (auto* creature : _trackedCreatures)
-        {
-            if (creature->IsInWorld())
-                creature->RemoveFromWorld();
-            delete creature;
-        }
-        _trackedCreatures.clear();
-
-        for (auto* player : _trackedPlayers)
-        {
-            if (player->IsInWorld())
-                player->RemoveFromWorld();
-        }
-        _trackedPlayers.clear();
-
-        for (auto* tmpl : _ownedCreatureTemplates)
-            delete tmpl;
-        _ownedCreatureTemplates.clear();
-
-        delete _testMap;
-        _testMap = nullptr;
-
-        IWorld* currentWorld = sWorld.release();
-        delete currentWorld;
-        _worldMock = nullptr;
-
-        sWorld.reset(_originalWorld);
-        _originalWorld = nullptr;
-
-        // Intentional leaks of session/player to avoid database access in destructors
-    }
+    void SetUp() override;
+    void TearDown() override;
 
     TestPlayer* CreateTestPlayer(ObjectGuid::LowType guidLow = 1,
                                  std::string const& name = "TestPlayer",
