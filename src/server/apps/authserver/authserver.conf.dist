@@ -108,8 +108,12 @@ ProcessPriority = 0
 #
 #    RealmsStateUpdateDelay
 #        Description: Time (in seconds) between realm list updates.
+#                     The authserver marks every realm as offline when it starts, and only sees
+#                     that a realm is ready with one of these updates.
 #        Default:     20 - (Enabled)
-#                     0  - (Disabled)
+#                     0  - (Disabled, every realm stays offline or missing in the realm list.
+#                           The authserver exits at startup if every worldserver is still loading
+#                           or was stopped while loading)
 
 RealmsStateUpdateDelay = 20
 

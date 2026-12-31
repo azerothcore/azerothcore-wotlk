@@ -35,7 +35,7 @@ protected:
     void SetUp() override
     {
         IntegrationTestFixture::SetUp();
-        ON_CALL(*GetWorldMock(), getRate(RATE_DURABILITY_LOSS_DAMAGE)).WillByDefault(Return(0.0f));
+        ON_CALL(*GetWorldMock(), getFloatConfig(RATE_DURABILITY_LOSS_DAMAGE)).WillByDefault(Return(0.0f));
 
         _attacker = CreateTestCreature(1, 12345, TEST_FACTION_HOSTILE_TO_MONSTERS);
         _recipient = CreateTestCreature(2, 12346, TEST_FACTION_HOSTILE_TO_ALL);

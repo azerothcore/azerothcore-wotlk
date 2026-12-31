@@ -29,6 +29,7 @@
 #include "StringConvert.h"
 #include "TC9Sidecar.h"
 #include "Tokenize.h"
+#include "UpdateData.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>

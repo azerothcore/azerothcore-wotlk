@@ -20,7 +20,6 @@
 
 #include "AhoCorasick.h"
 #include "Bag.h"
-#include "ConditionMgr.h"
 #include "Creature.h"
 #include "DatabaseEnvFwd.h"
 #include "Define.h"
@@ -55,6 +54,7 @@
 #include <vector>
 
 class Item;
+struct Condition;
 struct DungeonProgressionRequirements;
 struct PlayerClassInfo;
 struct PlayerClassLevelInfo;
@@ -635,7 +635,7 @@ struct GossipMenuItems
     bool            BoxCoded;
     uint32          BoxMoney;
     std::string     BoxText;
-    ConditionList   Conditions;
+    std::vector<Condition*> Conditions;
     uint32          BoxBroadcastTextID;
 };
 
@@ -643,7 +643,7 @@ struct GossipMenus
 {
     uint32          MenuID;
     uint32          TextID;
-    ConditionList   Conditions;
+    std::vector<Condition*> Conditions;
 };
 
 typedef std::multimap<uint32, GossipMenus> GossipMenusContainer;
@@ -913,6 +913,8 @@ public:
             return &itr->second;
         return nullptr;
     }
+    void AddAreaTriggerTeleportForTest(uint32 id, AreaTrigger const& trigger, AreaTriggerTeleport const& teleport);
+    void RemoveAreaTriggerTeleportForTest(uint32 id);
 
     [[nodiscard]] DungeonProgressionRequirements const* GetAccessRequirement(uint32 mapid, Difficulty difficulty) const
     {

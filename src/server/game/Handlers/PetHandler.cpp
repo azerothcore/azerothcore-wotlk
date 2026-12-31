@@ -470,6 +470,10 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                         }
                     }
 
+                    // A retried order comes with the unit's own guid, only the selected unit reports a failure
+                    if (pet == GetPlayer()->GetFirstControlled() && spell->GetCaster() != GetPlayer())
+                        spell->SetFromController();
+
                     spell->prepare(&(spell->m_targets));
 
                     // Stop the current spline before the next movement update can interrupt a stationary channel.
@@ -511,7 +515,7 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                     if (!fromAI && pet->GetGUID() == guid1)
                     {
                         if (pet->isPossessed() || pet->IsVehicle())
-                            Spell::SendCastResult(GetPlayer(), spellInfo, 0, result);
+                            Spell::SendCastResult(GetPlayer(), spellInfo, 0, result, spell->m_customError);
                         else if (charmInfo->HasCommandState(COMMAND_STAY))
                             spell->SendPetCastResult(result);
                         else if (GetPlayer()->IsFriendlyTo(unit_target) && !haspositiveeffect)
@@ -636,7 +640,7 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                     if (!fromAI && pet->GetGUID() == guid1)
                     {
                         if (pet->isPossessed() || pet->IsVehicle())
-                            Spell::SendCastResult(GetPlayer(), spellInfo, 0, result);
+                            Spell::SendCastResult(GetPlayer(), spellInfo, 0, result, spell->m_customError);
                         else
                             spell->SendPetCastResult(result);
 
@@ -1195,6 +1199,9 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
                     pet->SendPetAIReaction(guid);
             }
         }
+
+        if (spell->GetCaster() != GetPlayer())
+            spell->SetFromController();
 
         spell->prepare(&(spell->m_targets));
     }
