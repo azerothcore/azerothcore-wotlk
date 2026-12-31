@@ -36,19 +36,26 @@ function matchPercentages(candidates, missing, source, target) {
     return false;
   }
 
+  const conflicts = new Set();
   for (const [field, matches] of candidates) {
     const surplus = target[field] - (source[field] ?? 0);
     const eligible = matches.filter(match => chosen.has(match.number)).length;
     for (let i = 0; i < Math.min(surplus, eligible); ++i) {
-      // Keep conflicting fields visible instead of hiding one by word order.
-      if (!assign(field, new Set()))
-        return new Set();
+      const visited = new Set();
+      if (!assign(field, visited)) {
+        // Keep the competing fields visible without undoing unrelated matches.
+        for (const involved of visited)
+          conflicts.add(involved);
+        break;
+      }
     }
   }
   const replacements = new Set();
   for (const slots of chosen.values()) {
-    for (const match of slots)
-      replacements.add(match.index);
+    for (const match of slots) {
+      if (!conflicts.has(match.field))
+        replacements.add(match.index);
+    }
   }
   return replacements;
 }
