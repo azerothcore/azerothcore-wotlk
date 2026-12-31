@@ -18,12 +18,15 @@
 #ifndef ACORE_COMBATAI_H
 #define ACORE_COMBATAI_H
 
-#include "ConditionMgr.h"
 #include "CreatureAI.h"
 #include "CreatureAIImpl.h"
+#include "Define.h"
 #include "EventMap.h"
+#include <vector>
 
 class Creature;
+class Unit;
+struct Condition;
 
 class AggressorAI : public CreatureAI
 {
@@ -110,7 +113,7 @@ public:
 private:
     void LoadConditions();
     void CheckConditions(uint32 diff);
-    ConditionList conditions;
+    std::vector<Condition*> conditions;
     uint32 m_ConditionsTimer;
     bool m_DoDismiss;
     uint32 m_DismissTimer;
