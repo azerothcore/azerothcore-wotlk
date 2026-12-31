@@ -3246,7 +3246,7 @@ void Group::DoForAllMembers(std::function<void(Player*)> const& worker)
     }
 }
 
-uint32 Group::GetGroupId()
+uint32 Group::GetGroupId() const
 {
     return GetGUID().GetCounter();
 }

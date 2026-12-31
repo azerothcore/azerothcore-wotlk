@@ -5234,6 +5234,7 @@ Respawn.ForceCompatibilityMode = 0
 #
 #    VoiceChat.ServerPort
 #         TCP port that world server should use to connect to voice chat server
+#         Range: 1-65535. Other values are rejected and the default is used.
 #         Default: 3725
 #
 #    VoiceChat.ServerAddress
@@ -5244,18 +5245,20 @@ Respawn.ForceCompatibilityMode = 0
 #
 #    VoiceChat.VoicePort
 #         UDP port that game client should use to connect to voice chat server, should be available for client
+#         Range: 1-65535. Other values are rejected and the default is used.
 #         Default: 3724
 #
 #    VoiceChat.VoiceAddress
 #         IP that game client should use to connect to voice chat server, should be available for client
 #         IPv4 only. Game clients only accept voice data sent from exactly this address and
 #         VoiceChat.VoicePort, so the voice server must reply from it (see ClientBindIP in
-#         voiceserver.conf)
+#         voiceserver.conf). Voice chat is disabled if this is not a valid IPv4 address
 #         Default: 127.0.0.1
 #
 #    VoiceChat.MaxConnectAttempts
 #         Failed attempts to connect/reconnect to voice chat server after which voice chat is disabled.
-#         An attempt also fails when VoiceChat.ServerAddress does not resolve
+#         An attempt also fails when VoiceChat.ServerAddress does not resolve, or when the connection
+#         closes before voice chat server answered
 #         Default: -1 (unlimited)
 #                   0 (unlimited)
 #                   1+ (limited attempts)

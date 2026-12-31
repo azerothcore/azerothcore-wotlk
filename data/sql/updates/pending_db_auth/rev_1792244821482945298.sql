@@ -1,4 +1,4 @@
--- RBAC permissions for the voice chat commands (previously SEC_ADMINISTRATOR).
+-- RBAC permissions for the voice chat commands.
 DELETE FROM `rbac_permissions` WHERE `id` BETWEEN 951 AND 954;
 INSERT INTO `rbac_permissions` (`id`, `name`) VALUES
 (951, 'Command: voicechat disconnect'),

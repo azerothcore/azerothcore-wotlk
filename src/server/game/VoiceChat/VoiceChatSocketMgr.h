@@ -19,6 +19,8 @@
 #define VoiceChatSocketMgr_h__
 
 #include "Config.h"
+#include "Errors.h"
+#include "Log.h"
 #include "SocketMgr.h"
 
 class VoiceChatSocket;

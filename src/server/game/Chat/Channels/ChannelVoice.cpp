@@ -43,6 +43,7 @@ void Channel::ToggleVoice(Player* player)
         MakeVoiceOn(&data, guid);
     else
         MakeVoiceOff(&data, guid);
+
     SendToAll(&data);
 }
 
@@ -180,9 +181,6 @@ void Channel::SilenceAll(Player const* player, std::string const& name, bool sil
     if (!SetMode(player, name, false, silence))
         return;
 
-    if (!GetVoiceId())
-        return;
-
     Player* victim = ObjectAccessor::FindPlayerByName(name, false);
     if (!victim)
         return;
@@ -312,6 +310,7 @@ void Channel::AddVoiceChatMember(ObjectGuid guid)
     member.SetEnabled(true);
     member.SetVoiced(false);
     member.SetMuted(!session->IsMicEnabled());
+    member.SetForceMuted(_voiceSilencedPlayers.contains(guid));
 
     // group, raid and battleground leaders speak with high priority in their
     // group's channel, in custom channels everyone is equal
@@ -331,7 +330,7 @@ void Channel::AddVoiceChatMember(ObjectGuid guid)
 
     // activate the slot on the voice server
     sVoiceChatMgr->EnableChannelSlot(GetVoiceId(), userId, player);
-    if (member.IsMuted())
+    if (member.IsMuted() || member.IsForceMuted())
         sVoiceChatMgr->MuteChannelSlot(GetVoiceId(), userId);
 
     if (!_voiceMassAdding)
@@ -388,6 +387,12 @@ void Channel::RemoveVoiceChatMember(ObjectGuid guid)
         SendVoiceRoster();
 
     LOG_DEBUG("voice-chat", "User #{} removed from voice channel #{}", userId, GetVoiceId());
+}
+
+void Channel::LeaveVoiceChat(ObjectGuid guid)
+{
+    _voiceSilencedPlayers.erase(guid);
+    RemoveVoiceChatMember(guid);
 }
 
 void Channel::AddVoiceChatMembersAfterCreate()
@@ -481,6 +486,7 @@ bool Channel::ForceMuteVoiceMember(ObjectGuid guid)
     if (member->IsForceMuted())
         return true;
 
+    _voiceSilencedPlayers.insert(guid);
     member->SetForceMuted(true);
 
     SendVoiceRoster();
@@ -491,6 +497,8 @@ bool Channel::ForceMuteVoiceMember(ObjectGuid guid)
 
 bool Channel::ForceUnmuteVoiceMember(ObjectGuid guid)
 {
+    _voiceSilencedPlayers.erase(guid);
+
     VoiceChatMember* member = GetVoiceChatMember(guid);
     if (!member)
         return false;
@@ -549,7 +557,7 @@ void Channel::SetVoiceMemberPriority(ObjectGuid guid, uint8 priority)
         member->SetPriority(priority);
 }
 
-void Channel::SendVoiceRoster(bool toAll, ObjectGuid toPlayer)
+void Channel::SendVoiceRoster(bool toAll, ObjectGuid onlyTo)
 {
     // don't send while deleting the channel or mass adding members
     if (_voiceDeleting || _voiceMassAdding)
@@ -581,6 +589,7 @@ void Channel::SendVoiceRoster(bool toAll, ObjectGuid toPlayer)
         data << GetName();
     else
         data << uint8(0);
+
     data.append(GetVoiceSessionKey());
     data << uint32(sVoiceChatMgr->GetVoiceServerVoiceAddress());
     data << uint16(sVoiceChatMgr->GetVoiceServerVoicePort());
@@ -590,6 +599,10 @@ void Channel::SendVoiceRoster(bool toAll, ObjectGuid toPlayer)
     std::size_t const memberPos = data.wpos();
     for (auto const& [userId, member] : _voiceMembers)
     {
+        // only send to members that are in this voice session, unless forced
+        if (onlyTo ? member.Guid != onlyTo : (!toAll && !member.IsVoiced()))
+            continue;
+
         Player* player = ObjectAccessor::FindConnectedPlayer(member.Guid);
         if (!player)
             continue;
@@ -611,9 +624,7 @@ void Channel::SendVoiceRoster(bool toAll, ObjectGuid toPlayer)
             data << other.Flags;
         }
 
-        // only send to members that are in this voice session, unless forced
-        if (toAll || member.IsVoiced() || member.Guid == toPlayer)
-            player->GetSession()->SendPacket(&data);
+        player->GetSession()->SendPacket(&data);
     }
 }
 

@@ -22,6 +22,7 @@
 #include "VoiceScriptMgr.h"
 #include <algorithm>
 #include <boost/asio/ip/address.hpp>
+#include <span>
 #include <vector>
 
 void VoiceClientSocket::ProcessPacket(UdpSocketPacket const& packet, udp::endpoint const& remoteEndpoint)

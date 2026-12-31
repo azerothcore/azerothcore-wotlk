@@ -94,6 +94,7 @@ WorldPacket const* WorldPackets::VoiceChat::AvailableVoiceChannel::Write()
         _worldPacket << ChannelName;
     else
         _worldPacket << uint8(0);
+
     _worldPacket << PlayerGuid;
 
     return &_worldPacket;

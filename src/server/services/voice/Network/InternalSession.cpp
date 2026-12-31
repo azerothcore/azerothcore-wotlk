@@ -15,10 +15,14 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "InternalSession.h"
+#include "ByteConverter.h"
 #include "ChannelMgr.h"
 #include "Common.h"
+#include "Errors.h"
 #include "InternalHandler.h"
-#include "InternalSession.h"
+#include "Log.h"
+#include "MessageBuffer.h"
 #include "Timer.h"
 #include "VoiceChatSharedDefines.h"
 #include "VoiceScriptMgr.h"
@@ -59,8 +63,7 @@ bool InternalSession::Update()
         SendPacket(*queued);
 
     // the worldserver pings regularly, so a silent connection is dead (e.g. after
-    // a network split). It would keep its channels and their ids otherwise, and the
-    // reconnected worldserver could not create them again
+    // a network split). Its channels would never be removed otherwise
     if (IsOpen() && GetMSTimeDiffToNow(_lastPacketReceiveTime) > VOICECHAT_INTERNAL_TIMEOUT)
     {
         LOG_ERROR("voice-chat", "Worldserver {} sent nothing in {} seconds, dropping connection",
@@ -147,6 +150,7 @@ void InternalSession::SendPacket(VoiceChatServerPacket const& packet)
     buffer.Write(pktHeader.data(), pktHeader.headerSize());
     if (!packet.empty())
         buffer.Write(packet.contents(), packet.size());
+
     QueuePacket(std::move(buffer));
 
     LOG_TRACE("voice-chat", "Sending opcode {} size {}", uint32(packet.GetOpcode()), packet.size());

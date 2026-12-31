@@ -98,7 +98,7 @@ public:
     virtual void OnChannelDeleted(VoiceWorldLink const& /*world*/, uint16 /*channelId*/) { }
 
     // Called when a member was added to a channel. Adding an existing slot again
-    // (e.g. after a worldserver reconnect) resets it and calls this again.
+    // resets it and calls this again.
     virtual void OnMemberAdded(VoiceWorldLink const& /*world*/, uint16 /*channelId*/, uint8 /*userId*/,
         VoiceChannelMember const& /*member*/) { }
 

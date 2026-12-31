@@ -259,16 +259,6 @@ public:
         OnClose();
     }
 
-    void SetNoDelay(bool enable)
-    {
-        boost::system::error_code err;
-        _socket.set_option(tcp::no_delay(enable), err);
-
-        if (err)
-            LOG_DEBUG("network", "Socket::SetNoDelay: failed to set_option(boost::asio::ip::tcp::no_delay) for {} - {} ({})",
-                GetRemoteIpAddress().to_string(), err.value(), err.message());
-    }
-
     /// Marks the socket for closing after write buffer becomes empty
     void DelayedCloseSocket()
     {
@@ -370,6 +360,16 @@ protected:
 
     MessageBuffer _headerBuffer;
     MessageBuffer _packetBuffer;
+
+    void SetNoDelay(bool enable)
+    {
+        boost::system::error_code err;
+        _socket.set_option(tcp::no_delay(enable), err);
+
+        if (err)
+            LOG_DEBUG("network", "Socket::SetNoDelay: failed to set_option(boost::asio::ip::tcp::no_delay) for {} - {} ({})",
+                GetRemoteIpAddress().to_string(), err.value(), err.message());
+    }
 
 private:
     void ReadHandlerInternal(boost::system::error_code error, std::size_t transferredBytes)
@@ -613,4 +613,4 @@ private:
     std::chrono::milliseconds _preAuthTimeout{0};
 };
 
-#endif // __SOCKET_H__
+#endif // __TCPSOCKET_H__

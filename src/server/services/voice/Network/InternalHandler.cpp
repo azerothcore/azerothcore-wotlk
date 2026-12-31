@@ -15,8 +15,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "InternalSession.h"
 #include "InternalHandler.h"
+#include "InternalSession.h"
 
 VoiceChatInternalOpcodeTable<InternalSession> internalVoiceChatOpcodeTable;
 

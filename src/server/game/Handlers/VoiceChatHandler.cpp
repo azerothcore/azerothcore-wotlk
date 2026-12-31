@@ -15,8 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "CharacterCache.h"
+#include "Channel.h"
 #include "ChannelMgr.h"
+#include "CharacterCache.h"
 #include "Group.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
@@ -186,10 +187,10 @@ void WorldSession::SetActiveVoiceChannel(Channel* voiceChannel, Channel* current
 
     if (currentChannel)
     {
-        // if it is the same channel, just refresh the roster
+        // if it is the same channel, just refresh the player's roster
         if (voiceChannel == currentChannel)
         {
-            voiceChannel->SendVoiceRoster();
+            voiceChannel->SendVoiceRoster(false, player->GetGUID());
             return;
         }
 
@@ -218,7 +219,7 @@ void WorldSession::HandleChannelVoiceOffOpcode(WorldPackets::VoiceChat::ChannelV
 
     // Disable Voice button in the channel context menu
 
-    if (!_player)
+    if (!sVoiceChatMgr->IsEnabled() || !_player)
         return;
 
     if (Channel* channel = sChannelMgr.GetChannel(_player->GetTeamId(), packet.ChannelName))
@@ -231,7 +232,7 @@ void WorldSession::HandleAddVoiceIgnoreOpcode(WorldPackets::VoiceChat::AddVoiceI
 {
     LOG_DEBUG("network", "WORLD: Received CMSG_ADD_VOICE_IGNORE");
 
-    if (!_player)
+    if (!sVoiceChatMgr->IsEnabled() || !_player)
         return;
 
     ObjectGuid ignoreGuid;
@@ -267,7 +268,7 @@ void WorldSession::HandleDeleteVoiceIgnoreOpcode(WorldPackets::VoiceChat::Delete
 {
     LOG_DEBUG("network", "WORLD: Received CMSG_DEL_VOICE_IGNORE");
 
-    if (!_player)
+    if (!sVoiceChatMgr->IsEnabled() || !_player)
         return;
 
     _player->GetSocial()->RemoveFromSocialList(packet.IgnoreGuid, SOCIAL_FLAG_MUTED);
@@ -401,15 +402,14 @@ void WorldSession::HandleChannelUnsilenceOpcode(WorldPackets::VoiceChat::Channel
     if (!channel->CanSilenceVoiceMember(_player, playerGuid))
         return;
 
-    if (channel->IsOnVoice(playerGuid))
-        channel->ForceUnmuteVoiceMember(playerGuid);
+    channel->ForceUnmuteVoiceMember(playerGuid);
 }
 
 void WorldSession::HandleChannelSilenceAllOpcode(WorldPackets::VoiceChat::ChannelSilenceAll& packet)
 {
     LOG_DEBUG("network", "WORLD: Received CMSG_CHANNEL_SILENCE_ALL");
 
-    if (!_player)
+    if (!sVoiceChatMgr->IsEnabled() || !_player)
         return;
 
     if (!normalizePlayerName(packet.PlayerName))
@@ -425,7 +425,7 @@ void WorldSession::HandleChannelUnsilenceAllOpcode(WorldPackets::VoiceChat::Chan
 {
     LOG_DEBUG("network", "WORLD: Received CMSG_CHANNEL_UNSILENCE_ALL");
 
-    if (!_player)
+    if (!sVoiceChatMgr->IsEnabled() || !_player)
         return;
 
     if (!normalizePlayerName(packet.PlayerName))

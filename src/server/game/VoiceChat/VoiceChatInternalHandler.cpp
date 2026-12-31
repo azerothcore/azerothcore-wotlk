@@ -15,8 +15,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "VoiceChatMgr.h"
 #include "VoiceChatInternalHandler.h"
+#include "VoiceChatMgr.h"
 
 VoiceChatInternalOpcodeTable<VoiceChatMgr> internalVoiceChatOpcodeTable;
 

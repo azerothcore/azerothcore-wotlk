@@ -1411,6 +1411,11 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
     pCurrChar->UpdateObjectVisibility(false);
 
     pCurrChar->CleanupChannels();
+
+    // still a voice member from before the disconnect: leave, so that the new client is told about its
+    // voice sessions when it joins them again below
+    sVoiceChatMgr->RemoveFromVoiceChatChannels(pCurrChar->GetGUID());
+
     pCurrChar->SendInitialPacketsAfterAddToMap();
     int32 corpseReclaimDelay = pCurrChar->CalculateCorpseReclaimDelay(true);
     pCurrChar->SendCorpseReclaimDelay(corpseReclaimDelay > 0 ? uint32(corpseReclaimDelay) : 0);

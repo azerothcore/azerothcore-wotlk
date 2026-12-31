@@ -33,6 +33,7 @@ LogsDir = ""
 #                     sees it connect from, so game clients must reach the voice server and the
 #                     worldserver from the same address (no TCP proxy in front of the worldserver
 #                     without PROXY protocol, no separate NAT paths).
+#        Range:       1-65535. The voice server does not start with other values.
 #        Default:     3724
 
 ClientPort = 3724
@@ -64,6 +65,7 @@ ClientMaxPacketsPerSecond = 50
 #        Description: TCP port the worldserver connects to. Several worldservers (realms) may
 #                     connect, the voice channels of each are kept apart.
 #        Important:   Must match the worldserver "VoiceChat.ServerPort" setting.
+#        Range:       1-65535. The voice server does not start with other values.
 #        Default:     3725
 
 InternalPort = 3725

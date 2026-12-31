@@ -16,13 +16,17 @@
  */
 
 #include "VoiceChatMgr.h"
+#include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "Channel.h"
 #include "ChannelMgr.h"
 #include "Chat.h"
+#include "Common.h"
 #include "Config.h"
 #include "CryptoRandom.h"
+#include "Duration.h"
 #include "GameTime.h"
+#include "Group.h"
 #include "GroupMgr.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
@@ -38,6 +42,13 @@
 #include "WorldSessionMgr.h"
 #include <boost/asio/ip/address.hpp>
 #include <limits>
+
+namespace
+{
+    constexpr Seconds VOICECHAT_CONNECT_TIMEOUT = 10s;
+    // wait after a failed attempt to connect to the voiceserver
+    constexpr Seconds VOICECHAT_RECONNECT_DELAY = 30s;
+}
 
 VoiceChatMgr::VoiceChatMgr() :
     _initialized(false),
@@ -90,6 +101,7 @@ void VoiceChatMgr::Init()
     internalVoiceChatOpcodeTable.Init();
 
     _pingTimer.SetInterval(VOICECHAT_INTERNAL_PING_INTERVAL);
+    _reconnectTimer.SetInterval(Milliseconds(VOICECHAT_RECONNECT_DELAY).count());
 
     if (_enabled)
     {
@@ -185,6 +197,7 @@ void VoiceChatMgr::Disable()
     // they never had voice chat services
     if (_voiceServerSocket)
         SendVoiceChatServiceDisconnect();
+
     SendVoiceChatStatus(false);
 
     if (_voiceServerConnector)
@@ -221,7 +234,6 @@ void VoiceChatMgr::Update(uint32 const diff)
     if (!_initialized)
         return;
 
-    // always drained so the queue can not grow while voice chat is disabled
     ProcessGroupEvents();
     ReleaseEmptyCustomVoiceSessions();
 
@@ -274,7 +286,7 @@ void VoiceChatMgr::QueueGroupMemberAdded(ObjectGuid guid, uint32 groupId, bool r
     event.Guid = guid;
     event.Raid = raid;
     event.Battleground = battleground;
-    _groupEvents.add(event);
+    QueueGroupEvent(event);
 }
 
 void VoiceChatMgr::QueueGroupMemberRemoved(ObjectGuid guid, uint32 groupId)
@@ -283,7 +295,7 @@ void VoiceChatMgr::QueueGroupMemberRemoved(ObjectGuid guid, uint32 groupId)
     event.Type = VoiceChatGroupEventType::MemberRemoved;
     event.Id = groupId;
     event.Guid = guid;
-    _groupEvents.add(event);
+    QueueGroupEvent(event);
 }
 
 void VoiceChatMgr::QueueBattlegroundMemberRemoved(ObjectGuid guid, uint32 instanceId, TeamId team)
@@ -293,7 +305,7 @@ void VoiceChatMgr::QueueBattlegroundMemberRemoved(ObjectGuid guid, uint32 instan
     event.Id = instanceId;
     event.Guid = guid;
     event.Team = team;
-    _groupEvents.add(event);
+    QueueGroupEvent(event);
 }
 
 void VoiceChatMgr::QueueGroupConvertedToRaid(uint32 groupId)
@@ -301,7 +313,7 @@ void VoiceChatMgr::QueueGroupConvertedToRaid(uint32 groupId)
     VoiceChatGroupEvent event;
     event.Type = VoiceChatGroupEventType::ConvertedToRaid;
     event.Id = groupId;
-    _groupEvents.add(event);
+    QueueGroupEvent(event);
 }
 
 void VoiceChatMgr::QueueGroupLeaderChanged(uint32 groupId, ObjectGuid oldLeader, ObjectGuid newLeader)
@@ -311,7 +323,7 @@ void VoiceChatMgr::QueueGroupLeaderChanged(uint32 groupId, ObjectGuid oldLeader,
     event.Id = groupId;
     event.Guid = newLeader;
     event.OldLeader = oldLeader;
-    _groupEvents.add(event);
+    QueueGroupEvent(event);
 }
 
 void VoiceChatMgr::QueueBattlegroundLeaderChanged(uint32 instanceId, TeamId team, ObjectGuid oldLeader,
@@ -323,7 +335,7 @@ void VoiceChatMgr::QueueBattlegroundLeaderChanged(uint32 instanceId, TeamId team
     event.Team = team;
     event.Guid = newLeader;
     event.OldLeader = oldLeader;
-    _groupEvents.add(event);
+    QueueGroupEvent(event);
 }
 
 void VoiceChatMgr::QueueGroupDisbanded(uint32 groupId)
@@ -331,7 +343,7 @@ void VoiceChatMgr::QueueGroupDisbanded(uint32 groupId)
     VoiceChatGroupEvent event;
     event.Type = VoiceChatGroupEventType::Disbanded;
     event.Id = groupId;
-    _groupEvents.add(event);
+    QueueGroupEvent(event);
 }
 
 void VoiceChatMgr::QueueBattlegroundRaidDisbanded(uint32 instanceId, TeamId team)
@@ -340,6 +352,15 @@ void VoiceChatMgr::QueueBattlegroundRaidDisbanded(uint32 instanceId, TeamId team
     event.Type = VoiceChatGroupEventType::BattlegroundRaidDisbanded;
     event.Id = instanceId;
     event.Team = team;
+    QueueGroupEvent(event);
+}
+
+void VoiceChatMgr::QueueGroupEvent(VoiceChatGroupEvent const& event)
+{
+    // connecting to the voiceserver adds the members of every group, so nothing is missed
+    if (!_enabled)
+        return;
+
     _groupEvents.add(event);
 }
 
@@ -362,6 +383,7 @@ void VoiceChatMgr::ProcessGroupEvents()
                     AddToRaidVoiceChatChannel(event.Guid, event.Id);
                 else
                     AddToGroupVoiceChatChannel(event.Guid, event.Id);
+
                 break;
             }
             case VoiceChatGroupEventType::MemberRemoved:
@@ -372,7 +394,8 @@ void VoiceChatMgr::ProcessGroupEvents()
                 // the player may already have left the battleground, so the
                 // channel is looked up by the ids captured when queueing
                 if (Channel* channel = GetBattlegroundVoiceChatChannel(event.Id, event.Team))
-                    channel->RemoveVoiceChatMember(event.Guid);
+                    channel->LeaveVoiceChat(event.Guid);
+
                 break;
             case VoiceChatGroupEventType::ConvertedToRaid:
                 ConvertToRaidChannel(event.Id);
@@ -429,13 +452,16 @@ void VoiceChatMgr::UpdateVoiceServerConnection(uint32 const diff)
                 _voiceServerSocket->CloseSocket();
 
             _voiceServerSocket = std::move(newSocket);
-            _failedConnectAttempts = 0;
+            // ping right away, the answer tells that the voiceserver itself is reached
+            _pingTimer.SetCurrent(_pingTimer.GetInterval());
             OnVoiceServerConnected();
         }
+        else if (newSocket)
+            OnConnectAttemptFailed(); // already closed again
     }
 
     // give up if the voiceserver could not be reached too many times
-    if (_maxConnectAttempts > 0 && _failedConnectAttempts >= uint32(_maxConnectAttempts))
+    if (!_voiceServerSocket && _maxConnectAttempts > 0 && _failedConnectAttempts >= uint32(_maxConnectAttempts))
     {
         LOG_ERROR("voice-chat", "Could not connect to the voiceserver after {} attempts, disabling voice chat",
             _failedConnectAttempts.load());
@@ -487,7 +513,15 @@ void VoiceChatMgr::UpdateVoiceServerConnection(uint32 const diff)
             _voiceServerSocket->CloseSocket();
         }
 
-        if (!_voiceServerSocket->IsOpen())
+        // a connection closed without an answer (e.g. by a proxy whose voiceserver is
+        // down) is a failed attempt like a refused one
+        bool const isOpen = _voiceServerSocket->IsOpen();
+        if (_voiceServerSocket->HasReceivedPacket())
+            _failedConnectAttempts = 0;
+        else if (!isOpen)
+            OnConnectAttemptFailed();
+
+        if (!isOpen)
         {
             _voiceServerSocket = nullptr;
             OnVoiceServerDisconnected();
@@ -495,10 +529,22 @@ void VoiceChatMgr::UpdateVoiceServerConnection(uint32 const diff)
     }
     else if (_voiceServerConnector && !_voiceServerConnector->IsAttemptingConnection() && !HasPendingSocket())
     {
+        // the connector only waits between its own attempts, not after a connection
+        // that succeeded and then turned out to be of no use
+        if (_failedConnectAttempts)
+        {
+            _reconnectTimer.Update(diff);
+            if (!_reconnectTimer.Passed())
+                return;
+        }
+
+        _reconnectTimer.SetCurrent(0);
+
         // VoiceChat.ServerAddress is looked up on the voice network thread before each attempt
         // (nothing else runs there without a connection), one that does not resolve is retried
         // and counted against VoiceChat.MaxConnectAttempts like a refused connection
-        _voiceServerConnector->ConnectRepeat(_serverAddressString, _serverPort);
+        _voiceServerConnector->ConnectRepeat(_serverAddressString, _serverPort, VOICECHAT_CONNECT_TIMEOUT,
+            VOICECHAT_RECONNECT_DELAY);
     }
 }
 
@@ -854,6 +900,7 @@ void VoiceChatMgr::RestoreVoiceChatChannels()
             EnableChannelSlot(voiceId, userId, player);
             if (member.IsVoiced())
                 VoiceChannelSlot(voiceId, userId);
+
             if (member.IsMuted() || member.IsForceMuted())
                 MuteChannelSlot(voiceId, userId);
         }
@@ -1099,13 +1146,13 @@ void VoiceChatMgr::AddToCustomVoiceChatChannel(ObjectGuid guid, std::string cons
 void VoiceChatMgr::RemoveFromGroupVoiceChatChannel(ObjectGuid guid, uint32 groupId)
 {
     if (Channel* channel = GetGroupVoiceChatChannel(groupId))
-        channel->RemoveVoiceChatMember(guid);
+        channel->LeaveVoiceChat(guid);
 }
 
 void VoiceChatMgr::RemoveFromRaidVoiceChatChannel(ObjectGuid guid, uint32 groupId)
 {
     if (Channel* channel = GetRaidVoiceChatChannel(groupId))
-        channel->RemoveVoiceChatMember(guid);
+        channel->LeaveVoiceChat(guid);
 }
 
 void VoiceChatMgr::RemoveFromVoiceChatChannels(ObjectGuid guid)
@@ -1163,8 +1210,10 @@ VoiceChatStatistics VoiceChatMgr::GetStatistics()
     {
         if (player->GetSession()->IsVoiceChatEnabled())
             stats.TotalVoiceChatEnabled++;
+
         if (player->GetSession()->IsMicEnabled())
             stats.TotalVoiceMicEnabled++;
+
         if (player->GetSession()->GetCurrentVoiceChannelId())
             stats.ActiveUsers++;
     });
@@ -1197,6 +1246,8 @@ void VoiceServerConnector::OnConnectionSuccess(std::unique_ptr<IoContextTcpSocke
     std::shared_ptr<VoiceChatSocket> voiceSocket = sVoiceChatSocketMgr.OnSocketOpen(std::move(*socket));
     if (voiceSocket)
         sVoiceChatMgr->OfferVoiceServerSocket(voiceSocket);
+    else
+        sVoiceChatMgr->OnConnectAttemptFailed();
 }
 
 // Warning: called from a network thread

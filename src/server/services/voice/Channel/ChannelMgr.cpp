@@ -159,6 +159,7 @@ void VoiceChannelMgr::ChangeMemberState(VoiceWorldLink const& world, uint16 chan
             if (logMissingMember)
                 LOG_ERROR("voice-chat", "Worldserver #{} requested to {}: member {} not found in channel {}",
                     world.GetId(), action, userId, channelId);
+
             return;
         }
 

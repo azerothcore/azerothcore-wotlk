@@ -97,7 +97,6 @@ public:
 private:
     virtual void OnConnectionSuccess(std::unique_ptr<IoContextTcpSocket> /*socket*/) { }
     virtual void OnConnectionFail() { }
-    virtual void OnConnectionTimeout() { }
 
     // the settings are handed to the io context thread with the request: a request
     // stopped just before may still be using them there (e.g. in a slow lookup)
@@ -216,8 +215,6 @@ private:
 
         if (!IsCurrent(request))
             return;
-
-        OnConnectionTimeout();
 
         // close the in-flight socket; the connect handler then fires with an
         // error and takes the regular failure path (including reconnect)

@@ -15,13 +15,17 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "VoiceChatMgr.h"
 #include "VoiceChatSocket.h"
+#include "ByteConverter.h"
+#include "Errors.h"
 #include "Log.h"
+#include "MessageBuffer.h"
+#include "Timer.h"
+#include "VoiceChatMgr.h"
 #include "VoiceChatSharedDefines.h"
 
 VoiceChatSocket::VoiceChatSocket(IoContextTcpSocket&& socket)
-    : TcpSocket<VoiceChatSocket>(std::move(socket)), _lastPacketReceiveTime(getMSTime())
+    : TcpSocket<VoiceChatSocket>(std::move(socket)), _lastPacketReceiveTime(getMSTime()), _hasReceivedPacket(false)
 {
     _headerBuffer.Resize(sizeof(VoiceChatServerPktHeader));
 }
@@ -99,6 +103,7 @@ bool VoiceChatSocket::ReadHeaderHandler()
 ReadDataHandlerResult VoiceChatSocket::ReadDataHandler()
 {
     _lastPacketReceiveTime = getMSTime();
+    _hasReceivedPacket = true;
 
     VoiceChatServerPktHeader* header = reinterpret_cast<VoiceChatServerPktHeader*>(_headerBuffer.GetReadPointer());
     VoiceChatServerOpcodes opcode = static_cast<VoiceChatServerOpcodes>(header->cmd);

@@ -39,6 +39,8 @@ public:
     void SendPacket(VoiceChatServerPacket const& pkt);
 
     uint32 GetLastPacketReceiveTime() const { return _lastPacketReceiveTime.load(); }
+    // the voiceserver answered on this connection
+    bool HasReceivedPacket() const { return _hasReceivedPacket.load(); }
 
 protected:
     bool ReadHeaderHandler() override;
@@ -46,6 +48,7 @@ protected:
 
 private:
     std::atomic<uint32> _lastPacketReceiveTime;
+    std::atomic<bool> _hasReceivedPacket;
 
     // packets queued by the world thread, written on the network thread
     std::mutex _sendQueueLock;

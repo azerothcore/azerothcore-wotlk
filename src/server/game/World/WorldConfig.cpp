@@ -749,8 +749,10 @@ void WorldConfig::BuildConfigCache()
 
     // Voice Chat
     SetConfigValue<bool>(CONFIG_VOICE_CHAT_ENABLED, "VoiceChat.Enabled", false);
-    SetConfigValue<uint32>(CONFIG_VOICE_CHAT_SERVER_PORT, "VoiceChat.ServerPort", 3725);
-    SetConfigValue<uint32>(CONFIG_VOICE_CHAT_VOICE_PORT, "VoiceChat.VoicePort", 3724);
+    SetConfigValue<uint32>(CONFIG_VOICE_CHAT_SERVER_PORT, "VoiceChat.ServerPort", 3725,
+        ConfigValueCache::Reloadable::Yes, [](uint32 const& value) { return value > 0 && value <= 65535; }, "1-65535");
+    SetConfigValue<uint32>(CONFIG_VOICE_CHAT_VOICE_PORT, "VoiceChat.VoicePort", 3724,
+        ConfigValueCache::Reloadable::Yes, [](uint32 const& value) { return value > 0 && value <= 65535; }, "1-65535");
 
     SetConfigValue<std::string>(CONFIG_NEW_CHAR_STRING, "PlayerStart.String", "");
 

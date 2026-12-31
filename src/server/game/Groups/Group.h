@@ -377,7 +377,7 @@ public:
     DataMap CustomData;
 
     // the counter of the group's guid, unique among groups
-    uint32 GetGroupId();
+    uint32 GetGroupId() const;
 
 protected:
     void _homebindIfInstance(Player* player);

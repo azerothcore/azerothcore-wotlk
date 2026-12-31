@@ -43,9 +43,7 @@ public:
         TcpAsyncConnector(context) { }
 
     void OnConnectionSuccess(std::unique_ptr<IoContextTcpSocket> socket) override;
-    // Note: a connect timeout also fires OnConnectionFail through the aborted
-    // connect, so only the failure hook counts attempts (an address that does
-    // not resolve counts as one too)
+    // counts the attempt, also when the connect timed out or the address did not resolve
     void OnConnectionFail() override;
 };
 
@@ -216,6 +214,7 @@ private:
     void SendChannelSlotPacket(VoiceChatServerOpcodes opcode, uint16 channelId, uint8 slotId);
 
     void UpdateVoiceServerConnection(uint32 const diff);
+    void QueueGroupEvent(VoiceChatGroupEvent const& event);
     void ProcessGroupEvents();
     bool HasPendingSocket();
     void OnVoiceServerConnected();
@@ -230,7 +229,8 @@ private:
     static void SendVoiceChatServiceReconnected();
 
     bool _initialized;
-    bool _enabled;
+    // read by the group hooks, possibly from map threads
+    std::atomic<bool> _enabled;
 
     uint16 _nextVoiceChannelId;
     uint64 _nextSessionId;
@@ -242,6 +242,7 @@ private:
     uint16 _voicePort;
     // <= 0 means unlimited attempts
     int32 _maxConnectAttempts;
+    // failed attempts since the voiceserver last answered
     std::atomic<uint32> _failedConnectAttempts;
 
     // all registered voice channels by voice channel id. Custom channels are
@@ -273,6 +274,7 @@ private:
     std::unordered_map<ObjectGuid, uint32> _customVoiceSessionCounts;
 
     IntervalTimer _pingTimer;
+    IntervalTimer _reconnectTimer;
 };
 
 #define sVoiceChatMgr VoiceChatMgr::Instance()

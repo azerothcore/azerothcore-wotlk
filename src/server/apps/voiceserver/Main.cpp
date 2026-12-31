@@ -138,7 +138,7 @@ int main(int argc, char** argv)
     // Start the listening port (acceptor) for voiceserver connections
     uint32 const clientPort = sConfigMgr->GetOption<uint32>("ClientPort", 3724);
     uint32 const internalPort = sConfigMgr->GetOption<uint32>("InternalPort", 3725);
-    if (clientPort > 0xFFFF || internalPort > 0xFFFF)
+    if (!clientPort || clientPort > 0xFFFF || !internalPort || internalPort > 0xFFFF)
     {
         LOG_ERROR("server.voiceserver", "Specified port out of allowed range (1-65535)");
         return 1;

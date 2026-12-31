@@ -21,6 +21,8 @@
 #include "ObjectGuid.h"
 #include "Packet.h"
 #include "VoiceChatDefines.h"
+#include <string>
+#include <string_view>
 
 namespace WorldPackets
 {

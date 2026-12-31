@@ -215,6 +215,7 @@ Channel* ChannelMgr::GetOrCreateChannel(TeamId team, std::string const& name, ui
         _channelsByName[team][wname] = channel;
         if (uint32 dbId = channel->GetChannelDBId())
             _channelsByGuid[dbId] = channel;
+
         return channel.get();
     }
 

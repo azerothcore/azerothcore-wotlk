@@ -43,24 +43,24 @@ public:
     UdpSocketPacket(uint8 const* data, std::size_t length)
     {
         ASSERT(length >= sizeof(UdpSocketPacketHeader) && length <= UDP_SOCKET_PACKET_MAX_SIZE);
-        std::memcpy(m_data, data, length);
-        m_length = static_cast<uint16>(length);
-        m_header = reinterpret_cast<UdpSocketPacketHeader*>(m_data);
+        std::memcpy(_data, data, length);
+        _length = static_cast<uint16>(length);
+        _header = reinterpret_cast<UdpSocketPacketHeader*>(_data);
     }
 
-    UdpSocketPacketHeader const& GetHeader() const { return *m_header; }
-    UdpSocketPacketHeader& GetHeader() { return *m_header; }
+    UdpSocketPacketHeader const& GetHeader() const { return *_header; }
+    UdpSocketPacketHeader& GetHeader() { return *_header; }
     // full datagram, including the header
-    uint8 const* GetData() const { return m_data; }
-    uint16 GetDataLength() const { return m_length; }
+    uint8 const* GetData() const { return _data; }
+    uint16 GetDataLength() const { return _length; }
     // payload following the header
-    uint8 const* GetPayload() const { return m_data + sizeof(UdpSocketPacketHeader); }
-    uint16 GetPayloadLength() const { return m_length - sizeof(UdpSocketPacketHeader); }
+    uint8 const* GetPayload() const { return _data + sizeof(UdpSocketPacketHeader); }
+    uint16 GetPayloadLength() const { return _length - sizeof(UdpSocketPacketHeader); }
 
 private:
-    UdpSocketPacketHeader* m_header;
-    uint16 m_length;
-    uint8 m_data[UDP_SOCKET_PACKET_MAX_SIZE] = { };
+    UdpSocketPacketHeader* _header;
+    uint16 _length;
+    uint8 _data[UDP_SOCKET_PACKET_MAX_SIZE] = { };
 };
 
 #define UDP_SOCKET_BUFFER_SIZE 2048

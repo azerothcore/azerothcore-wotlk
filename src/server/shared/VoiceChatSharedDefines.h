@@ -19,10 +19,11 @@
 #define _VOICECHATSHAREDDEFINES_H
 
 #include "ByteBuffer.h"
+#include "Define.h"
 #include "Errors.h"
+#include "MessageBuffer.h"
 #include <array>
 #include <cstddef>
-#include <Define.h>
 #include <memory>
 #include <string>
 

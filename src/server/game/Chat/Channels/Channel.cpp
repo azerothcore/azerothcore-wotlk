@@ -136,8 +136,10 @@ void Channel::SetChannelRights(ChannelRights&& channelRights)
 
     if (_channelRights.flags & CHANNEL_RIGHT_FORCE_NO_ANNOUNCEMENTS)
         _announce = false;
+
     if (_channelRights.flags & CHANNEL_RIGHT_FORCE_ANNOUNCEMENTS)
         _announce = true;
+
     if (_channelRights.flags & CHANNEL_RIGHT_NO_OWNERSHIP)
         _ownership = false;
 }
@@ -353,8 +355,7 @@ void Channel::LeaveChannel(Player* player, bool send, bool suspend)
     LeaveNotify(player);
 
     // voice chat
-    if (IsVoiceEnabled() && GetVoiceId())
-        RemoveVoiceChatMember(guid);
+    LeaveVoiceChat(guid);
 
     if (!IsConstant())
     {
@@ -515,8 +516,7 @@ void Channel::KickOrBan(Player const* player, std::string const& badname, bool b
         playersStore.erase(victim);
 
         // voice chat
-        if (IsVoiceEnabled() && GetVoiceId())
-            RemoveVoiceChatMember(victim);
+        LeaveVoiceChat(victim);
 
         bad->LeftChannel(this);
 
