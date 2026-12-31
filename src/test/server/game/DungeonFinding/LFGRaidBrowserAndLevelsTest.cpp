@@ -16,34 +16,75 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field clashes with Field.h
+#include "Battleground.h"
+#include "DatabaseEnv.h"
 #include "DBCfmt.h"
 #include "DBCStores.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "InstanceSaveMgr.h"
+#include "LFG.h"
 #include "LFGMgr.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "ScriptDefines/AllBattlegroundScript.h"
+#include "ScriptDefines/GlobalScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <cstdlib>
 #include <gtest/gtest.h>
 #include <memory>
+#include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace
 {
 constexpr uint32 TEST_RAID_DUNGEON = 900301;
+constexpr uint32 TEST_LOCK_DUNGEON = 900302;
+constexpr uint32 TEST_RANDOM_HEROIC = 900310;
+constexpr uint32 TEST_POOL_HEROIC_1 = 900311;
+constexpr uint32 TEST_POOL_HEROIC_2 = 900312;
+constexpr uint32 TEST_POOL_HEROIC_3 = 900313;
+constexpr uint8 TEST_RANDOM_GROUP = 99;
 constexpr uint32 RANDOM_CLASSIC_DUNGEON = 258;
 constexpr uint32 RANDOM_TBC_DUNGEON = 259;
 constexpr uint32 BRD_PRISON_DUNGEON = 30;
 constexpr uint32 SCHOLOMANCE_DUNGEON = 2;
 constexpr uint32 HELLFIRE_RAMPARTS_DUNGEON = 136;
+
+struct DungeonLockOverrideScript : GlobalScript
+{
+    DungeonLockOverrideScript() : GlobalScript("DungeonLockOverrideScript",
+        { GLOBALHOOK_ON_INITIALIZE_LOCKED_DUNGEONS }) { }
+
+    void OnInitializeLockedDungeons(Player* player, uint8& /*level*/, uint32& lockData,
+        lfg::LFGDungeonData const* dungeon) override
+    {
+        if (!Active || !player || !dungeon)
+            return;
+
+        auto playerIt = Overrides.find(player->GetGUID());
+        if (playerIt == Overrides.end())
+            return;
+
+        auto dungeonIt = playerIt->second.find(dungeon->id);
+        if (dungeonIt != playerIt->second.end())
+            lockData = dungeonIt->second;
+    }
+
+    inline static bool Active = false;
+    inline static std::unordered_map<ObjectGuid, std::unordered_map<uint32, uint32>> Overrides;
+};
 
 struct RaidBrowserPacketCapture : ServerScript
 {
@@ -61,15 +102,21 @@ struct RaidBrowserPacketCapture : ServerScript
 
 struct RaidBrowserTestGroup : Group
 {
-    RaidBrowserTestGroup(uint32 id, std::vector<Player*> const& members)
+    RaidBrowserTestGroup(uint32 id, std::vector<Player*> const& members, Battleground* bg = nullptr)
     {
         m_guid = ObjectGuid::Create<HighGuid::Group>(id);
         m_leaderGuid = members.front()->GetGUID();
-        m_groupType = GROUPTYPE_NORMAL;
+        m_groupType = bg ? GROUPTYPE_BGRAID : GROUPTYPE_NORMAL;
+        if (bg)
+            bg->SetBgRaid(TEAM_ALLIANCE, this);
+
         for (Player* member : members)
         {
             m_memberSlots.push_back({ member->GetGUID(), member->GetName(), 0, 0, 0 });
-            member->SetGroup(this, 0);
+            if (bg && member->GetGroup())
+                member->SetBattlegroundOrBattlefieldRaid(this, 0);
+            else
+                member->SetGroup(this, 0);
         }
     }
 };
@@ -84,6 +131,66 @@ std::vector<WorldPacket> PacketsFor(ObjectGuid guid, uint16 opcode)
     }
     return out;
 }
+
+void ReadPlayerInfoPacket(WorldPacket pkt, std::set<uint32>& offered, lfg::LfgLockMap& locks)
+{
+    pkt.rpos(0);
+    offered.clear();
+    locks.clear();
+
+    uint8 offeredCount = 0;
+    pkt >> offeredCount;
+    for (uint8 i = 0; i < offeredCount; ++i)
+    {
+        uint32 entry = 0;
+        uint8 done = 0;
+        uint32 money = 0;
+        uint32 xp = 0;
+        uint32 varMoney = 0;
+        uint32 varXp = 0;
+        uint8 itemCount = 0;
+        pkt >> entry >> done >> money >> xp >> varMoney >> varXp >> itemCount;
+        for (uint8 j = 0; j < itemCount; ++j)
+        {
+            uint32 itemId = 0;
+            uint32 displayId = 0;
+            uint32 qty = 0;
+            pkt >> itemId >> displayId >> qty;
+        }
+        offered.insert(entry);
+    }
+
+    uint32 lockCount = 0;
+    pkt >> lockCount;
+    for (uint32 i = 0; i < lockCount; ++i)
+    {
+        uint32 entry = 0;
+        uint32 reason = 0;
+        pkt >> entry >> reason;
+        locks[entry] = reason;
+    }
+}
+
+std::string ReadUpdateComment(WorldPacket packet)
+{
+    packet.rpos(0);
+    uint8 updateType = 0;
+    uint8 extraInfo = 0;
+    packet >> updateType >> extraInfo;
+    if (!extraInfo)
+        return std::string();
+
+    packet.read_skip(3);
+
+    uint8 count = 0;
+    packet >> count;
+    for (uint8 i = 0; i < count; ++i)
+        packet.read_skip<uint32>();
+
+    std::string comment;
+    packet >> comment;
+    return comment;
+}
 }
 
 class LFGRaidBrowserAndLevelsTest : public IntegrationTestFixture
@@ -93,6 +200,7 @@ protected:
     {
         IntegrationTestFixture::SetUp();
         [[maybe_unused]] static RaidBrowserPacketCapture* capture = new RaidBrowserPacketCapture();
+        [[maybe_unused]] static DungeonLockOverrideScript* lockOverrides = new DungeonLockOverrideScript();
         _savedOptions = sLFGMgr->GetOptions();
         sLFGMgr->SetOptions(lfg::LFG_OPTION_ENABLE_DUNGEON_FINDER | lfg::LFG_OPTION_ENABLE_RAID_BROWSER);
 
@@ -103,6 +211,8 @@ protected:
         raid.maxlevel = 80;
         _addedDungeons.push_back(TEST_RAID_DUNGEON);
 
+        DungeonLockOverrideScript::Overrides.clear();
+        DungeonLockOverrideScript::Active = true;
         RaidBrowserPacketCapture::Sent.clear();
         RaidBrowserPacketCapture::Capturing = true;
     }
@@ -111,7 +221,12 @@ protected:
     {
         RaidBrowserPacketCapture::Capturing = false;
         RaidBrowserPacketCapture::Sent.clear();
+        DungeonLockOverrideScript::Active = false;
+        DungeonLockOverrideScript::Overrides.clear();
         sLFGMgr->SetOptions(_savedOptions);
+
+        for (uint8 groupId : _addedGroups)
+            sLFGMgr->CachedDungeonMapStore.erase(groupId);
 
         for (uint32 id : _addedDungeons)
         {
@@ -128,6 +243,7 @@ protected:
         for (Player* player : _players)
         {
             sLFGMgr->LeaveRaidBrowser(player->GetGUID());
+            player->SetOriginalGroup(nullptr);
             player->SetGroup(nullptr);
             sLFGMgr->PlayersStore.erase(player->GetGUID());
             ObjectAccessor::RemoveObject(player);
@@ -135,6 +251,8 @@ protected:
                 player->RemoveFromWorld();
         }
 
+        _groups.clear();
+        _battleground.reset(); // its destructor needs the world mock
         IntegrationTestFixture::TearDown();
     }
 
@@ -172,6 +290,28 @@ protected:
         return group;
     }
 
+    Group* AddBattlegroundRaid(uint32 id, std::vector<Player*> const& members)
+    {
+        ScriptRegistry<AllBattlegroundScript>::InitEnabledHooksIfNeeded(ALLBATTLEGROUNDHOOK_END);
+        _battleground = std::make_unique<Battleground>();
+        RaidBrowserTestGroup* group =
+            _groups.emplace_back(std::make_unique<RaidBrowserTestGroup>(id, members, _battleground.get())).get();
+        sGroupMgr->AddGroup(group);
+        return group;
+    }
+
+    uint32 AddLockDungeon(uint32 id, uint8 minLevel, uint8 maxLevel)
+    {
+        lfg::LFGDungeonData& dungeon = sLFGMgr->LfgDungeonStore[id];
+        dungeon.id = id;
+        dungeon.type = lfg::LFG_TYPE_DUNGEON;
+        dungeon.minlevel = minLevel;
+        dungeon.maxlevel = maxLevel;
+        sLFGMgr->CachedDungeonMapStore[0].insert(id);
+        _addedDungeons.push_back(id);
+        return dungeon.Entry();
+    }
+
     void RegisterDungeonsFromDbc(DBCStorage<LFGDungeonEntry> const& dungeons)
     {
         for (uint32 id : { RANDOM_CLASSIC_DUNGEON, RANDOM_TBC_DUNGEON, BRD_PRISON_DUNGEON,
@@ -185,10 +325,55 @@ protected:
         }
     }
 
+    static lfg::LFGDungeonData& DungeonData(uint32 id) { return sLFGMgr->LfgDungeonStore[id]; }
+
+    uint32 RegisterHeroicRandomPool()
+    {
+        lfg::LFGDungeonData randomDungeon;
+        randomDungeon.id = TEST_RANDOM_HEROIC;
+        randomDungeon.type = lfg::LFG_TYPE_RANDOM;
+        randomDungeon.expansion = EXPANSION_WRATH_OF_THE_LICH_KING;
+        randomDungeon.group = TEST_RANDOM_GROUP;
+        randomDungeon.minlevel = 80;
+        randomDungeon.maxlevel = 80;
+        randomDungeon.difficulty = DUNGEON_DIFFICULTY_HEROIC;
+        sLFGMgr->LfgDungeonStore[randomDungeon.id] = randomDungeon;
+        sLFGMgr->CachedDungeonMapStore[0].insert(randomDungeon.id);
+        _addedDungeons.push_back(randomDungeon.id);
+        _addedGroups.push_back(TEST_RANDOM_GROUP);
+
+        uint16 mapId = 574;
+        for (uint32 id : { TEST_POOL_HEROIC_1, TEST_POOL_HEROIC_2, TEST_POOL_HEROIC_3 })
+        {
+            lfg::LFGDungeonData member;
+            member.id = id;
+            member.map = mapId++;
+            member.type = lfg::LFG_TYPE_HEROIC;
+            member.expansion = EXPANSION_WRATH_OF_THE_LICH_KING;
+            member.group = TEST_RANDOM_GROUP;
+            member.minlevel = 80;
+            member.maxlevel = 80;
+            member.difficulty = DUNGEON_DIFFICULTY_HEROIC;
+            sLFGMgr->LfgDungeonStore[id] = member;
+            sLFGMgr->CachedDungeonMapStore[0].insert(id);
+            sLFGMgr->CachedDungeonMapStore[TEST_RANDOM_GROUP].insert(id);
+            _addedDungeons.push_back(id);
+        }
+
+        return randomDungeon.Entry();
+    }
+
+    static std::string RaidBrowserComment(Player const* player)
+    {
+        return sLFGMgr->RaidBrowserStore[TEAM_ALLIANCE][TEST_RAID_DUNGEON][player->GetGUID()].comment;
+    }
+
 private:
     uint32 _savedOptions = 0;
+    std::vector<uint8> _addedGroups;
     std::vector<uint32> _addedDungeons;
     std::vector<Player*> _players;
+    std::unique_ptr<Battleground> _battleground;
     std::vector<std::unique_ptr<RaidBrowserTestGroup>> _groups;
 };
 
@@ -226,6 +411,30 @@ TEST_F(LFGRaidBrowserAndLevelsTest, RaidBrowserPartyJoinAndLeaveUpdates)
     ASSERT_EQ(soloLeave.size(), 1u);
     EXPECT_EQ(soloLeave[0].read<uint8>(0), uint8(lfg::LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
     EXPECT_EQ(soloLeave[0].read<uint8>(1), 0u);
+}
+
+// A comment has room for 63 characters, no matter how many bytes a character needs
+TEST_F(LFGRaidBrowserAndLevelsTest, RaidBrowserCommentIsCutByCharacters)
+{
+    Player* player = AddPlayer(9511, 80);
+    lfg::LfgDungeonSet dungeons = { TEST_RAID_DUNGEON };
+    std::string letters;
+    for (uint32 i = 0; i < 62; ++i)
+        letters += "\xD0\x96"; // Cyrillic Zhe
+
+    RaidBrowserPacketCapture::Sent.clear();
+    sLFGMgr->JoinLfg(player, lfg::PLAYER_ROLE_DAMAGE, dungeons, "1" + letters + "\xD0\x96");
+    EXPECT_EQ(RaidBrowserComment(player), "1" + letters);
+    EXPECT_EQ(sLFGMgr->GetComment(player->GetGUID()), "1" + letters);
+    std::vector<WorldPacket> updates = PacketsFor(player->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(updates.size(), 1u);
+    EXPECT_EQ(ReadUpdateComment(updates[0]), "1" + letters);
+
+    WorldPacket setComment(CMSG_SET_LFG_COMMENT);
+    setComment << "2" + letters + "\xD0\x96";
+    player->GetSession()->HandleLfgSetCommentOpcode(setComment);
+    EXPECT_EQ(sLFGMgr->GetComment(player->GetGUID()), "2" + letters);
+    EXPECT_EQ(RaidBrowserComment(player), "2" + letters);
 }
 
 TEST_F(LFGRaidBrowserAndLevelsTest, DungeonExpansionOverridesLevelRangeByAccountExpansion)
@@ -292,4 +501,223 @@ TEST_F(LFGRaidBrowserAndLevelsTest, DungeonExpansionOverridesLevelRangeByAccount
     lfg::LfgLockMap const& tbc57Locks = sLFGMgr->GetLockedDungeons(tbc57->GetGUID());
     ASSERT_EQ(tbc57Locks.count(rampartsEntry), 1u);
     EXPECT_EQ(tbc57Locks.at(rampartsEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, RandomDungeonLockedAndOmittedWhenPoolIsLocked)
+{
+    uint32 const randomEntry = RegisterHeroicRandomPool();
+    Player* player = AddPlayer(9320, 80);
+
+    // Every pool dungeon is locked (mixed reasons): the random entry takes the most common reason and is not offered
+    DungeonLockOverrideScript::Overrides[player->GetGUID()] =
+    {
+        { TEST_POOL_HEROIC_1, lfg::LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE },
+        { TEST_POOL_HEROIC_2, lfg::LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE },
+        { TEST_POOL_HEROIC_3, lfg::LFG_LOCKSTATUS_QUEST_NOT_COMPLETED }
+    };
+
+    RaidBrowserPacketCapture::Sent.clear();
+    WorldPacket request(CMSG_LFD_PLAYER_LOCK_INFO_REQUEST, 0);
+    player->GetSession()->HandleLfgPlayerLockInfoRequestOpcode(request);
+
+    lfg::LfgLockMap const& lockedAll = sLFGMgr->GetLockedDungeons(player->GetGUID());
+    ASSERT_EQ(lockedAll.count(randomEntry), 1u);
+    EXPECT_EQ(lockedAll.at(randomEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE));
+
+    std::vector<WorldPacket> playerInfoPackets = PacketsFor(player->GetGUID(), SMSG_LFG_PLAYER_INFO);
+    ASSERT_EQ(playerInfoPackets.size(), 1u);
+    std::set<uint32> offered;
+    lfg::LfgLockMap packetLocks;
+    ReadPlayerInfoPacket(playerInfoPackets[0], offered, packetLocks);
+    EXPECT_EQ(offered.count(randomEntry), 0u);
+    ASSERT_EQ(packetLocks.count(randomEntry), 1u);
+    EXPECT_EQ(packetLocks.at(randomEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE));
+
+    // One pool dungeon unlocked: the random entry is unlocked and offered again
+    DungeonLockOverrideScript::Overrides[player->GetGUID()].erase(TEST_POOL_HEROIC_3);
+    RaidBrowserPacketCapture::Sent.clear();
+    player->GetSession()->HandleLfgPlayerLockInfoRequestOpcode(request);
+    EXPECT_EQ(sLFGMgr->GetLockedDungeons(player->GetGUID()).count(randomEntry), 0u);
+
+    playerInfoPackets = PacketsFor(player->GetGUID(), SMSG_LFG_PLAYER_INFO);
+    ASSERT_EQ(playerInfoPackets.size(), 1u);
+    ReadPlayerInfoPacket(playerInfoPackets[0], offered, packetLocks);
+    EXPECT_EQ(offered.count(randomEntry), 1u);
+    EXPECT_EQ(packetLocks.count(randomEntry), 0u);
+
+    // Saved to every heroic: unlocked when AllowCompleted is enabled, locked when disabled
+    DungeonLockOverrideScript::Overrides[player->GetGUID()] =
+    {
+        { TEST_POOL_HEROIC_1, lfg::LFG_LOCKSTATUS_RAID_LOCKED },
+        { TEST_POOL_HEROIC_2, lfg::LFG_LOCKSTATUS_RAID_LOCKED },
+        { TEST_POOL_HEROIC_3, lfg::LFG_LOCKSTATUS_RAID_LOCKED }
+    };
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_LFG_ALLOW_COMPLETED)).WillByDefault(Return(true));
+    sLFGMgr->InitializeLockedDungeons(player, nullptr);
+    EXPECT_EQ(sLFGMgr->GetLockedDungeons(player->GetGUID()).count(randomEntry), 0u);
+
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_LFG_ALLOW_COMPLETED)).WillByDefault(Return(false));
+    sLFGMgr->InitializeLockedDungeons(player, nullptr);
+    lfg::LfgLockMap const& savedLocks = sLFGMgr->GetLockedDungeons(player->GetGUID());
+    ASSERT_EQ(savedLocks.count(randomEntry), 1u);
+    EXPECT_EQ(savedLocks.at(randomEntry), uint32(lfg::LFG_LOCKSTATUS_RAID_LOCKED));
+
+    // Level lock on the random entry itself is preserved instead of overwritten by pool locks
+    Player* lowLevel = AddPlayer(9321, 75);
+    DungeonLockOverrideScript::Overrides[lowLevel->GetGUID()] =
+    {
+        { TEST_POOL_HEROIC_1, lfg::LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE },
+        { TEST_POOL_HEROIC_2, lfg::LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE },
+        { TEST_POOL_HEROIC_3, lfg::LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE }
+    };
+    sLFGMgr->InitializeLockedDungeons(lowLevel, nullptr);
+    lfg::LfgLockMap const& lowLevelLocks = sLFGMgr->GetLockedDungeons(lowLevel->GetGUID());
+    ASSERT_EQ(lowLevelLocks.count(randomEntry), 1u);
+    EXPECT_EQ(lowLevelLocks.at(randomEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, PartyLockInfoReportsLockedRandomDungeonForIneligibleMember)
+{
+    uint32 const randomEntry = RegisterHeroicRandomPool();
+    Player* leader = AddPlayer(9330, 80);
+    Player* member = AddPlayer(9331, 80);
+    AddGroup(9330, { leader, member });
+
+    DungeonLockOverrideScript::Overrides[member->GetGUID()] =
+    {
+        { TEST_POOL_HEROIC_1, lfg::LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE },
+        { TEST_POOL_HEROIC_2, lfg::LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE },
+        { TEST_POOL_HEROIC_3, lfg::LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE }
+    };
+
+    RaidBrowserPacketCapture::Sent.clear();
+    WorldPacket request(CMSG_LFD_PARTY_LOCK_INFO_REQUEST, 0);
+    leader->GetSession()->HandleLfgPartyLockInfoRequestOpcode(request);
+
+    std::vector<WorldPacket> partyInfoPackets = PacketsFor(leader->GetGUID(), SMSG_LFG_PARTY_INFO);
+    ASSERT_EQ(partyInfoPackets.size(), 1u);
+    WorldPacket pkt = partyInfoPackets[0];
+    pkt.rpos(0);
+
+    uint8 memberCount = 0;
+    pkt >> memberCount;
+    ASSERT_EQ(memberCount, 1u);
+
+    ObjectGuid memberGuid;
+    uint32 lockCount = 0;
+    pkt >> memberGuid >> lockCount;
+    EXPECT_EQ(memberGuid, member->GetGUID());
+
+    lfg::LfgLockMap memberLocks;
+    for (uint32 i = 0; i < lockCount; ++i)
+    {
+        uint32 entry = 0;
+        uint32 reason = 0;
+        pkt >> entry >> reason;
+        memberLocks[entry] = reason;
+    }
+
+    ASSERT_EQ(memberLocks.count(randomEntry), 1u);
+    EXPECT_EQ(memberLocks.at(randomEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE));
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, SavedHeroicKeepsTheReasonThatClosesIt)
+{
+    uint32 const randomEntry = RegisterHeroicRandomPool();
+    uint32 const savedMap = DungeonData(TEST_POOL_HEROIC_1).map;
+    uint32 const savedEntry = DungeonData(TEST_POOL_HEROIC_1).Entry();
+    Player* player = AddPlayer(9340, 80);
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_LFG_ALLOW_COMPLETED)).WillByDefault(Return(true));
+
+    MapDifficultyMap const oldDifficulties = sMapDifficultyMap;
+    sMapDifficultyMap[MAKE_PAIR32(savedMap, DUNGEON_DIFFICULTY_HEROIC)] = MapDifficulty(DAY, 5, false);
+    auto* map = new MapEntry{};
+    map->MapID = savedMap;
+    map->map_type = MAP_INSTANCE;
+    sMapStore.SetEntry(savedMap, map);
+    InstanceSave* save = sInstanceSaveMgr->AddInstanceSave(savedMap, 95010, DUNGEON_DIFFICULTY_HEROIC, true);
+    ASSERT_NE(save, nullptr);
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+    sInstanceSaveMgr->PlayerCreateBoundInstancesMaps(player->GetGUID());
+    sInstanceSaveMgr->PlayerBindToInstance(player->GetGUID(), save, true);
+
+    // Only the save is in the way: the heroic is closed, the random dungeon is not
+    sLFGMgr->InitializeLockedDungeons(player, nullptr);
+    lfg::LfgLockMap locks = sLFGMgr->GetLockedDungeons(player->GetGUID());
+    ASSERT_EQ(locks.count(savedEntry), 1u);
+    EXPECT_EQ(locks.at(savedEntry), uint32(lfg::LFG_LOCKSTATUS_RAID_LOCKED));
+    EXPECT_EQ(locks.count(randomEntry), 0u);
+
+    // The player may not enter any heroic, saved or not: the random dungeon is closed too
+    for (uint32 id : { TEST_POOL_HEROIC_1, TEST_POOL_HEROIC_2, TEST_POOL_HEROIC_3 })
+        DungeonData(id).minlevel = 81;
+
+    sLFGMgr->InitializeLockedDungeons(player, nullptr);
+    locks = sLFGMgr->GetLockedDungeons(player->GetGUID());
+    ASSERT_EQ(locks.count(savedEntry), 1u);
+    EXPECT_EQ(locks.at(savedEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+    ASSERT_EQ(locks.count(randomEntry), 1u);
+    EXPECT_EQ(locks.at(randomEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+
+    sInstanceSaveMgr->PlayerUnbindInstance(player->GetGUID(), savedMap, DUNGEON_DIFFICULTY_HEROIC, false);
+    sMapStore.SetEntry(savedMap, nullptr);
+    sMapDifficultyMap = oldDifficulties;
+    while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+        delete operation;
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, PartyLockInfoUsesOriginalGroupInBattlegroundRaid)
+{
+    uint32 const dungeonEntry = AddLockDungeon(TEST_LOCK_DUNGEON, 80, 80);
+    Player* player = AddPlayer(9321, 80);
+    Player* partyMate = AddPlayer(9322, 70);
+    Player* bgStranger = AddPlayer(9323, 70);
+    AddGroup(9320, { player, partyMate });
+    AddBattlegroundRaid(9324, { bgStranger, player });
+
+    WorldPacket request(CMSG_LFD_PARTY_LOCK_INFO_REQUEST, 0);
+
+    // Player in a battleground raid gets locks of their own party, not the raid strangers
+    RaidBrowserPacketCapture::Sent.clear();
+    player->GetSession()->HandleLfgPartyLockInfoRequestOpcode(request);
+
+    std::vector<WorldPacket> packets = PacketsFor(player->GetGUID(), SMSG_LFG_PARTY_INFO);
+    ASSERT_EQ(packets.size(), 1u);
+    uint8 memberCount = 0;
+    ObjectGuid memberGuid;
+    uint32 lockCount = 0;
+    uint32 lockedEntry = 0;
+    uint32 lockStatus = 0;
+    packets[0] >> memberCount;
+    ASSERT_EQ(memberCount, 1u);
+    packets[0] >> memberGuid >> lockCount;
+    EXPECT_EQ(memberGuid, partyMate->GetGUID());
+    ASSERT_EQ(lockCount, 1u);
+    packets[0] >> lockedEntry >> lockStatus;
+    EXPECT_EQ(lockedEntry, dungeonEntry);
+    EXPECT_EQ(lockStatus, uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+    EXPECT_EQ(packets[0].rpos(), packets[0].size());
+
+    // Solo player in the same battleground raid gets an empty list
+    RaidBrowserPacketCapture::Sent.clear();
+    bgStranger->GetSession()->HandleLfgPartyLockInfoRequestOpcode(request);
+
+    packets = PacketsFor(bgStranger->GetGUID(), SMSG_LFG_PARTY_INFO);
+    ASSERT_EQ(packets.size(), 1u);
+    EXPECT_EQ(packets[0].size(), 1u);
+    EXPECT_EQ(packets[0].read<uint8>(0), 0u);
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, PartyLockInfoSendsEmptyListWithoutGroup)
+{
+    Player* solo = AddPlayer(9330, 80);
+    WorldPacket request(CMSG_LFD_PARTY_LOCK_INFO_REQUEST, 0);
+
+    RaidBrowserPacketCapture::Sent.clear();
+    solo->GetSession()->HandleLfgPartyLockInfoRequestOpcode(request);
+
+    std::vector<WorldPacket> packets = PacketsFor(solo->GetGUID(), SMSG_LFG_PARTY_INFO);
+    ASSERT_EQ(packets.size(), 1u);
+    EXPECT_EQ(packets[0].size(), 1u);
+    EXPECT_EQ(packets[0].read<uint8>(0), 0u);
 }

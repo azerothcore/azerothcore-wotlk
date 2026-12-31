@@ -27,9 +27,10 @@
 #include "SpellInfoTestHelper.h"
 #include "SpellMgr.h"
 #include "SpellProcTestData.h"
+#include "World.h"
 #include "WorldMock.h"
-#include "gtest/gtest.h"
 #include "gmock/gmock.h"
+#include "gtest/gtest.h"
 #include <map>
 #include <set>
 

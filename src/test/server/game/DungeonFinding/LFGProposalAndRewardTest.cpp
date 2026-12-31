@@ -18,25 +18,40 @@
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "CharacterDatabase.h"
 #include "DBCfmt.h"
+#include "DBCStore.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
+#include "Define.h"
 #include "Field.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "LFG.h"
 #include "LFGMgr.h"
+#include "LFGQueue.h"
 #include "LFGScripts.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "QuestDef.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
+#include "SocialMgr.h"
+#include "SQLOperation.h"
+#include "UpdateFields.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "TestPlayer.h"
+#include "WorldMock.h"
 #include <cstdlib>
+#include <ctime>
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -96,6 +111,73 @@ std::vector<WorldPacket> PacketsFor(ObjectGuid guid, uint16 opcode)
     }
     return out;
 }
+
+struct ProposalMemberInfo
+{
+    uint32 Role = 0;
+    uint8 Self = 0;
+};
+
+std::map<ObjectGuid, uint32> ReadRoleCheckMemberRoles(WorldPacket packet, uint32& stateOut)
+{
+    packet.rpos(0);
+    uint8 beginning = 0;
+    uint8 dungeonCount = 0;
+    packet >> stateOut >> beginning >> dungeonCount;
+    for (uint8 i = 0; i < dungeonCount; ++i)
+        packet.read_skip<uint32>();
+
+    uint8 playerCount = 0;
+    packet >> playerCount;
+    std::map<ObjectGuid, uint32> roles;
+    for (uint8 i = 0; i < playerCount; ++i)
+    {
+        ObjectGuid memberGuid;
+        uint8 ready = 0;
+        uint32 memberRoles = 0;
+        uint8 level = 0;
+        packet >> memberGuid >> ready >> memberRoles >> level;
+        roles[memberGuid] = memberRoles;
+    }
+
+    return roles;
+}
+
+std::vector<ProposalMemberInfo> ReadProposalMembers(WorldPacket packet)
+{
+    packet.rpos(0);
+    uint32 dungeonEntry = 0;
+    uint8 state = 0;
+    uint32 proposalId = 0;
+    uint32 encounters = 0;
+    uint8 silent = 0;
+    uint8 playerCount = 0;
+    packet >> dungeonEntry >> state >> proposalId >> encounters >> silent >> playerCount;
+
+    std::vector<ProposalMemberInfo> members;
+    members.reserve(playerCount);
+    for (uint8 i = 0; i < playerCount; ++i)
+    {
+        ProposalMemberInfo info;
+        uint8 inDungeon = 0;
+        uint8 sameGroup = 0;
+        uint8 answered = 0;
+        uint8 accepted = 0;
+        packet >> info.Role >> info.Self >> inDungeon >> sameGroup >> answered >> accepted;
+        members.push_back(info);
+    }
+
+    return members;
+}
+
+uint32 ProposalSelfRole(std::vector<ProposalMemberInfo> const& members)
+{
+    for (ProposalMemberInfo const& entry : members)
+        if (entry.Self)
+            return entry.Role;
+
+    return 0;
+}
 }
 
 class LFGProposalAndRewardTest : public IntegrationTestFixture
@@ -104,10 +186,13 @@ protected:
     void SetUp() override
     {
         IntegrationTestFixture::SetUp();
+        GameTime::UpdateGameTimers();
         [[maybe_unused]] static LfgPacketCapture* capture = new LfgPacketCapture();
         CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
         ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_MAX_PLAYER_LEVEL)).WillByDefault(Return(MAX_LEVEL_CONFIG));
         ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_LFG_MAX_KICK_COUNT)).WillByDefault(Return(5));
+        _savedOptions = sLFGMgr->GetOptions();
+        sLFGMgr->Clean();
         for (uint32 id : { SPECIFIC_DUNGEON, RANDOM_DUNGEON })
         {
             lfg::LFGDungeonData& d = sLFGMgr->LfgDungeonStore[id];
@@ -116,14 +201,17 @@ protected:
             d.minlevel = 1;
             d.maxlevel = MAX_LEVEL_CONFIG;
         }
+        LfgPacketCapture::Sent.clear();
         LfgPacketCapture::Capturing = true;
     }
     void TearDown() override
     {
         LfgPacketCapture::Capturing = false;
         LfgPacketCapture::Sent.clear();
+        sLFGMgr->RoleChecksStore.clear();
         sLFGMgr->ProposalsStore.clear();
         sLFGMgr->QueuesStore.clear();
+        sLFGMgr->SetOptions(_savedOptions);
         for (uint32 id : { SPECIFIC_DUNGEON, RANDOM_DUNGEON })
             sLFGMgr->LfgDungeonStore.erase(id);
         for (auto [it, end] = sLFGMgr->RewardMapStore.equal_range(RANDOM_DUNGEON); it != end;)
@@ -137,11 +225,12 @@ protected:
             sLFGMgr->GroupsStore.erase(g->GetGUID());
             sGroupMgr->RemoveGroup(g.get());
         }
-        for (Player* p : _players)
+        for (TestPlayer* p : _players)
         {
             p->SetGroup(nullptr);
+            p->SetSocialForTest(nullptr);
             sLFGMgr->PlayersStore.erase(p->GetGUID());
-            ObjectAccessor::RemoveObject(p);
+            ObjectAccessor::RemoveObject<Player>(p);
         }
         for (uint32 lvl = 1; QuestXP.LookupEntry(MAX_LEVEL_CONFIG) && lvl <= MAX_LEVEL_CONFIG; ++lvl)
             sQuestXPStore.SetEntry(lvl, nullptr);
@@ -151,26 +240,42 @@ protected:
     }
     Player* AddPlayer(uint32 id, bool selectRandom = false, uint8 level = MAX_LEVEL_CONFIG)
     {
-        Player* p = CreateTestPlayer(id, "Lfg" + std::to_string(id));
+        TestPlayer* p = CreateTestPlayer(id, "Lfg" + std::to_string(id));
         p->SetLevel(level);
         p->SetUInt32Value(PLAYER_FIELD_MAX_LEVEL, MAX_LEVEL_CONFIG);
-        ObjectAccessor::AddObject(p);
+        p->setTeamId(TEAM_ALLIANCE);
+        p->SetSocialForTest(&_social);
+        ObjectAccessor::AddObject<Player>(p);
+        sLFGMgr->SetTeam(p->GetGUID(), TEAM_ALLIANCE);
         sLFGMgr->SetRoles(p->GetGUID(), lfg::PLAYER_ROLE_DAMAGE);
         if (selectRandom)
             sLFGMgr->SetSelectedDungeons(p->GetGUID(), { RANDOM_DUNGEON });
 
         return _players.emplace_back(p);
     }
+    Player* AddPlayer(uint32 id, Classes playerClass)
+    {
+        Player* p = AddPlayer(id);
+        p->SetByteValue(UNIT_FIELD_BYTES_0, 1, playerClass);
+        return p;
+    }
     LfgTestGroup* AddGroup(uint32 id, std::vector<Player*> const& members, bool lfg = false)
     {
         LfgTestGroup* grp = _groups.emplace_back(std::make_unique<LfgTestGroup>(id, members, lfg)).get();
         sGroupMgr->AddGroup(grp);
+        sLFGMgr->SetLeader(grp->GetGUID(), members.front()->GetGUID());
         for (Player* p : members)
         {
             sLFGMgr->SetGroup(p->GetGUID(), grp->GetGUID());
             sLFGMgr->AddPlayerToGroup(grp->GetGUID(), p->GetGUID());
         }
         return grp;
+    }
+    void EnableDungeonFinder() { sLFGMgr->SetOptions(lfg::LFG_OPTION_ENABLE_DUNGEON_FINDER); }
+    void QueueSoloPlayer(Player* player, uint8 roles)
+    {
+        sLFGMgr->BeginRoleCheck(player->GetGUID(), player->GetGUID(), roles,
+            { player->GetGUID() }, { SPECIFIC_DUNGEON }, 0);
     }
     void AcceptProposal(LfgTestGroup* grp, std::vector<Player*> const& members)
     {
@@ -197,7 +302,9 @@ protected:
     DBCStorage<QuestXPEntry> QuestXP{ QuestXPfmt };
 
 private:
-    std::vector<Player*> _players;
+    uint32 _savedOptions = 0;
+    PlayerSocial _social;
+    std::vector<TestPlayer*> _players;
     std::vector<std::unique_ptr<LfgTestGroup>> _groups;
 };
 
@@ -329,4 +436,138 @@ TEST_F(LFGProposalAndRewardTest, MaxLevelInfoAndRewardIncludeXpToGoldAndZeroXp)
         EXPECT_EQ(PacketsFor(p->GetGUID(), SMSG_LFG_PLAYER_REWARD)[0].read<uint32>(13), money);
         EXPECT_EQ(PacketsFor(p->GetGUID(), SMSG_LFG_PLAYER_REWARD)[0].read<uint32>(17), xp);
     }
+}
+
+// A partial party member who selects both tank and damage in the role check must keep both roles when entering the
+// queue so the party can still match with a waiting solo tank, healer, and damage dealer
+TEST_F(LFGProposalAndRewardTest, PartialPartyMultiRoleMemberMatchesSoloTankHealerDamage)
+{
+    EnableDungeonFinder();
+
+    Player* paladin = AddPlayer(9401, CLASS_PALADIN);
+    Player* mage = AddPlayer(9402, CLASS_MAGE);
+    Player* soloTank = AddPlayer(9403, CLASS_WARRIOR);
+    Player* soloHealer = AddPlayer(9404, CLASS_PRIEST);
+    Player* soloDps = AddPlayer(9405, CLASS_MAGE);
+
+    ObjectGuid const groupGuid = AddGroup(9400, { paladin, mage })->GetGUID();
+    uint8 const tankAndDamage = lfg::PLAYER_ROLE_TANK | lfg::PLAYER_ROLE_DAMAGE;
+
+    sLFGMgr->BeginRoleCheck(groupGuid, paladin->GetGUID(), tankAndDamage,
+        { paladin->GetGUID(), mage->GetGUID() }, { SPECIFIC_DUNGEON }, 0);
+
+    LfgPacketCapture::Sent.clear();
+    sLFGMgr->UpdateRoleCheck(groupGuid, mage->GetGUID(), lfg::PLAYER_ROLE_DAMAGE);
+
+    std::vector<WorldPacket> roleUpdates = PacketsFor(paladin->GetGUID(), SMSG_LFG_ROLE_CHECK_UPDATE);
+    ASSERT_EQ(roleUpdates.size(), 1u);
+    uint32 state = 0;
+    std::map<ObjectGuid, uint32> const memberRoles = ReadRoleCheckMemberRoles(roleUpdates[0], state);
+    EXPECT_EQ(state, uint32(lfg::LFG_ROLECHECK_FINISHED));
+    std::map<ObjectGuid, uint32> const expectedRoles = {
+        { paladin->GetGUID(), uint32(tankAndDamage) },
+        { mage->GetGUID(), uint32(lfg::PLAYER_ROLE_DAMAGE) }
+    };
+    EXPECT_EQ(memberRoles, expectedRoles);
+    EXPECT_EQ(sLFGMgr->GetRoles(paladin->GetGUID()), tankAndDamage);
+
+    QueueSoloPlayer(soloTank, lfg::PLAYER_ROLE_TANK);
+    QueueSoloPlayer(soloHealer, lfg::PLAYER_ROLE_HEALER);
+    QueueSoloPlayer(soloDps, lfg::PLAYER_ROLE_DAMAGE);
+
+    LfgPacketCapture::Sent.clear();
+    for (uint8 i = 0; i < 4; ++i)
+    {
+        sLFGMgr->Update(0, 1);
+        sLFGMgr->Update(0, 2);
+    }
+
+    EXPECT_EQ(sLFGMgr->GetState(groupGuid), lfg::LFG_STATE_PROPOSAL);
+
+    std::vector<WorldPacket> paladinProposals = PacketsFor(paladin->GetGUID(), SMSG_LFG_PROPOSAL_UPDATE);
+    ASSERT_EQ(paladinProposals.size(), 1u);
+    std::vector<ProposalMemberInfo> const paladinView = ReadProposalMembers(paladinProposals[0]);
+    ASSERT_EQ(paladinView.size(), 5u);
+    EXPECT_EQ(ProposalSelfRole(paladinView), uint32(lfg::PLAYER_ROLE_DAMAGE));
+
+    std::vector<WorldPacket> tankProposals = PacketsFor(soloTank->GetGUID(), SMSG_LFG_PROPOSAL_UPDATE);
+    ASSERT_EQ(tankProposals.size(), 1u);
+    std::vector<ProposalMemberInfo> const tankView = ReadProposalMembers(tankProposals[0]);
+    ASSERT_EQ(tankView.size(), 5u);
+    EXPECT_EQ(ProposalSelfRole(tankView), uint32(lfg::PLAYER_ROLE_TANK));
+}
+
+// A full party of five selecting multiple roles keeps all selected roles in the finished role check update and still
+// receives a single resolved role per member in the dungeon proposal
+TEST_F(LFGProposalAndRewardTest, FullPartyWithMultipleRolesPreservesRoleCheckMasksAndResolvesProposal)
+{
+    EnableDungeonFinder();
+
+    Player* paladin = AddPlayer(9411, CLASS_PALADIN);
+    Player* priest = AddPlayer(9412, CLASS_PRIEST);
+    Player* warrior = AddPlayer(9413, CLASS_WARRIOR);
+    Player* druid = AddPlayer(9414, CLASS_DRUID);
+    Player* mage = AddPlayer(9415, CLASS_MAGE);
+
+    ObjectGuid const groupGuid = AddGroup(9410, { paladin, priest, warrior, druid, mage })->GetGUID();
+    lfg::LfgGuidSet const members = {
+        paladin->GetGUID(), priest->GetGUID(), warrior->GetGUID(), druid->GetGUID(), mage->GetGUID()
+    };
+
+    uint8 const paladinRoles = lfg::PLAYER_ROLE_LEADER | lfg::PLAYER_ROLE_TANK | lfg::PLAYER_ROLE_DAMAGE;
+    uint8 const priestRoles = lfg::PLAYER_ROLE_HEALER | lfg::PLAYER_ROLE_DAMAGE;
+    uint8 const warriorRoles = lfg::PLAYER_ROLE_TANK | lfg::PLAYER_ROLE_DAMAGE;
+    uint8 const druidRoles = lfg::PLAYER_ROLE_TANK | lfg::PLAYER_ROLE_HEALER | lfg::PLAYER_ROLE_DAMAGE;
+    uint8 const mageRoles = lfg::PLAYER_ROLE_DAMAGE;
+
+    sLFGMgr->BeginRoleCheck(groupGuid, paladin->GetGUID(), paladinRoles, members, { SPECIFIC_DUNGEON }, 0);
+    sLFGMgr->UpdateRoleCheck(groupGuid, priest->GetGUID(), priestRoles);
+    sLFGMgr->UpdateRoleCheck(groupGuid, warrior->GetGUID(), warriorRoles);
+    sLFGMgr->UpdateRoleCheck(groupGuid, druid->GetGUID(), druidRoles);
+
+    LfgPacketCapture::Sent.clear();
+    sLFGMgr->UpdateRoleCheck(groupGuid, mage->GetGUID(), mageRoles);
+
+    std::vector<WorldPacket> roleUpdates = PacketsFor(paladin->GetGUID(), SMSG_LFG_ROLE_CHECK_UPDATE);
+    ASSERT_EQ(roleUpdates.size(), 1u);
+    uint32 state = 0;
+    std::map<ObjectGuid, uint32> const memberRoles = ReadRoleCheckMemberRoles(roleUpdates[0], state);
+    EXPECT_EQ(state, uint32(lfg::LFG_ROLECHECK_FINISHED));
+    std::map<ObjectGuid, uint32> const expectedRoles = {
+        { paladin->GetGUID(), uint32(paladinRoles) },
+        { priest->GetGUID(), uint32(priestRoles) },
+        { warrior->GetGUID(), uint32(warriorRoles) },
+        { druid->GetGUID(), uint32(druidRoles) },
+        { mage->GetGUID(), uint32(mageRoles) }
+    };
+    EXPECT_EQ(memberRoles, expectedRoles);
+
+    LfgPacketCapture::Sent.clear();
+    sLFGMgr->Update(0, 1);
+    sLFGMgr->Update(0, 2);
+
+    std::vector<WorldPacket> proposals = PacketsFor(paladin->GetGUID(), SMSG_LFG_PROPOSAL_UPDATE);
+    ASSERT_EQ(proposals.size(), 1u);
+    std::vector<ProposalMemberInfo> const proposalMembers = ReadProposalMembers(proposals[0]);
+    ASSERT_EQ(proposalMembers.size(), 5u);
+
+    uint8 tanks = 0;
+    uint8 healers = 0;
+    uint8 dps = 0;
+    for (ProposalMemberInfo const& entry : proposalMembers)
+    {
+        uint32 const assigned = entry.Role & ~uint32(lfg::PLAYER_ROLE_LEADER);
+        if (assigned == lfg::PLAYER_ROLE_TANK)
+            ++tanks;
+        else if (assigned == lfg::PLAYER_ROLE_HEALER)
+            ++healers;
+        else if (assigned == lfg::PLAYER_ROLE_DAMAGE)
+            ++dps;
+        else
+            ADD_FAILURE() << "Unexpected unresolved proposal role mask: " << entry.Role;
+    }
+
+    EXPECT_EQ(tanks, 1u);
+    EXPECT_EQ(healers, 1u);
+    EXPECT_EQ(dps, 3u);
 }

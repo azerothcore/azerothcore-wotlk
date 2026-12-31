@@ -18,6 +18,7 @@
 #include "CreatureScript.h"
 #include "GridNotifiers.h"
 #include "PassiveAI.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
@@ -1147,9 +1148,9 @@ public:
 
     bool Execute(uint64 /*execTime*/, uint32 /*diff*/) override
     {
-        if (_owner->IsBeingTeleportedNear())
+        if (_owner->GetMovementMgr().IsBeingTeleportedNear())
             _owner->m_Events.AddEventAtOffset(new lapseTeleport(_owner), 1ms);
-        else if (!_owner->IsBeingTeleported())
+        else if (!_owner->GetMovementMgr().IsBeingTeleported())
         {
             _owner->CastSpell(_owner, SPELL_GRAVITY_LAPSE_KNOCKBACK, true);
             _owner->CastSpell(_owner, SPELL_GRAVITY_LAPSE_AURA, true);

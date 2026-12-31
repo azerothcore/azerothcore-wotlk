@@ -16,6 +16,7 @@
  */
 
 #include "LootMgr.h"
+#include "ConditionMgr.h"
 #include "Containers.h"
 #include "Creature.h"
 #include "DisableMgr.h"
@@ -344,12 +345,12 @@ bool LootStoreItem::Roll(bool rate, Player const* player, Loot& loot, LootStore 
         return true;
 
     if (reference)                                   // reference case
-        return roll_chance_f(_chance * (rate ? sWorld->getRate(RATE_DROP_ITEM_REFERENCED) : 1.0f));
+        return roll_chance_f(_chance * (rate ? sWorld->getFloatConfig(RATE_DROP_ITEM_REFERENCED) : 1.0f));
 
     ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(itemid);
     float qualityModifier = 1.0f;
     if (pProto && pProto->Quality < ITEM_QUALITY_HEIRLOOM && rate)
-        qualityModifier = sWorld->getRate(qualityToRate[pProto->Quality]);
+        qualityModifier = sWorld->getFloatConfig(qualityToRate[pProto->Quality]);
 
     return roll_chance_f(_chance * qualityModifier);
 }
@@ -717,7 +718,7 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
 
     ServerConfigs const rate = RateForLootSource(store, lockSkillType, corpseLootSkill);
     if (rate != MAX_NUM_SERVER_CONFIGS)
-        professionDropRate = sWorld->getRate(rate);
+        professionDropRate = sWorld->getFloatConfig(rate);
 
     // Initial group is 0, top level set to True. Processing is done there, callback via Loot::AddItem()
     tab->Process(*this, store, lootMode, lootOwner, 0, true, personal);
@@ -1093,11 +1094,11 @@ void Loot::generateMoneyLoot(uint32 minAmount, uint32 maxAmount)
     if (maxAmount > 0)
     {
         if (maxAmount <= minAmount)
-            gold = uint32(maxAmount * sWorld->getRate(RATE_DROP_MONEY));
+            gold = uint32(maxAmount * sWorld->getFloatConfig(RATE_DROP_MONEY));
         else if ((maxAmount - minAmount) < 32700)
-            gold = uint32(urand(minAmount, maxAmount) * sWorld->getRate(RATE_DROP_MONEY));
+            gold = uint32(urand(minAmount, maxAmount) * sWorld->getFloatConfig(RATE_DROP_MONEY));
         else
-            gold = uint32(urand(minAmount >> 8, maxAmount >> 8) * sWorld->getRate(RATE_DROP_MONEY)) << 8;
+            gold = uint32(urand(minAmount >> 8, maxAmount >> 8) * sWorld->getFloatConfig(RATE_DROP_MONEY)) << 8;
     }
 }
 
@@ -1802,7 +1803,7 @@ void LootTemplate::LootGroup::Process(Loot& loot, Player const* player, LootStor
         {
             if (LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference)))
             {
-                uint32 maxcount = uint32(float(item->maxcount) * sWorld->getRate(RATE_DROP_ITEM_REFERENCED_AMOUNT));
+                uint32 maxcount = uint32(float(item->maxcount) * sWorld->getFloatConfig(RATE_DROP_ITEM_REFERENCED_AMOUNT));
                 sScriptMgr->OnAfterRefCount(player, loot, rate, lootMode, const_cast<LootStoreItem*>(item), maxcount, store);
                 for (uint32 loop = 0; loop < maxcount; ++loop) // Ref multiplicator
                     // This reference needs to be processed further, but it is marked isTopLevel=false so that any groups inside
@@ -2109,7 +2110,7 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, uint16 lootMode, 
         if (isTopLevel)
         {
             Groups[groupId - 1]->Process(loot, player, store, lootMode,
-                sWorld->getRate(RATE_DROP_ITEM_GROUP_AMOUNT), personal);
+                sWorld->getFloatConfig(RATE_DROP_ITEM_GROUP_AMOUNT), personal);
         }
         else
         {
@@ -2133,7 +2134,7 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, uint16 lootMode, 
             if (!Referenced)
                 continue;                                       // Error message already printed at loading stage
 
-            uint32 maxcount = uint32(float(item->maxcount) * sWorld->getRate(RATE_DROP_ITEM_REFERENCED_AMOUNT));
+            uint32 maxcount = uint32(float(item->maxcount) * sWorld->getFloatConfig(RATE_DROP_ITEM_REFERENCED_AMOUNT));
             sScriptMgr->OnAfterRefCount(player, loot, rate, lootMode, item, maxcount, store);
             for (uint32 loop = 0; loop < maxcount; ++loop)      // Ref multiplicator
                 // we're no longer in the top level, so isTopLevel is false
@@ -2154,7 +2155,7 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, uint16 lootMode, 
             // Rate.Drop.Item.GroupAmount is only in effect for the top loot template level
             if (isTopLevel)
             {
-                uint32 groupAmount = sWorld->getRate(RATE_DROP_ITEM_GROUP_AMOUNT);
+                uint32 groupAmount = sWorld->getFloatConfig(RATE_DROP_ITEM_GROUP_AMOUNT);
                 sScriptMgr->OnAfterCalculateLootGroupAmount(player, loot, lootMode, groupAmount, store);
                 group->Process(loot, player, store, lootMode, groupAmount, personal);
             }

@@ -14,22 +14,57 @@
  */
 
 #include "CharacterPackets.h"
+#include "DBCStores.h"
 #include "Define.h"
 #include "IntegrationTestFixture.h"
+#include "MotionMaster.h"
+#include "MoveSpline.h"
+#include "MovementGenerator.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/ServerScript.h"
+#include "TestCreature.h"
 #include "TestPlayer.h"
 #include "Unit.h"
 #include "UnitDefines.h"
+#include "WorldConfig.h"
+#include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <cstddef>
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <utility>
 #include <vector>
 
 namespace
 {
+constexpr uint32 TEST_DISPLAY_ID = 90741;
+
+// Fear and confusion look for a path, which needs the height of the model, and go back to the idle movement
+void EnsureMovementData()
+{
+    if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
+        (new IdleMovementFactory())->RegisterSelf();
+
+    if (sCreatureModelDataStore.LookupEntry(TEST_DISPLAY_ID))
+        return;
+
+    auto* model = new CreatureModelDataEntry{};
+    model->Id = TEST_DISPLAY_ID;
+    model->Scale = 1.0f;
+    model->CollisionWidth = 1.0f;
+    model->CollisionHeight = 2.0f;
+    sCreatureModelDataStore.SetEntry(TEST_DISPLAY_ID, model);
+
+    auto* display = new CreatureDisplayInfoEntry{};
+    display->Displayid = TEST_DISPLAY_ID;
+    display->ModelId = TEST_DISPLAY_ID;
+    display->scale = 1.0f;
+    sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY_ID, display);
+}
+
 class LogoutCancelPacketCapture : public ServerScript
 {
 public:
@@ -66,6 +101,11 @@ public:
         return std::find(_sentOpcodes.begin(), _sentOpcodes.end(), opcode) != _sentOpcodes.end();
     }
 
+    static std::size_t CountOpcode(uint16 opcode)
+    {
+        return static_cast<std::size_t>(std::count(_sentOpcodes.begin(), _sentOpcodes.end(), opcode));
+    }
+
 private:
     inline static LogoutCancelPacketCapture* _instance = nullptr;
     inline static WorldSession* _session = nullptr;
@@ -78,10 +118,13 @@ protected:
     void SetUp() override
     {
         IntegrationTestFixture::SetUp();
+        EnsureMovementData();
 
         _player = CreateTestPlayer(1, "LogoutTester");
         _player->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
         _player->SetStandState(UNIT_STAND_STATE_STAND);
+        _player->SetNativeDisplayId(TEST_DISPLAY_ID);
+        _player->SetDisplayId(TEST_DISPLAY_ID);
         LogoutCancelPacketCapture::Start(_player->GetSession());
     }
 
@@ -229,23 +272,271 @@ TEST_F(LogoutCancelControlTest, StunEndingDuringLogoutKeepsLogoutHoldUntilCancel
     EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
 }
 
-TEST_F(LogoutCancelControlTest, CancelAfterControlLossBeforeRequestDoesNotUndoUnsetHold)
+TEST_F(LogoutCancelControlTest, LogoutWhileRootedHoldsPlayerUntilCancelAndKeepsStandState)
 {
     GetPlayer()->SetStandState(UNIT_STAND_STATE_SLEEP);
     GetPlayer()->SetControlled(true, UNIT_STATE_ROOT);
+    LogoutCancelPacketCapture::Clear();
 
     RequestLogout();
-    ASSERT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
-    ASSERT_FALSE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    ASSERT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    ASSERT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_EQ(GetPlayer()->getStandState(), UNIT_STAND_STATE_SLEEP);
 
+    LogoutCancelPacketCapture::Clear();
     GetPlayer()->SetControlled(false, UNIT_STATE_ROOT);
+
+    EXPECT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_TRUE(GetPlayer()->IsImmobilizedState());
+    EXPECT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_FALSE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+
+    LogoutCancelPacketCapture::Clear();
+    CancelLogout();
+
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_LOGOUT_CANCEL_ACK));
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+    EXPECT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_FALSE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_EQ(GetPlayer()->getStandState(), UNIT_STAND_STATE_SLEEP);
+}
+
+TEST_F(LogoutCancelControlTest, LogoutWhileStunnedHoldsPlayerAfterStunEndsAndKeepsRealStunOnCancel)
+{
+    GetPlayer()->SetControlled(true, UNIT_STATE_STUNNED);
+    LogoutCancelPacketCapture::Clear();
+
+    RequestLogout();
+    ASSERT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    ASSERT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_EQ(GetPlayer()->getStandState(), UNIT_STAND_STATE_STAND);
+
+    LogoutCancelPacketCapture::Clear();
+    GetPlayer()->SetControlled(false, UNIT_STATE_STUNNED);
+
+    EXPECT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_TRUE(GetPlayer()->IsImmobilizedState());
+    EXPECT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_FALSE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+
+    LogoutCancelPacketCapture::Clear();
+    CancelLogout();
+
+    EXPECT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_FALSE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+
+    GetPlayer()->SetControlled(true, UNIT_STATE_STUNNED);
+    RequestLogout();
+    ASSERT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
     LogoutCancelPacketCapture::Clear();
 
     CancelLogout();
 
-    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_LOGOUT_CANCEL_ACK));
+    EXPECT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_STUNNED));
+    EXPECT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
     EXPECT_FALSE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
-    EXPECT_EQ(GetPlayer()->getStandState(), UNIT_STAND_STATE_SLEEP);
+
+    LogoutCancelPacketCapture::Clear();
+    GetPlayer()->SetControlled(false, UNIT_STATE_STUNNED);
+
+    EXPECT_FALSE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+}
+
+TEST_F(LogoutCancelControlTest, LogoutWhileConfusedStopsMovementAndResendsForceRootWhenConfuseEnds)
+{
+    GetPlayer()->SetControlled(true, UNIT_STATE_CONFUSED);
+    LogoutCancelPacketCapture::Clear();
+
+    RequestLogout();
+    ASSERT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    ASSERT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_TRUE(GetPlayer()->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_SPLINE_MOVE_ROOT));
+    EXPECT_EQ(GetPlayer()->getStandState(), UNIT_STAND_STATE_STAND);
+    EXPECT_TRUE(GetPlayer()->movespline->Finalized());
+
+    LogoutCancelPacketCapture::Clear();
+    GetPlayer()->GetMotionMaster()->UpdateMotion(1);
+    GetPlayer()->GetMotionMaster()->UpdateMotion(1500);
+
+    EXPECT_TRUE(GetPlayer()->movespline->Finalized());
+    EXPECT_FALSE(LogoutCancelPacketCapture::HasOpcode(SMSG_MONSTER_MOVE));
+
+    LogoutCancelPacketCapture::Clear();
+    GetPlayer()->SetControlled(false, UNIT_STATE_CONFUSED);
+
+    EXPECT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_CONFUSED));
+    EXPECT_FALSE(GetPlayer()->HasUnitFlag(UNIT_FLAG_CONFUSED));
+    EXPECT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_FALSE(GetPlayer()->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    EXPECT_EQ(LogoutCancelPacketCapture::CountOpcode(SMSG_FORCE_MOVE_ROOT), 1u);
+    EXPECT_FALSE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+
+    LogoutCancelPacketCapture::Clear();
+    CancelLogout();
+
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_LOGOUT_CANCEL_ACK));
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+    EXPECT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_FALSE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_FALSE(GetPlayer()->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+
+    // When a real root is already active, ending confuse must not send a second force root.
+    GetPlayer()->SetControlled(true, UNIT_STATE_ROOT);
+    GetPlayer()->SetControlled(true, UNIT_STATE_CONFUSED);
+    RequestLogout();
+    ASSERT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    LogoutCancelPacketCapture::Clear();
+
+    GetPlayer()->SetControlled(false, UNIT_STATE_CONFUSED);
+
+    EXPECT_FALSE(GetPlayer()->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    EXPECT_EQ(LogoutCancelPacketCapture::CountOpcode(SMSG_FORCE_MOVE_ROOT), 1u);
+
+    CancelLogout();
+    GetPlayer()->SetControlled(false, UNIT_STATE_ROOT);
+}
+
+TEST_F(LogoutCancelControlTest, CancelLogoutWhileConfusedResumesConfusedMovement)
+{
+    GetPlayer()->SetControlled(true, UNIT_STATE_CONFUSED);
+    LogoutCancelPacketCapture::Clear();
+
+    RequestLogout();
+    ASSERT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    ASSERT_TRUE(GetPlayer()->movespline->Finalized());
+
+    LogoutCancelPacketCapture::Clear();
+    GetPlayer()->GetMotionMaster()->UpdateMotion(1);
+    GetPlayer()->GetMotionMaster()->UpdateMotion(1500);
+
+    EXPECT_TRUE(GetPlayer()->movespline->Finalized());
+    EXPECT_FALSE(LogoutCancelPacketCapture::HasOpcode(SMSG_MONSTER_MOVE));
+
+    LogoutCancelPacketCapture::Clear();
+    CancelLogout();
+
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_LOGOUT_CANCEL_ACK));
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_SPLINE_MOVE_UNROOT));
+    EXPECT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_FALSE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_FALSE(GetPlayer()->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    EXPECT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_CONFUSED));
+    EXPECT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_CONFUSED));
+
+    LogoutCancelPacketCapture::Clear();
+    GetPlayer()->GetMotionMaster()->UpdateMotion(1);
+    GetPlayer()->GetMotionMaster()->UpdateMotion(1500);
+
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_MONSTER_MOVE));
+    EXPECT_FALSE(GetPlayer()->movespline->Finalized());
+
+    GetPlayer()->SetControlled(false, UNIT_STATE_CONFUSED);
+}
+
+TEST_F(LogoutCancelControlTest, LogoutWhileFearedStopsMovementAndResendsForceRootWhenFearEnds)
+{
+    TestCreature* enemy = CreateTestCreature(2, 12345, TEST_FACTION_HOSTILE_TO_ALL);
+
+    RequestLogout();
+    ASSERT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+
+    GetPlayer()->SetControlled(true, UNIT_STATE_FLEEING, enemy, true);
+    GetPlayer()->GetMotionMaster()->UpdateMotion(500);
+
+    EXPECT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_FLEEING));
+    EXPECT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_FLEEING_MOVE));
+
+    LogoutCancelPacketCapture::Clear();
+    GetPlayer()->SetControlled(false, UNIT_STATE_FLEEING);
+
+    EXPECT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_FLEEING));
+    EXPECT_FALSE(GetPlayer()->HasUnitFlag(UNIT_FLAG_FLEEING));
+    EXPECT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_FALSE(GetPlayer()->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    EXPECT_EQ(LogoutCancelPacketCapture::CountOpcode(SMSG_FORCE_MOVE_ROOT), 1u);
+    EXPECT_FALSE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+
+    LogoutCancelPacketCapture::Clear();
+    CancelLogout();
+
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_LOGOUT_CANCEL_ACK));
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+    EXPECT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_FALSE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+
+    GetPlayer()->SetControlled(true, UNIT_STATE_FLEEING, enemy, true);
+    LogoutCancelPacketCapture::Clear();
+
+    RequestLogout();
+    ASSERT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    ASSERT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_TRUE(GetPlayer()->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_SPLINE_MOVE_ROOT));
+
+    LogoutCancelPacketCapture::Clear();
+    GetPlayer()->SetControlled(false, UNIT_STATE_FLEEING);
+
+    EXPECT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_FALSE(GetPlayer()->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    EXPECT_EQ(LogoutCancelPacketCapture::CountOpcode(SMSG_FORCE_MOVE_ROOT), 1u);
+    EXPECT_FALSE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+
+    LogoutCancelPacketCapture::Clear();
+    CancelLogout();
+
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_LOGOUT_CANCEL_ACK));
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+    EXPECT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_FALSE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_FALSE(GetPlayer()->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+}
+
+TEST_F(LogoutCancelControlTest, SecondRefusedLogoutRequestReleasesLogoutHoldWithoutClearingRealRoot)
+{
+    RequestLogout();
+    ASSERT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    ASSERT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    ASSERT_EQ(GetPlayer()->getStandState(), UNIT_STAND_STATE_SIT);
+
+    GetPlayer()->SetControlled(true, UNIT_STATE_ROOT);
+    GetPlayer()->SetUnitFlag(UNIT_FLAG_IN_COMBAT);
+    LogoutCancelPacketCapture::Clear();
+
+    RequestLogout();
+
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_LOGOUT_RESPONSE));
+    EXPECT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_FALSE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_EQ(GetPlayer()->getStandState(), UNIT_STAND_STATE_STAND);
+    EXPECT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_ROOT));
+    EXPECT_FALSE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+
+    LogoutCancelPacketCapture::Clear();
+    GetPlayer()->SetControlled(false, UNIT_STATE_ROOT);
+
+    EXPECT_FALSE(GetPlayer()->HasUnitState(UNIT_STATE_ROOT));
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+}
+
+TEST_F(LogoutCancelControlTest, SecondAcceptedLogoutRequestDoesNotSendDuplicateRoot)
+{
+    RequestLogout();
+    ASSERT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    LogoutCancelPacketCapture::Clear();
+
+    RequestLogout();
+
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_LOGOUT_RESPONSE));
+    EXPECT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
+    EXPECT_TRUE(GetPlayer()->HasUnitFlag(UNIT_FLAG_STUNNED));
+    EXPECT_EQ(LogoutCancelPacketCapture::CountOpcode(SMSG_FORCE_MOVE_ROOT), 0u);
 }
 
 TEST_F(LogoutCancelControlTest, ResurrectionDuringLogoutKeepsLogoutRootUntilCancel)
@@ -263,4 +554,17 @@ TEST_F(LogoutCancelControlTest, ResurrectionDuringLogoutKeepsLogoutRootUntilCanc
 
     EXPECT_FALSE(GetPlayer()->IsImmobilizedState());
     EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_FORCE_MOVE_UNROOT));
+}
+
+TEST_F(LogoutCancelControlTest, AfkLogoutWithoutAreaEntryDoesNotTreatPositionAsSanctuary)
+{
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_AFK_PREVENT_LOGOUT)).WillByDefault(Return(1u));
+    GetPlayer()->SetZoneAndAreaForTest(0, 0);
+    GetPlayer()->SetPlayerFlag(PLAYER_FLAGS_AFK);
+    LogoutCancelPacketCapture::Clear();
+
+    RequestLogout();
+
+    EXPECT_TRUE(LogoutCancelPacketCapture::HasOpcode(SMSG_LOGOUT_RESPONSE));
+    EXPECT_TRUE(GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER));
 }

@@ -16,6 +16,7 @@
  */
 
 #include "ConditionScript.h"
+#include "ConditionMgr.h"
 #include "ScriptMgr.h"
 
 bool ScriptMgr::OnConditionCheck(Condition* condition, ConditionSourceInfo& sourceInfo)
