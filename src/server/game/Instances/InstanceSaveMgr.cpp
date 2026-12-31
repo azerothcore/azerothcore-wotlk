@@ -34,6 +34,7 @@
 #include "Transport.h"
 #include "World.h"
 #include "WorldConfig.h"
+#include "WorldSession.h"
 #include "WorldSessionMgr.h"
 
 uint16 InstanceSaveMgr::ResetTimeDelay[] = {3600, 900, 300, 60, 0};
