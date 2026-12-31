@@ -1,3 +1,16 @@
+## 18.0.0-dev.2 | Commit: [8e8c3209cdacca6de043133153b0b69eb301ee9b](https://github.com/azerothcore/azerothcore-wotlk/commit/8e8c3209cdacca6de043133153b0b69eb301ee9b)
+
+### Changed
+
+- `Chat.h` (through `ChatCommand.h` and `ChatCommandHelpers.h`) and `ReputationMgr.h` no longer include `Language.h`.
+- `AcoreStrings` now has the fixed underlying type `uint32`, so headers can forward-declare it with `enum AcoreStrings : uint32;`.
+- `ReputationRankStrIndex` is no longer `constexpr`. Its name, type and values are unchanged.
+
+### How to upgrade
+
+- If a file uses `LANG_*` texts or `BROADCAST_TEXT_*` ids and no longer compiles, add `#include "Language.h"` to it.
+- `ReputationRankStrIndex` can no longer be used in constant expressions (e.g. `static_assert` or a `constexpr` variable). Use the `LANG_REP_*` values directly there.
+
 ## 18.0.0-dev.1 | Commit: [5243c7827deeaceb1653cf355ccefd1993b0ea3b](https://github.com/azerothcore/azerothcore-wotlk/commit/5243c7827deeaceb1653cf355ccefd1993b0ea3b)
 
 ### Changed
