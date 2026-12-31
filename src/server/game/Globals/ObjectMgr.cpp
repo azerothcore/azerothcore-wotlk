@@ -7503,8 +7503,8 @@ void ObjectMgr::LoadAccessRequirements()
 
         _accessRequirementStore.clear();                                  // need for reload case
     }
-    //                                                               0       1            2           3          4            5
-    QueryResult access_template_result = WorldDatabase.Query("SELECT id, map_id, difficulty, min_level, max_level, min_avg_item_level FROM dungeon_access_template");
+    //                                                               0       1            2           3          4            5               6
+    QueryResult access_template_result = WorldDatabase.Query("SELECT id, map_id, difficulty, min_level, max_level, min_avg_item_level, failed_text FROM dungeon_access_template");
     if (!access_template_result)
     {
         LOG_WARN("server.loading", ">> Loaded 0 access requirement definitions. DB table `dungeon_access_template` is empty.");
@@ -7529,6 +7529,7 @@ void ObjectMgr::LoadAccessRequirements()
         ar->levelMin     = fields[3].Get<uint8>();
         ar->levelMax     = fields[4].Get<uint8>();
         ar->reqItemLevel = fields[5].Get<uint16>();
+        ar->failedText   = fields[6].Get<std::string>();
 
         //                                                                              0                 1               2                 3        4         6
         QueryResult progression_requirements_results = WorldDatabase.Query("SELECT requirement_type, requirement_id, requirement_note, faction, priority, leader_only FROM dungeon_access_requirements where dungeon_access_id = {}", dungeon_access_id);

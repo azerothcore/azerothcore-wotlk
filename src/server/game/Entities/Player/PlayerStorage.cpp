@@ -7126,7 +7126,10 @@ bool Player::Satisfy(DungeonProgressionRequirements const* ar, uint32 target_map
                     }
                     else if (LevelMin)
                     {
-                        GetSession()->SendAreaTriggerMessage(LANG_LEVEL_MINREQUIRED, LevelMin);
+                        if (!ar->failedText.empty())
+                            GetSession()->SendAreaTriggerMessage(ar->failedText);
+                        else
+                            GetSession()->SendAreaTriggerMessage(LANG_LEVEL_MINREQUIRED, LevelMin);
                     }
                     else if (ilvlRequirementNotMet)
                     {

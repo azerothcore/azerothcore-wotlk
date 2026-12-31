@@ -921,6 +921,7 @@ struct DungeonProgressionRequirements
     uint8  levelMin;
     uint8  levelMax;
     uint16 reqItemLevel;
+    std::string failedText;
     std::vector<ProgressionRequirement*> quests;
     std::vector<ProgressionRequirement*> items;
     std::vector<ProgressionRequirement*> achievements;
