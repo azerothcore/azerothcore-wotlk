@@ -694,7 +694,7 @@ public:
             else
             {
                 // Some experience might get lost on level up.
-                uint32 xp = uint32(quest->XPValue(charLevel) * sWorld->getRate(RATE_XP_QUEST));
+                uint32 xp = uint32(quest->XPValue(charLevel) * sWorld->getFloatConfig(RATE_XP_QUEST));
                 stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_XP_ACCUMULATIVE);
                 stmt->SetData(0, xp);
                 stmt->SetData(1, guid);

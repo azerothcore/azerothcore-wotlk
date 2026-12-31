@@ -759,14 +759,6 @@ struct EquipmentSet
 
 typedef std::map<uint32, EquipmentSet> EquipmentSets;
 
-struct SavedItem
-{
-    Item* item;
-    uint16 dstpos;
-
-    SavedItem(Item* _item, uint16 dstpos) : item(_item), dstpos(dstpos) {}
-};
-
 enum TransferAbortReason
 {
     TRANSFER_ABORT_NONE                     = 0x00,

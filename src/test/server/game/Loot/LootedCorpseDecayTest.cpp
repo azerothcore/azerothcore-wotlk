@@ -83,7 +83,7 @@ protected:
     void SetUp() override
     {
         IntegrationTestFixture::SetUp();
-        ON_CALL(*GetWorldMock(), getRate(RATE_CORPSE_DECAY_LOOTED)).WillByDefault(Return(0.5f));
+        ON_CALL(*GetWorldMock(), getFloatConfig(RATE_CORPSE_DECAY_LOOTED)).WillByDefault(Return(0.5f));
 
         Looter = CreateTestPlayer(9501, "Looter");
         Watcher = CreateTestPlayer(9502, "Watcher");
