@@ -1,3 +1,4 @@
+-- DB update 2026_12_31_16 -> 2026_12_31_17
 -- Lake Kum'uya, Borean Tundra: Loot Crazed Divers, Loot Crazed Hunters and Coldrock Clams
 
 -- Loot Crazed Diver

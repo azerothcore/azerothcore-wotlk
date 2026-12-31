@@ -1,3 +1,4 @@
+-- DB update 2026_12_31_17 -> 2026_12_31_18
 -- Coldrock Quarry (Borean Tundra), rebuilt from sniffs
 -- CreateObject 2: seen spawning there. 1: only seen standing there.
 

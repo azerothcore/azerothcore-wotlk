@@ -1,3 +1,4 @@
+-- DB update 2026_12_31_15 -> 2026_12_31_16
 -- Borean Tundra: Wooly Mammoth and Wooly Rhino herds, rebuilt from sniffs
 -- A Mammoth herd is 2 Wooly Mammoths and 3 Calves, a Rhino herd is a Matriarch and 4 Calves. One adult walks a fixed
 -- loop (most loops rest ~28 s at both ends) and the others roam around it; the whole herd joins a fight. Bulls spawn
