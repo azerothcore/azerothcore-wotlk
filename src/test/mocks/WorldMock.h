@@ -22,7 +22,6 @@
 #include "Duration.h"
 #include "IWorld.h"
 #include "Optional.h"
-#include "WorldConfig.h"
 #include "gmock/gmock.h"
 #include <ctime>
 #include <string>
@@ -35,10 +34,7 @@ inline void AddScripts() {}
 
 /// Matches every RATE_* option; they form one contiguous block in ServerConfigs.
 /// ON_CALL uses the last match, so set it after a getFloatConfig(_) default.
-inline auto AnyRate()
-{
-    return ::testing::AllOf(::testing::Ge(RATE_HEALTH), ::testing::Le(RATE_MISS_CHANCE_MULTIPLIER_TARGET_PLAYER));
-}
+::testing::Matcher<ServerConfigs> AnyRate();
 
 class WorldMock: public IWorld
 {
