@@ -306,6 +306,12 @@ requeue() {
             3) say "Everyone else: $((after - before)) re-run" ;; esac
         awk -F'\t' -v g="$group" '$1 == g { print "  " $5 }' "$DIR/order.tsv" | sort | uniq -c
     done
+    # Without an answer to the cancel, nobody can tell whether this script or someone else cancelled the run
+    awk 'FILENAME == ARGV[1] { sure[$1, $2, $3] = 1; next }
+        FILENAME == ARGV[2] { rerun[$1, $2] = 1; next }
+        (($1, $2) in rerun) && !(($1, $2, $3) in sure) {
+            print "Re-run, but GitHub never confirmed the cancel, so check it: https://github.com/" $1 "/actions/runs/" $2 }' \
+        "$DIR/accepted.ids" "$DIR/requeued.ids" "$DIR/open.ids"
     awk -F'\t' '$1 == "skip" { print "Not re-run, " $2 ": https://github.com/" $3 "/actions/runs/" $4 }' "$DIR/order.tsv"
     awk -F'\t' '$4 == "refused" { print "Not cancelled, GitHub refused: https://github.com/" $1 "/actions/runs/" $2 " " $5 }' \
         "$DIR/cancel-failed.tsv"
