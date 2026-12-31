@@ -985,6 +985,7 @@ bool SmartAIMgr::CheckUnusedActionParams(SmartScriptHolder const& e)
             case SMART_ACTION_MOVEMENT_PAUSE: return sizeof(SmartAction::move);
             case SMART_ACTION_MOVEMENT_RESUME: return sizeof(SmartAction::move);
             case SMART_ACTION_WORLD_SCRIPT: return sizeof(SmartAction::worldStateScript);
+            case SMART_ACTION_SET_WORLD_STATE_CONDITION: return sizeof(SmartAction::worldStateCondition);
             case SMART_ACTION_DISABLE_REWARD: return sizeof(SmartAction::reward);
             case SMART_ACTION_SET_ANIM_TIER: return sizeof(SmartAction::animTier);
             case SMART_ACTION_SET_GOSSIP_MENU: return sizeof(SmartAction::setGossipMenu);
@@ -2189,6 +2190,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_MOVEMENT_PAUSE:
         case SMART_ACTION_MOVEMENT_RESUME:
         case SMART_ACTION_WORLD_SCRIPT:
+        case SMART_ACTION_SET_WORLD_STATE_CONDITION:
         case SMART_ACTION_SET_GOSSIP_MENU:
         case SMART_ACTION_SUMMON_GAMEOBJECT_GROUP:
         case SMART_ACTION_SPAWN_SPAWNGROUP:

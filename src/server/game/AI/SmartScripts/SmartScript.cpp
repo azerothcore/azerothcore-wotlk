@@ -328,14 +328,17 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
             {
-                if (IsUnit(target))
+                if (target)
                 {
-                    if (e.action.sound.distance == 1)
+                    if (e.action.sound.radius)
+                        target->PlayRadiusSound(e.action.sound.sound, float(e.action.sound.radius));
+                    else if (e.action.sound.distance == 1)
                         target->PlayDistanceSound(e.action.sound.sound, e.action.sound.onlySelf ? target->ToPlayer() : nullptr);
                     else
                         target->PlayDirectSound(e.action.sound.sound, e.action.sound.onlySelf ? target->ToPlayer() : nullptr);
-                    LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_SOUND: target: {} ({}), sound: {}, onlyself: {}",
-                                   target->GetName(), target->GetGUID().ToString(), e.action.sound.sound, e.action.sound.onlySelf);
+
+                    LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_SOUND: target: {} ({}), sound: {}, onlyself: {}, radius: {}",
+                                   target->GetName(), target->GetGUID().ToString(), e.action.sound.sound, e.action.sound.onlySelf, e.action.sound.radius);
                 }
             }
             break;
@@ -3536,6 +3539,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_WORLD_SCRIPT:
         {
             sWorldState->HandleExternalEvent(static_cast<WorldStateEvent>(e.action.worldStateScript.eventId), e.action.worldStateScript.param);
+            break;
+        }
+        case SMART_ACTION_SET_WORLD_STATE_CONDITION:
+        {
+            sWorldState->HandleConditionStateChange(static_cast<WorldStateCondition>(e.action.worldStateCondition.conditionId), static_cast<WorldStateConditionState>(e.action.worldStateCondition.state));
             break;
         }
         case SMART_ACTION_DISABLE_REWARD:
