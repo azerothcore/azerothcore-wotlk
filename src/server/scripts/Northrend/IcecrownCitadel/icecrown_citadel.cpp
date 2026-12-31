@@ -4307,6 +4307,12 @@ private:
     SummonList _summons;
 };
 
+// Looks empty, but critters without a script are always passive
+struct npc_icc_flesh_eating_insect : public ScriptedAI
+{
+    npc_icc_flesh_eating_insect(Creature* creature) : ScriptedAI(creature) { }
+};
+
 class at_icc_gauntlet_event : public AreaTriggerScript
 {
 public:
@@ -4426,6 +4432,7 @@ void AddSC_icecrown_citadel()
     RegisterIcecrownCitadelCreatureAI(npc_icc_nerubar_broodkeeper);
     RegisterIcecrownCitadelCreatureAI(npc_icc_gauntlet_controller);
     RegisterIcecrownCitadelCreatureAI(npc_icc_putricades_trap);
+    RegisterIcecrownCitadelCreatureAI(npc_icc_flesh_eating_insect);
     new at_icc_gauntlet_event();
     new at_icc_putricide_trap();
     new at_icc_spire_frostwyrm();
