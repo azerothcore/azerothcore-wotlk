@@ -1,0 +1,355 @@
+#!/usr/bin/env bash
+# Puts the CI of azerothcore-wotlk's master first in the runner queue shared by the whole org:
+# cancels competing PR and module builds until master's jobs have started, then re-runs them,
+# AC members first. Needs only bash and an authenticated gh. See usage() below.
+
+set -uo pipefail
+
+ORG=azerothcore
+MAIN=$ORG/azerothcore-wotlk
+# Jobs that GitHub creates only after an earlier job of the same run passed: "workflow:job name prefix".
+# Until they exist they are in no queue, so re-run PRs get ahead of them unless --wait-e2e is given.
+FOLLOW_UP='nopch-build:e2e'
+POLL=${POLL:-20}
+STATE_ROOT=${XDG_STATE_HOME:-$HOME/.local/state}/ac-master-ci
+
+usage() {
+    cat <<'USAGE'
+Usage: prioritize-master-ci.sh <command> [options]
+
+  plan               Show what would be cancelled. Changes nothing.
+  run                Cancel, wait for master's jobs to start, then re-run what was cancelled.
+  requeue <dir>      Only the re-run step, for a "run" that was interrupted.
+
+Options for "run" and "requeue":
+  --me-first         Re-run your own PRs before those of the other AC members.
+Options for "run":
+  --wait-e2e         Also wait for the e2e jobs, which join the queue only after a master build passed.
+  --timeout <min>    Re-run the cancelled runs after this long even if master still waits (default 60).
+
+Never cancelled: master of azerothcore-wotlk, labeler and cleanup jobs, deploys, releases, and
+scheduled or manually started runs.
+USAGE
+}
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+count() { awk 'END { print NR }' "$1"; }
+
+# GET with retries: one network error must not read as "nothing is waiting"
+get() {
+    local try out
+    for try in 1 2 3; do
+        if out=$(gh api "$@" 2>/dev/null); then
+            [ -z "$out" ] || printf '%s\n' "$out"
+            return 0
+        fi
+        sleep "$try"
+    done
+    return 1
+}
+
+# Run a function in parallel, once per line of a file. xargs exits non-zero if any call failed.
+each() {
+    local jobs=$1 fn=$2 file=$3
+    [ -s "$file" ] || return 0
+    xargs -P "$jobs" -L 1 bash -c "$fn"' "$@"' _ < "$file"
+}
+
+# Columns: 1 repo, 2 id, 3 status, 4 event, 5 branch, 6 sha, 7 head owner, 8 actor, 9 created, 10 attempt, 11 name.
+# Re-runs are refused 30 days after a run was created, so older runs are left out.
+RUN_COLUMNS='[.repository.full_name, .id, .status, .event, (.head_branch // "-"), .head_sha,
+    (.head_repository.owner.login // "-"), (.actor.login // "-"), .created_at, .run_attempt, .name] | @tsv'
+ACTIVE_RUNS=".workflow_runs[] | select(.status != \"completed\")
+    | select((.created_at | fromdateiso8601) > now - 2505600) | $RUN_COLUMNS"
+
+list_repo() {
+    local status
+    if [ "$1" = "$MAIN" ]; then
+        for status in queued in_progress pending; do
+            get --paginate "repos/$1/actions/runs?status=$status&per_page=100" --jq "$ACTIVE_RUNS" || return 1
+        done
+    else
+        get "repos/$1/actions/runs?per_page=50" --jq "$ACTIVE_RUNS"
+    fi
+}
+
+# Competing runs: PR builds of every repo, and the builds of the modules
+competing() {
+    awk -F'\t' -v main="$MAIN" -v mod="$ORG/mod-" \
+        '$4 == "pull_request" || ($4 == "push" && $1 != main && index($1, mod) == 1)' "$1"
+}
+
+job_states() {
+    get --paginate "repos/$1/actions/runs/$2/jobs?per_page=100" \
+        --jq ".jobs[] | [\"$2\", .status, .started_at, .name] | @tsv"
+}
+
+# Prints "<jobs waiting> <runs whose follow-up jobs do not exist yet>"
+master_state() {
+    local status
+    for status in queued in_progress pending; do
+        get --paginate "repos/$MAIN/actions/runs?status=$status&branch=master&event=push&per_page=100" \
+            --jq "$ACTIVE_RUNS" || return 1
+    done | sort -u > "$DIR/master.tsv" || return 1
+    awk -F'\t' '{ print $1, $2 }' "$DIR/master.tsv" > "$DIR/master.ids"
+    each 8 job_states "$DIR/master.ids" > "$DIR/master.jobs" || return 1
+    awk -F'\t' -v follow="$FOLLOW_UP" '
+        BEGIN { split(follow, f, ":") }
+        FILENAME == ARGV[1] {
+            seen[$1] = 1
+            if ($2 != "in_progress" && $2 != "completed") waiting++
+            if (index($4, f[2]) == 1) has[$1] = 1
+            next
+        }
+        !($2 in seen) { waiting++ }
+        $11 == f[1] && !($2 in has) { missing++ }
+        END { print waiting + 0, missing + 0 }' "$DIR/master.jobs" "$DIR/master.tsv"
+}
+
+cancel_one() {
+    local err
+    if err=$(gh api -X POST "repos/$1/actions/runs/$2/cancel" 2>&1 >/dev/null); then
+        printf '%s\t%s\n' "$1" "$2" >> "$DIR/cancelled.ids"
+    else
+        printf '%s\t%s\t%s\n' "$1" "$2" "$err" >> "$DIR/cancel-failed.tsv"
+    fi
+}
+
+# Prints "<newest job start> <repo> <id> <jobs running>"
+running_jobs() {
+    job_states "$1" "$2" | awk -F'\t' -v repo="$1" -v id="$2" '
+        $2 == "in_progress" { n++; if ($3 > newest) newest = $3 }
+        END { if (n) print newest, repo, id, n }'
+}
+
+# Remember every run before it is cancelled, so that it can always be re-run
+cancel_file() {
+    local before after
+    touch "$DIR/cancelled.ids" "$DIR/cancel-failed.tsv"
+    before=$(count "$DIR/cancelled.ids")
+    each 6 cancel_one "$1"
+    after=$(count "$DIR/cancelled.ids")
+    CANCELLED=$((after - before))
+}
+
+refresh_active() {
+    each 16 list_repo "$1" > "$DIR/active.new"
+    local rc=$?
+    sort -u "$DIR/active.new" > "$DIR/active.tsv"
+    competing "$DIR/active.tsv" > "$DIR/competing.tsv"
+    # Skip what GitHub refused before
+    touch "$DIR/cancel-failed.tsv"
+    awk -F'\t' 'FILENAME == ARGV[1] { bad[$1, $2] = 1; next } !(($1, $2) in bad)' \
+        "$DIR/cancel-failed.tsv" "$DIR/competing.tsv" > "$DIR/todo.tsv"
+    cat "$DIR/todo.tsv" >> "$DIR/known.tsv"
+    return $rc
+}
+
+preflight() {
+    command -v gh > /dev/null || die "gh is not installed: https://cli.github.com"
+    ME=$(get user --jq .login) || die "gh is not logged in, run: gh auth login"
+    [ "$(get "user/memberships/orgs/$ORG" --jq .state)" = active ] \
+        || die "$ME is no active member of $ORG, or the token misses a scope, run: gh auth refresh -s read:org"
+    [ "$(get "repos/$MAIN" --jq .permissions.push)" = true ] || die "$ME has no write access to $MAIN"
+    get --paginate "orgs/$ORG/members?per_page=100" --jq '.[].login' > "$DIR/members" \
+        && [ -s "$DIR/members" ] || die "cannot read the member list of $ORG"
+}
+
+scan() {
+    say "Looking for active runs in all repos of $ORG..."
+    get --paginate "orgs/$ORG/repos?per_page=100" --jq '.[] | select(.archived == false) | .full_name' > "$DIR/repos" \
+        || die "cannot list the repos of $ORG"
+    refresh_active "$DIR/repos" || say "WARNING: some repos could not be read, their runs stay as they are"
+    # Later passes only look at the main repo and the repos that had something active
+    { say "$MAIN"; awk -F'\t' '{ print $1 }' "$DIR/active.tsv"; } | sort -u > "$DIR/busy"
+}
+
+show_plan() {
+    say "master: $WAITING job(s) waiting, $MISSING build(s) whose e2e jobs do not exist yet"
+    say "Competing runs:"
+    awk -F'\t' -v main="$MAIN" '{ print "  " ($1 == main ? "azerothcore-wotlk" : "other repos") ", " $3 }' \
+        "$DIR/todo.tsv" | sort | uniq -c
+    say "Left alone:"
+    awk -F'\t' 'FILENAME == ARGV[1] { c[$1, $2] = 1; next } !(($1, $2) in c) { print "  " $1 ", " $4 ", " $11 }' \
+        "$DIR/competing.tsv" "$DIR/active.tsv" | sort | uniq -c
+}
+
+# Cancel in two steps. Queued runs lose no work, so all of them go at once. If master still waits a
+# while later, stop running builds too, newest first and only as many as there are jobs waiting.
+free_runners() {
+    awk -F'\t' '$3 != "in_progress" { print $1, $2 }' "$DIR/todo.tsv" > "$DIR/batch"
+    if [ -s "$DIR/batch" ]; then
+        cancel_file "$DIR/batch"
+        say "  cancelled $CANCELLED queued run(s)"
+        [ "$CANCELLED" -eq 0 ] || return 0
+    fi
+    # Runners need some time to stop, so do not cancel more before the last batch had an effect
+    [ $((SECONDS - LAST_STOP)) -ge 60 ] || return 0
+    awk -F'\t' '$3 == "in_progress" { print $1, $2 }' "$DIR/todo.tsv" > "$DIR/running"
+    each 8 running_jobs "$DIR/running" | sort -r \
+        | awk -v need="$WAITING" 'got < need { print $2, $3; got += $4 }' > "$DIR/batch"
+    if [ -s "$DIR/batch" ]; then
+        cancel_file "$DIR/batch"
+        LAST_STOP=$SECONDS
+        say "  stopped $CANCELLED running build(s), the ones that started last"
+    fi
+}
+
+wait_for_master() {
+    local state
+    LAST_STOP=-60
+    while :; do
+        if state=$(master_state); then
+            WAITING=${state% *} MISSING=${state#* }
+            say "$(date +%H:%M:%S) master: $WAITING job(s) waiting, $MISSING build(s) whose e2e jobs do not exist yet"
+            if [ "$WAITING" -eq 0 ]; then
+                [ "$MISSING" -eq 0 ] || [ "$FOLLOW" = 0 ] && return 0
+            else
+                refresh_active "$DIR/busy"
+                free_runners
+            fi
+        else
+            say "$(date +%H:%M:%S) GitHub did not answer, trying again"
+        fi
+        if [ "$SECONDS" -ge "$LIMIT" ]; then
+            say "WARNING: master still waits after the time limit, re-running the cancelled runs anyway"
+            return 0
+        fi
+        sleep "$POLL"
+    done
+}
+
+# Prints the run as it is now, once the cancellation is through
+settled() {
+    local try line
+    for try in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        line=$(get "repos/$1/actions/runs/$2" --jq "[.status, (.conclusion // \"-\"), $RUN_COLUMNS_ARRAY] | flatten | @tsv") || return 1
+        case $line in completed*) break ;; esac
+        sleep 5
+    done
+    printf '%s\n' "$line"
+}
+RUN_COLUMNS_ARRAY=${RUN_COLUMNS% | @tsv}
+
+open_prs() {
+    get --paginate "repos/$1/pulls?state=open&per_page=100" \
+        --jq '.[] | [.base.repo.full_name, .head.ref, (.head.repo.owner.login // "-"), .head.sha, .user.login] | @tsv'
+}
+
+rerun_one() {
+    local err
+    # Only the cancelled and failed jobs: those that passed are kept
+    if err=$(gh api -X POST "repos/$1/actions/runs/$2/rerun-failed-jobs" 2>&1 >/dev/null); then
+        printf '%s\t%s\n' "$1" "$2" >> "$DIR/requeued.ids"
+    else
+        printf '%s\t%s\t%s\n' "$1" "$2" "$err" >> "$DIR/requeue-failed.tsv"
+    fi
+}
+
+requeue() {
+    local group before after
+    [ -s "$DIR/cancelled.ids" ] || { say "Nothing was cancelled, so there is nothing to re-run."; DONE=1; return 0; }
+    touch "$DIR/requeued.ids"; : > "$DIR/requeue-failed.tsv"
+    awk -F'\t' 'FILENAME == ARGV[1] { done[$1, $2] = 1; next } !(($1, $2) in done) && !s[$1, $2]++ { print $1, $2 }' \
+        "$DIR/requeued.ids" "$DIR/cancelled.ids" > "$DIR/open.ids"
+    say "Checking $(count "$DIR/open.ids") cancelled run(s)..."
+    each 12 settled "$DIR/open.ids" > "$DIR/settled.tsv" \
+        || say "WARNING: some runs could not be read, use \"requeue\" again for those"
+    awk '{ print $1 }' "$DIR/open.ids" | sort -u > "$DIR/pr.repos"
+    each 12 open_prs "$DIR/pr.repos" > "$DIR/prs.tsv" || die "cannot read the open PRs"
+
+    # settled.tsv is the run columns shifted by 2: status and conclusion come first.
+    # Output: group, created, repo, id, author / or "skip", reason, repo, id
+    awk -F'\t' -v OFS='\t' -v me="$ME" -v mefirst="$ME_FIRST" '
+        FILENAME == ARGV[1] { member[tolower($1)] = 1; next }
+        FILENAME == ARGV[2] { k = $1 SUBSEP $2 SUBSEP $3; sha[k] = $4; author[k] = $5; next }
+        FILENAME == ARGV[3] { if ($10 > attempt[$1, $2]) attempt[$1, $2] = $10; next }
+        {
+            k = $3 SUBSEP $7 SUBSEP $9; who = $10
+            if ($2 != "cancelled")                { print "skip", "not cancelled any more", $3, $4; next }
+            if ($12 != attempt[$3, $4])           { print "skip", "restarted by someone since", $3, $4; next }
+            if ($6 == "pull_request") {
+                if (!(k in sha))                  { print "skip", "PR is closed", $3, $4; next }
+                if (sha[k] != $8)                 { print "skip", "PR has newer commits", $3, $4; next }
+                who = author[k]
+            }
+            if (mefirst && who == me) g = 1; else g = (tolower(who) in member) ? 2 : 3
+            print g, $11, $3, $4, who
+        }' "$DIR/members" "$DIR/prs.tsv" "$DIR/known.tsv" "$DIR/settled.tsv" | sort > "$DIR/order.tsv"
+
+    for group in 1 2 3; do
+        awk -F'\t' -v g="$group" '$1 == g { print $3, $4 }' "$DIR/order.tsv" > "$DIR/batch"
+        [ -s "$DIR/batch" ] || continue
+        before=$(count "$DIR/requeued.ids")
+        each 4 rerun_one "$DIR/batch"
+        after=$(count "$DIR/requeued.ids")
+        case $group in 1) say "Your PRs: $((after - before)) re-run" ;; 2) say "AC members: $((after - before)) re-run" ;;
+            3) say "Everyone else: $((after - before)) re-run" ;; esac
+        awk -F'\t' -v g="$group" '$1 == g { print "  " $5 }' "$DIR/order.tsv" | sort | uniq -c
+    done
+    awk -F'\t' '$1 == "skip" { print "Not re-run, " $2 }' "$DIR/order.tsv" | sort | uniq -c
+    if [ -s "$DIR/requeue-failed.tsv" ]; then
+        say "FAILED to re-run:"; cat "$DIR/requeue-failed.tsv"
+        return 1
+    fi
+    [ "$(count "$DIR/settled.tsv")" -eq "$(count "$DIR/open.ids")" ] || return 1
+    DONE=1
+}
+
+on_exit() {
+    [ "$DONE" = 1 ] || [ ! -s "$DIR/cancelled.ids" ] && return
+    say ""
+    say "NOT FINISHED: cancelled runs still have to be re-run. Do that with:"
+    say "  bash \"$0\" requeue \"$DIR\""
+}
+
+COMMAND=${1:-}
+[ $# -eq 0 ] || shift
+case $COMMAND in
+    plan | run) DIR=$STATE_ROOT/$(date +%Y%m%d-%H%M%S)-$$ ;;
+    requeue)
+        [ $# -gt 0 ] && [ -f "$1/known.tsv" ] || die "requeue needs the folder that \"run\" printed"
+        DIR=$1; shift ;;
+    -h | --help | help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+esac
+ME_FIRST=0 FOLLOW=0 LIMIT=3600 DONE=0
+while [ $# -gt 0 ]; do
+    case $1 in
+        --me-first) ME_FIRST=1 ;;
+        --wait-e2e) FOLLOW=1 ;;
+        --timeout)
+            case ${2:-} in '' | *[!0-9]*) die "--timeout needs a number of minutes" ;; esac
+            LIMIT=$(($2 * 60)); shift ;;
+        *) die "unknown option: $1" ;;
+    esac
+    shift
+done
+
+mkdir -p "$DIR" || die "cannot create $DIR"
+export DIR MAIN ACTIVE_RUNS RUN_COLUMNS_ARRAY
+export -f get list_repo job_states cancel_one running_jobs settled open_prs rerun_one
+preflight
+
+case $COMMAND in
+    requeue)
+        trap on_exit EXIT
+        trap 'exit 130' INT TERM
+        requeue || exit 1 ;;
+    *)
+        STATE=$(master_state) || die "cannot read the runs of master"
+        WAITING=${STATE% *} MISSING=${STATE#* }
+        scan
+        show_plan
+        if [ "$COMMAND" = plan ]; then rm -rf "$DIR"; exit 0; fi
+        if [ "$WAITING" -eq 0 ] && { [ "$MISSING" -eq 0 ] || [ "$FOLLOW" = 0 ]; }; then
+            say "No job of master is waiting, so nothing was cancelled."
+            rm -rf "$DIR"; exit 0
+        fi
+        say "Record of this run: $DIR"
+        trap on_exit EXIT
+        trap 'exit 130' INT TERM
+        wait_for_master
+        requeue || exit 1 ;;
+esac
