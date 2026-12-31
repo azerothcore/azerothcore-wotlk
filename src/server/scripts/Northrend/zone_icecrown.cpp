@@ -3288,25 +3288,27 @@ private:
     {
         scheduler.CancelGroup(GROUP_COMBAT);
 
-        scheduler.Schedule(resumed ? 0s : 13s, GROUP_COMBAT, [this](TaskContext context)
+        // First casts are the sniffed ranges, without one late Whirlwind (32.4 seconds). Whirlwind and Heroic Leap never
+        // repeat in the sniffs, with up to 37.7 and 23 seconds of room: their repeats are a guess just past that.
+        scheduler.Schedule(resumed ? 0ms : 11300ms, resumed ? 12400ms : 13s, GROUP_COMBAT, [this](TaskContext context)
         {
             DoCastSelf(SPELL_WHIRLWIND);
-            context.Repeat(30s);
-        }).Schedule(resumed ? 0s : 10s, GROUP_COMBAT, [this](TaskContext context)
+            context.Repeat(40s);
+        }).Schedule(resumed ? 0ms : 25900ms, resumed ? 22500ms : 32400ms, GROUP_COMBAT, [this](TaskContext context)
         {
             DoCastVictim(SPELL_HEROIC_LEAP);
-            context.Repeat(10s);
-        }).Schedule(resumed ? 1700ms : 6500ms, GROUP_COMBAT, [this](TaskContext context)
+            context.Repeat(25s);
+        }).Schedule(resumed ? 0ms : 3200ms, resumed ? 9500ms : 13s, GROUP_COMBAT, [this](TaskContext context)
         {
             DoCastVictim(SPELL_FROSTBOLT);
-            context.Repeat(8s);
-        }).Schedule(resumed ? 8s : 7s, GROUP_COMBAT, [this](TaskContext context)
+            context.Repeat(16200ms, 24200ms);
+        }).Schedule(resumed ? 0ms : 5600ms, resumed ? 11300ms : 19300ms, GROUP_COMBAT, [this](TaskContext context)
         {
             if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
                 DoCast(target, SPELL_BLIZZARD);
 
-            context.Repeat(15s);
-        }).Schedule(resumed ? 6500ms : 9500ms, GROUP_COMBAT, [this](TaskContext context)
+            context.Repeat(19400ms, 24200ms);
+        }).Schedule(resumed ? 5600ms : 8s, resumed ? 6400ms : 22700ms, GROUP_COMBAT, [this](TaskContext context)
         {
             if (!_chillYelled)
             {
@@ -3350,8 +3352,8 @@ private:
         for (TempSummon* lichKing : summons)
             lichKing->AI()->DoAction(ACTION_START);
 
-        // He kneels to the Lich King and holds it until his salute (video from the era; the one sniff, a later
-        // client, stands him straight back up). On its own scheduler: the combat one waits out any cast.
+        // He kneels to the Lich King and holds it until his salute (video from the era; the sniffs, from a later
+        // client, stand him back up within a second). On its own scheduler: the combat one waits out any cast.
         _sceneScheduler.Schedule(2550ms, [this](TaskContext /*context*/)
         {
             FaceParticipant(DATA_LICH_KING);
@@ -3612,9 +3614,9 @@ private:
     void RunInterlude()
     {
         DoCastSelf(SPELL_ETHEREAL_TELEPORT, true);
-        Talk(SAY_LK_HONOR_GUARD, 7400ms);
-        Talk(SAY_LK_CONTINUE, 43050ms);
-        Talk(SAY_LK_FINISH_THEM, 49550ms);
+        Talk(SAY_LK_HONOR_GUARD, 6300ms);
+        Talk(SAY_LK_CONTINUE, 41950ms);
+        Talk(SAY_LK_FINISH_THEM, 48450ms);
 
         scheduler.Schedule(950ms, [this](TaskContext /*context*/)
         {
@@ -3625,51 +3627,51 @@ private:
                 vardmadra->AI()->DoAction(ACTION_VARDMADRA_KNEEL);
 
             NotifyHorn(ACTION_WATCHERS_TURN);
-        }).Schedule(13900ms, [this](TaskContext /*context*/)
+        }).Schedule(12800ms, [this](TaskContext /*context*/)
         {
             Talk(SAY_LK_VARDMADRA);
             me->GetMotionMaster()->MovePoint(POINT_LK_CONFRONT, LichKingConfrontPos, FORCED_MOVEMENT_WALK);
-        }).Schedule(23650ms, [this](TaskContext /*context*/)
+        }).Schedule(22550ms, [this](TaskContext /*context*/)
         {
             if (Creature* vardmadra = GetParticipant(DATA_VARDMADRA))
                 vardmadra->AI()->Talk(SAY_VARDMADRA_MY_LORD);
-        }).Schedule(26850ms, [this](TaskContext /*context*/)
+        }).Schedule(25750ms, [this](TaskContext /*context*/)
         {
             FaceParticipant(DATA_VARDMADRA);
             Talk(SAY_LK_DISGUISE);
-        }).Schedule(33350ms, [this](TaskContext /*context*/)
+        }).Schedule(32250ms, [this](TaskContext /*context*/)
         {
             if (Creature* vardmadra = GetParticipant(DATA_VARDMADRA))
                 DoCast(vardmadra, SPELL_LK_SPECIAL_2H, true);
-        }).Schedule(34550ms, [this](TaskContext /*context*/)
+        }).Schedule(33450ms, [this](TaskContext /*context*/)
         {
             if (Creature* vardmadra = GetParticipant(DATA_VARDMADRA))
                 vardmadra->AI()->DoAction(ACTION_VARDMADRA_REVEAL);
-        }).Schedule(38150ms, [this](TaskContext /*context*/)
+        }).Schedule(37050ms, [this](TaskContext /*context*/)
         {
             me->HandleEmoteCommand(EMOTE_ONESHOT_LAUGH);
             me->PlayDistanceSound(SOUND_LICH_KING_LAUGH);
-        }).Schedule(41450ms, [this](TaskContext /*context*/)
+        }).Schedule(40350ms, [this](TaskContext /*context*/)
         {
             FaceParticipant(DATA_BALARGARDE);
-        }).Schedule(46250ms, [this](TaskContext /*context*/)
+        }).Schedule(45150ms, [this](TaskContext /*context*/)
         {
             if (Creature* balargarde = GetParticipant(DATA_BALARGARDE))
                 balargarde->AI()->Talk(SAY_BALARGARDE_MY_LORD);
-        }).Schedule(52800ms, [this](TaskContext /*context*/)
+        }).Schedule(51700ms, [this](TaskContext /*context*/)
         {
             me->HandleEmoteCommand(EMOTE_ONESHOT_ROAR);
-        }).Schedule(56000ms, [this](TaskContext /*context*/)
+        }).Schedule(54900ms, [this](TaskContext /*context*/)
         {
             me->GetMotionMaster()->MovePoint(POINT_LK_RETURN, LichKingSpawnPos, FORCED_MOVEMENT_WALK);
-        }).Schedule(60800ms, [this](TaskContext /*context*/)
+        }).Schedule(59700ms, [this](TaskContext /*context*/)
         {
             if (Creature* nightswood = GetParticipant(DATA_NIGHTSWOOD))
                 nightswood->AI()->DoAction(ACTION_NIGHTSWOOD_WATCH);
 
             if (Creature* balargarde = GetParticipant(DATA_BALARGARDE))
                 balargarde->AI()->DoAction(ACTION_BALARGARDE_SALUTE);
-        }).Schedule(64s, [this](TaskContext /*context*/)
+        }).Schedule(62900ms, [this](TaskContext /*context*/)
         {
             if (Creature* balargarde = GetParticipant(DATA_BALARGARDE))
                 balargarde->AI()->DoAction(ACTION_BALARGARDE_RESUME);

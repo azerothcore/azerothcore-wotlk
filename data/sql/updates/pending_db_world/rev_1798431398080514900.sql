@@ -14,8 +14,6 @@ INSERT INTO `creature_summon_groups` (`summonerId`, `summonerType`, `groupId`, `
 -- Overthane Balargarde (Entry 31016)
 UPDATE `creature_template` SET `AIName` = '', `ScriptName` = 'npc_bansheesrevenge_overthane', `faction` = 1885, `unit_flags` = `unit_flags`|320, `VerifiedBuild` = 46902 WHERE (`entry` = 31016);
 
-UPDATE `creature_template` SET `ManaModifier` = 2 WHERE (`entry` = 31016);
-
 DELETE FROM `smart_scripts` WHERE (`entryorguid` = 31016) AND (`source_type` = 0);
 
 UPDATE `creature_template_addon` SET `auras` = '61081' WHERE (`entry` = 31016);
@@ -64,8 +62,6 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (3103006, 5, 7067.4746, 4300.5127, 892.5076, NULL, 0, 0, 1, 1, 0, 100, 0);
 -- Safirdrang (Entry 31050)
 UPDATE `creature_template` SET `ScriptName` = 'npc_bansheesrevenge_safirdrang', `speed_walk` = 6, `speed_run` = 3.14286, `unit_flags` = `unit_flags`|256, `VerifiedBuild` = 46902 WHERE (`entry` = 31050);
-
-UPDATE `creature_template` SET `ManaModifier` = 2 WHERE (`entry` = 31050);
 
 UPDATE `creature_template_addon` SET `bytes1` = 50331648 WHERE (`entry` = 31050);
 
