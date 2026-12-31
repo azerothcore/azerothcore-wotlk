@@ -1,3 +1,4 @@
+-- DB update 2026_12_31_07 -> 2026_12_31_08
 -- The Lost Mistwhisper Treasure (12575): remove the hidden event credit
 UPDATE `quest_template_addon` SET `SpecialFlags` = `SpecialFlags` & ~2 WHERE `ID` = 12575;
 

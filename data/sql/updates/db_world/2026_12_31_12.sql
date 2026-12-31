@@ -1,3 +1,4 @@
+-- DB update 2026_12_31_11 -> 2026_12_31_12
 --
 -- Terokkar Forest casters stood still when a cast failed, for example while silenced. SMARTCAST_COMBAT_MOVE (64) on
 -- their main spell makes them close to melee when a cast fails and replaces their range and mana movement rows.
