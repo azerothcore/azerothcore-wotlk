@@ -18,6 +18,7 @@
 #include "Cell.h"
 #include "CellImpl.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "GameObjectScript.h"
 #include "GridNotifiers.h"
 #include "MotionMaster.h"
@@ -1149,6 +1150,9 @@ class spell_oscillating_field : public SpellScript
 enum BloodmaulBrutebaneStout
 {
     SPELL_BLOODMAUL_INTOXICATION                = 35240,
+    SPELL_BLOODMAUL_BRUTEBANE_BREW_KILL_CREDIT  = 36421,
+
+    GO_BLOODMAUL_BREW                           = 184315,
 
     NPC_BLADESPIRE_BRUTE                        = 19995,
     NPC_BLADESPIRE_SHAMAN                       = 19998,
@@ -1163,8 +1167,7 @@ enum BloodmaulBrutebaneStout
     // Read by the SmartAI of the ogres
     DATA_BREW                                   = 1,
     DATA_BREW_PLACED                            = 1,
-    TARGET_LIST_BREW_OWNER                      = 1,
-    TARGET_LIST_BREW_TRIGGER                    = 2
+    TARGET_LIST_BREW_KEG                        = 1
 };
 
 struct npc_bloodmaul_brutebane_stout_trigger : public ScriptedAI
@@ -1173,10 +1176,19 @@ struct npc_bloodmaul_brutebane_stout_trigger : public ScriptedAI
 
     void IsSummonedBy(WorldObject* summoner) override
     {
-        scheduler.Schedule(1s, [this, summonerGuid = summoner->GetGUID()](TaskContext context)
+        scheduler.Schedule(0s, [this, summonerGuid = summoner->GetGUID()](TaskContext context)
         {
-            if (!LureClosestOgre(summonerGuid))
+            if (!LureClosestOgre())
+            {
                 context.Repeat(5s);
+                return;
+            }
+
+            // The credit does not wait for the ogre to arrive
+            if (Unit* brewOwner = ObjectAccessor::GetUnit(*me, summonerGuid))
+                DoCast(brewOwner, SPELL_BLOODMAUL_BRUTEBANE_BREW_KILL_CREDIT, true);
+
+            me->DespawnOrUnsummon();
         });
     }
 
@@ -1186,14 +1198,20 @@ struct npc_bloodmaul_brutebane_stout_trigger : public ScriptedAI
     }
 
 private:
-    bool LureClosestOgre(ObjectGuid const& summonerGuid)
+    bool LureClosestOgre()
     {
+        GameObject* keg = me->FindNearestGameObject(GO_BLOODMAUL_BREW, 5.0f);
+        if (!keg)
+            return false;
+
+        // Sniffed: ogres came from up to 42.7 yards, none from 43.8 or more. The search adds the combat reaches
+        float const range = 43.0f;
         std::list<Creature*> ogres;
         me->GetCreatureListWithEntryInGrid(ogres, { NPC_BLADESPIRE_BRUTE, NPC_BLADESPIRE_SHAMAN, NPC_BLADESPIRE_COOK, NPC_KORGAAH, NPC_MUGDORG,
-            NPC_GLUMDOR, NPC_DROGGAM, NPC_GORRDIM, NPC_BLADESPIRE_CHAMPION }, 30.0f);
-        ogres.remove_if([](Creature const* ogre)
+            NPC_GLUMDOR, NPC_DROGGAM, NPC_GORRDIM, NPC_BLADESPIRE_CHAMPION }, range);
+        ogres.remove_if([this, range](Creature const* ogre)
         {
-            return !ogre->IsAlive() || ogre->HasAura(SPELL_BLOODMAUL_INTOXICATION);
+            return !ogre->IsAlive() || !me->IsInDist(ogre, range) || ogre->HasAura(SPELL_BLOODMAUL_INTOXICATION);
         });
 
         if (ogres.empty())
@@ -1210,12 +1228,7 @@ private:
         if (!ogre->IsInCombat() && ogre->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_ACTIVE) == POINT_MOTION_TYPE)
             ogre->PauseMovement(0, MOTION_SLOT_ACTIVE);
 
-        ObjectVector brewOwner;
-        if (WorldObject* summoner = ObjectAccessor::GetWorldObject(*me, summonerGuid))
-            brewOwner.push_back(summoner);
-
-        ogreAI->GetScript()->StoreTargetList(brewOwner, TARGET_LIST_BREW_OWNER);
-        ogreAI->GetScript()->StoreTargetList({ me }, TARGET_LIST_BREW_TRIGGER);
+        ogreAI->GetScript()->StoreTargetList({ keg }, TARGET_LIST_BREW_KEG);
         ogreAI->SetData(DATA_BREW, DATA_BREW_PLACED, me);
         return true;
     }
