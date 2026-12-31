@@ -1812,7 +1812,10 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         AllowedLooterSet looters = item->GetAllowedLooters();
                         Item* _item = player->StoreNewItem(dest, roll->itemid, true, item->randomPropertyId, looters);
                         if (_item)
+                        {
+                            player->SendNewItem(_item, item->count, false, false, true);
                             sScriptMgr->OnPlayerGroupRollRewardItem(player, _item, item->count, NEED, roll);
+                        }
                         player->UpdateLootAchievements(item, roll->getLoot());
                     }
                     else
@@ -1893,7 +1896,10 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                             AllowedLooterSet looters = item->GetAllowedLooters();
                             Item* _item = player->StoreNewItem(dest, roll->itemid, true, item->randomPropertyId, looters);
                             if (_item)
+                            {
+                                player->SendNewItem(_item, item->count, false, false, true);
                                 sScriptMgr->OnPlayerGroupRollRewardItem(player, _item, item->count, GREED, roll);
+                            }
                             player->UpdateLootAchievements(item, roll->getLoot());
                         }
                         else
@@ -1922,22 +1928,28 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(roll->itemid);
                         player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CAST_SPELL, 13262); // Disenchant
 
-                        ItemPosCountVec dest;
-                        InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, roll->itemid, item->count);
+                        Loot loot;
+                        loot.FillLoot(pProto->DisenchantID, LootTemplates_Disenchant, player, true);
 
-                        if (msg == EQUIP_ERR_OK)
+                        uint32 maxSlot = loot.GetMaxSlotInLootFor(player);
+                        for (uint32 i = 0; i < maxSlot; ++i)
                         {
-                            player->AutoStoreLoot(pProto->DisenchantID, LootTemplates_Disenchant, true);
-                        }
-                        else
-                        {
-                            Loot loot;
-                            loot.FillLoot(pProto->DisenchantID, LootTemplates_Disenchant, player, true);
+                            LootItem* lootItem = loot.LootItemInSlot(i, player);
+                            if (!lootItem)
+                                continue;
 
-                            uint32 max_slot = loot.GetMaxSlotInLootFor(player);
-                            for(uint32 i = 0; i < max_slot; i++)
+                            // Check space per material so enchanting bags and partial stacks work
+                            ItemPosCountVec dest;
+                            InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest,
+                                lootItem->itemid, lootItem->count);
+                            if (msg == EQUIP_ERR_OK)
                             {
-                                LootItem* lootItem = loot.LootItemInSlot(i, player);
+                                Item* pItem = player->StoreNewItem(dest, lootItem->itemid, true,
+                                    lootItem->randomPropertyId);
+                                player->SendNewItem(pItem, lootItem->count, false, false, true);
+                            }
+                            else
+                            {
                                 player->SendEquipError(msg, nullptr, nullptr, lootItem->itemid);
                                 player->SendItemRetrievalMail(lootItem->itemid, lootItem->count);
                             }
