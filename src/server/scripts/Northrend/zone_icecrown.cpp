@@ -3289,7 +3289,8 @@ private:
         scheduler.CancelGroup(GROUP_COMBAT);
 
         // First casts are the sniffed ranges, without one late Whirlwind (32.4 seconds). Whirlwind and Heroic Leap never
-        // repeat in the sniffs, with up to 37.7 and 23 seconds of room: their repeats are a guess just past that.
+        // repeat in the sniffs, with up to 37.7 and 23 seconds of room: Whirlwind's repeat is a guess just past that,
+        // Heroic Leap's is the spell's own cooldown.
         scheduler.Schedule(resumed ? 0ms : 11300ms, resumed ? 12400ms : 13s, GROUP_COMBAT, [this](TaskContext context)
         {
             DoCastSelf(SPELL_WHIRLWIND);
@@ -3297,7 +3298,7 @@ private:
         }).Schedule(resumed ? 0ms : 25900ms, resumed ? 22500ms : 32400ms, GROUP_COMBAT, [this](TaskContext context)
         {
             DoCastVictim(SPELL_HEROIC_LEAP);
-            context.Repeat(25s);
+            context.Repeat(45s);
         }).Schedule(resumed ? 0ms : 3200ms, resumed ? 9500ms : 13s, GROUP_COMBAT, [this](TaskContext context)
         {
             DoCastVictim(SPELL_FROSTBOLT);
