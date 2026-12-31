@@ -128,7 +128,7 @@ public:
                     Talk(SAY_FRENZY);
                     Talk(EMOTE_FRENZY);
                     DoCastSelf(SPELL_FRENZY, true);
-                    context.Repeat(1min);
+                    context.Repeat(60s, 66s);
                 }
                 else
                     context.Repeat(30s);
