@@ -7,8 +7,12 @@ const check = (source, target) => [...mismatches(source, target, 'deDE')];
 test('allows reordering, escaped braces and literal percentages', () => {
   assert.deepEqual(check('{} {}', '{1} {0}'), []);
   assert.deepEqual(check('{{}} {}', '{{0}} {0}'), []);
+  assert.deepEqual(check('Quest {}', 'Quest {0} %{{}}s'), []);
+  assert.deepEqual(check('Quest {}', 'Quest {{{0}}}'), []);
   assert.deepEqual(check('{}% sure', '{}%ig sicher'), []);
   assert.deepEqual(check('100% sure', '100%sûr'), []);
+  assert.deepEqual(check('100% sure', '100 %sûr'), []);
+  assert.deepEqual(check('100% sure', '100\u202f%sûr'), []);
   assert.deepEqual(check('100% sure', '100%su\u0302r'), []);
   assert.deepEqual(check('100% free', '100%libre'), []);
   assert.deepEqual(check('100% sure', '100%ig sicher'), []);
@@ -20,6 +24,10 @@ test('reports missing, extra, repeated and old printf arguments', () => {
   assert.notDeepEqual(check('Quest', '{}'), check('Quest', '{0} {0}'));
   assert.notDeepEqual(check('{}', 'Quest'), check('{0} {0}', 'Quest'));
   assert.match(check('{} seconds', '{}%d秒')[0], /%d/);
+  assert.match(check('{} seconds', '{} %dms')[0], /%d/);
+  assert.match(check('Quest 1', 'Quest 1 %dms')[0], /%d/);
+  assert.match(check('Quest 1 %dms', 'Quest 1')[0], /%d/);
+  assert.match(check('Quest {}', 'Quest {0} {{%s}}')[0], /%s/);
   assert.match(check('{} seconds', '{}%lldms')[0], /%lld/);
   assert.match(check('Quest 1', 'Quest 1%lld')[0], /%lld/);
   assert.match(check('Quest {}', 'Quest %s')[0], /%s/);
