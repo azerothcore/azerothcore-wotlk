@@ -75,6 +75,7 @@ enum VolkhanEvents
     EVENT_CHECK_HEALTH                  = 2,
     EVENT_POSITION                      = 3,
     EVENT_MOVE_TO_ANVIL                 = 4,
+    EVENT_CONTINUE_TO_ANVIL             = 5,
 
     // Molten Golem
     EVENT_IMMOLATION_STRIKE             = 11,
@@ -190,7 +191,8 @@ struct boss_volkhan : public BossAI
         if (type != POINT_MOTION_TYPE)
             return;
 
-        if (id == POINT_ANVIL)
+        // Casting on the way stops him, and that is reported as an arrival too
+        if (id == POINT_ANVIL && me->IsInDist2d(&AnvilPos, 5.0f))
         {
             me->SetSpeed(MOVE_RUN, 1.2f, true);
             DoCastSelf(SPELL_TEMPER);
@@ -204,7 +206,8 @@ struct boss_volkhan : public BossAI
             me->SetControlled(true, UNIT_STATE_ROOT);
         }
         else
-            me->GetMotionMaster()->MovePoint(_pointId, _destination);
+            // A movement started from here is stopped as soon as this returns
+            events.ScheduleEvent(EVENT_CONTINUE_TO_ANVIL, 1ms);
     }
 
     void SpellHitTarget(Unit* /*who*/, SpellInfo const* spellInfo) override
@@ -268,6 +271,10 @@ struct boss_volkhan : public BossAI
             case EVENT_MOVE_TO_ANVIL:
                 GoToAnvil();
                 events.Repeat(randtime(30s, 36s));
+                return;
+            case EVENT_CONTINUE_TO_ANVIL:
+                GetNextPos();
+                me->GetMotionMaster()->MovePoint(_pointId, _destination);
                 return;
             case EVENT_POSITION:
                 if (me->GetDistance(1331.9f, -106.0f, 56.0f) > 95.0f)

@@ -25,6 +25,7 @@
 #include "Player.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <set>
 
 void WorldSession::HandleLfgJoinOpcode(WorldPackets::LFG::LFGJoin& packet)
 {
@@ -106,7 +107,7 @@ void WorldSession::HandleLfgSetCommentOpcode(WorldPacket&  recvData)
     LOG_DEBUG("network", "CMSG_LFG_SET_COMMENT [{}] comment: {}", guid.ToString(), comment);
 
     sLFGMgr->SetComment(GetPlayer()->GetGUID(), comment);
-    sLFGMgr->LfrSetComment(GetPlayer(), comment);
+    sLFGMgr->LfrSetComment(GetPlayer(), sLFGMgr->GetComment(GetPlayer()->GetGUID()));
 }
 
 void WorldSession::HandleLfgSetBootVoteOpcode(WorldPacket& recvData)
@@ -135,12 +136,14 @@ void WorldSession::HandleLfgPlayerLockInfoRequestOpcode(WorldPacket& /*recvData*
 
     // Get Random dungeons that can be done at a certain level and expansion
     uint8 level = GetPlayer()->GetLevel();
-    lfg::LfgDungeonSet const& randomDungeons =
+    lfg::LfgDungeonSet randomDungeons =
         sLFGMgr->GetRandomAndSeasonalDungeons(level, GetPlayer()->GetSession()->Expansion());
 
     // Get player locked Dungeons
     sLFGMgr->InitializeLockedDungeons(GetPlayer(), GetPlayer()->GetGroup()); // pussywizard
     lfg::LfgLockMap const& lock = sLFGMgr->GetLockedDungeons(guid);
+    // Do not offer random or seasonal dungeons that are locked for the player
+    std::erase_if(randomDungeons, [&lock](uint32 entry) { return lock.contains(entry); });
     uint32 rsize = uint32(randomDungeons.size());
     uint32 lsize = uint32(lock.size());
 
@@ -205,23 +208,27 @@ void WorldSession::HandleLfgPartyLockInfoRequestOpcode(WorldPacket&  /*recvData*
     LOG_DEBUG("network", "CMSG_LFG_PARTY_LOCK_INFO_REQUEST [{}]", guid.ToString());
 
     Group* group = GetPlayer()->GetGroup();
-    if (!group)
-        return;
+    // In a battleground or battlefield raid, the player's own party is kept in GetOriginalGroup()
+    if (group && (group->isBGGroup() || group->isBFGroup()))
+        group = GetPlayer()->GetOriginalGroup();
 
-    // Get the locked dungeons of the other party members
+    // Get the locked dungeons of the other party members; send an empty list when solo so old locks clear
     lfg::LfgLockPartyMap lockMap;
-    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    if (group)
     {
-        Player* plrg = itr->GetSource();
-        if (!plrg)
-            continue;
+        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        {
+            Player* plrg = itr->GetSource();
+            if (!plrg)
+                continue;
 
-        ObjectGuid pguid = plrg->GetGUID();
-        if (pguid == guid)
-            continue;
+            ObjectGuid pguid = plrg->GetGUID();
+            if (pguid == guid)
+                continue;
 
-        sLFGMgr->InitializeLockedDungeons(plrg, group); // pussywizard
-        lockMap[pguid] = sLFGMgr->GetLockedDungeons(pguid);
+            sLFGMgr->InitializeLockedDungeons(plrg, group); // pussywizard
+            lockMap[pguid] = sLFGMgr->GetLockedDungeons(pguid);
+        }
     }
 
     uint32 size = 0;

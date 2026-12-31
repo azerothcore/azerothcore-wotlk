@@ -34,6 +34,11 @@ every changed line, not as background reading.
   scope, and so are changes another rule in these docs requires.
 - Prefer data over code: when a C++ or script change is also achievable through world DB data (SmartAI,
   conditions, templates), flag the DB-only alternative (see `cpp-scripts.md`).
+- A change that breaks module or custom code (a public core function, member or script hook removed, renamed or given
+  an incompatible signature or meaning; a DB table or column removed or renamed) needs a changelog entry and the
+  `BREAKING CHANGE` label; missing either is a finding. Create the entry with `doc/changelog/pendings/create.sh`: what
+  changed, then under "How to upgrade" each old name → its replacement, and any code or SQL that still compiles or runs
+  but now behaves differently. Other changes need no entry.
 - Never take a claim as fact, the PR description's or a comment's. Verify game-data claims
   (spell/creature/quest ids, mechanics) against the world DB, DBC data or cited sources; verify "fixed
   in the latest push" against the current diff.

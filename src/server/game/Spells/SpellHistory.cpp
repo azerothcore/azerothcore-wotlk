@@ -979,7 +979,8 @@ uint32 SpellHistory::GetRemainingGlobalCooldown(SpellInfo const* spellInfo) cons
     return uint32(std::chrono::duration_cast<std::chrono::milliseconds>(itr->second - now).count());
 }
 
-void SpellHistory::AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration, Optional<Clock::time_point> earliestStart /*= {}*/)
+SpellHistory::Clock::time_point SpellHistory::AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration,
+    Optional<Clock::time_point> earliestStart /*= {}*/)
 {
     Clock::time_point start = GameTime::GetSystemTime();
 
@@ -994,7 +995,16 @@ void SpellHistory::AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration
             start = itr->second;
     }
 
-    _globalCooldowns[spellInfo->StartRecoveryCategory] = start + std::chrono::duration_cast<Clock::duration>(std::chrono::milliseconds(duration));
+    Clock::time_point const end = start + std::chrono::duration_cast<Clock::duration>(
+        std::chrono::milliseconds(duration));
+    _globalCooldowns[spellInfo->StartRecoveryCategory] = end;
+    return end;
+}
+
+SpellHistory::Clock::time_point SpellHistory::GetGlobalCooldownEnd(SpellInfo const* spellInfo) const
+{
+    auto itr = _globalCooldowns.find(spellInfo->StartRecoveryCategory);
+    return itr != _globalCooldowns.end() ? itr->second : Clock::time_point();
 }
 
 void SpellHistory::CancelGlobalCooldown(SpellInfo const* spellInfo)

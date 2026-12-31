@@ -38,9 +38,11 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "TC9Sidecar.h"
+#include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "Util.h"
 #include "World.h"
@@ -1402,7 +1404,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
                 r->totalPlayersRolling++;
 
                 RollVote vote = NOT_EMITED_YET;
-                if (!CanRollOnItem(*i, member, loot, itemSlot))
+                if (member->GetPassOnGroupLoot() || !CanRollOnItem(*i, member, loot, itemSlot))
                 {
                     vote = PASS;
                     ++r->totalPass;
@@ -1710,20 +1712,37 @@ void Group::RemovePlayerFromRolls(ObjectGuid guid)
             continue;
         }
 
-        if (itr2->second == GREED || itr2->second == DISENCHANT)
-            --roll->totalGreed;
-        else if (itr2->second == NEED)
-            --roll->totalNeed;
-        else if (itr2->second == PASS)
-            --roll->totalPass;
-
-        if (itr2->second != NOT_VALID)
-            --roll->totalPlayersRolling;
-
-        roll->playerVote.erase(itr2);
-
         Loot* loot = roll->getLoot();
         bool const hasItems = loot && (!loot->items.empty() || !loot->quest_items.empty());
+
+        // Keep the leaver in the roll as passed so the end of the roll still reaches them
+        switch (itr2->second)
+        {
+            case NOT_EMITED_YET:
+                itr2->second = PASS;
+                ++roll->totalPass;
+                if (hasItems)
+                    SendLootRoll(roll->lootedGUID, guid, 128, ROLL_PASS, *roll);
+
+                break;
+            case NEED:
+                --roll->totalNeed;
+                itr2->second = PASS;
+                ++roll->totalPass;
+                break;
+            case GREED:
+            case DISENCHANT:
+                --roll->totalGreed;
+                itr2->second = PASS;
+                ++roll->totalPass;
+                break;
+            case PASS:
+                break;
+            case NOT_VALID:
+                ++it;
+                continue;
+        }
+
         if (!loot || (hasItems && roll->totalPass + roll->totalNeed + roll->totalGreed >= roll->totalPlayersRolling))
         {
             CountTheRoll(it);
@@ -1794,7 +1813,10 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         AllowedLooterSet looters = item->GetAllowedLooters();
                         Item* _item = player->StoreNewItem(dest, roll->itemid, true, item->randomPropertyId, looters);
                         if (_item)
+                        {
+                            player->SendNewItem(_item, item->count, false, false, true);
                             sScriptMgr->OnPlayerGroupRollRewardItem(player, _item, item->count, NEED, roll);
+                        }
                         player->UpdateLootAchievements(item, roll->getLoot());
                     }
                     else
@@ -1875,7 +1897,10 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                             AllowedLooterSet looters = item->GetAllowedLooters();
                             Item* _item = player->StoreNewItem(dest, roll->itemid, true, item->randomPropertyId, looters);
                             if (_item)
+                            {
+                                player->SendNewItem(_item, item->count, false, false, true);
                                 sScriptMgr->OnPlayerGroupRollRewardItem(player, _item, item->count, GREED, roll);
+                            }
                             player->UpdateLootAchievements(item, roll->getLoot());
                         }
                         else
@@ -1904,22 +1929,28 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(roll->itemid);
                         player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CAST_SPELL, 13262); // Disenchant
 
-                        ItemPosCountVec dest;
-                        InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, roll->itemid, item->count);
+                        Loot loot;
+                        loot.FillLoot(pProto->DisenchantID, LootTemplates_Disenchant, player, true);
 
-                        if (msg == EQUIP_ERR_OK)
+                        uint32 maxSlot = loot.GetMaxSlotInLootFor(player);
+                        for (uint32 i = 0; i < maxSlot; ++i)
                         {
-                            player->AutoStoreLoot(pProto->DisenchantID, LootTemplates_Disenchant, true);
-                        }
-                        else
-                        {
-                            Loot loot;
-                            loot.FillLoot(pProto->DisenchantID, LootTemplates_Disenchant, player, true);
+                            LootItem* lootItem = loot.LootItemInSlot(i, player);
+                            if (!lootItem)
+                                continue;
 
-                            uint32 max_slot = loot.GetMaxSlotInLootFor(player);
-                            for(uint32 i = 0; i < max_slot; i++)
+                            // Check space per material so enchanting bags and partial stacks work
+                            ItemPosCountVec dest;
+                            InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest,
+                                lootItem->itemid, lootItem->count);
+                            if (msg == EQUIP_ERR_OK)
                             {
-                                LootItem* lootItem = loot.LootItemInSlot(i, player);
+                                Item* pItem = player->StoreNewItem(dest, lootItem->itemid, true,
+                                    lootItem->randomPropertyId);
+                                player->SendNewItem(pItem, lootItem->count, false, false, true);
+                            }
+                            else
+                            {
                                 player->SendEquipError(msg, nullptr, nullptr, lootItem->itemid);
                                 player->SendItemRetrievalMail(lootItem->itemid, lootItem->count);
                             }
@@ -2703,7 +2734,7 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
     {
         for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
             if (Player* member = itr->GetSource())
-                member->CancelSummonTo(save->GetMapId(), save->GetInstanceId());
+                member->GetMovementMgr().CancelSummonTo(save->GetMapId(), save->GetInstanceId());
     };
 
     switch (method)

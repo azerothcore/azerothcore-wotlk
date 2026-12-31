@@ -99,28 +99,28 @@ uint32 Acore::XP::Gain(Player* player, Unit* unit, bool isBattleGround /*= false
             switch (player->GetMapId())
             {
                 case MAP_ALTERAC_VALLEY:
-                    xpMod *= sWorld->getRate(RATE_XP_BG_KILL_AV);
+                    xpMod *= sWorld->getFloatConfig(RATE_XP_BG_KILL_AV);
                     break;
                 case MAP_WARSONG_GULCH:
-                    xpMod *= sWorld->getRate(RATE_XP_BG_KILL_WSG);
+                    xpMod *= sWorld->getFloatConfig(RATE_XP_BG_KILL_WSG);
                     break;
                 case MAP_ARATHI_BASIN:
-                    xpMod *= sWorld->getRate(RATE_XP_BG_KILL_AB);
+                    xpMod *= sWorld->getFloatConfig(RATE_XP_BG_KILL_AB);
                     break;
                 case MAP_EYE_OF_THE_STORM:
-                    xpMod *= sWorld->getRate(RATE_XP_BG_KILL_EOTS);
+                    xpMod *= sWorld->getFloatConfig(RATE_XP_BG_KILL_EOTS);
                     break;
                 case MAP_STRAND_OF_THE_ANCIENTS:
-                    xpMod *= sWorld->getRate(RATE_XP_BG_KILL_SOTA);
+                    xpMod *= sWorld->getFloatConfig(RATE_XP_BG_KILL_SOTA);
                     break;
                 case MAP_ISLE_OF_CONQUEST:
-                    xpMod *= sWorld->getRate(RATE_XP_BG_KILL_IC);
+                    xpMod *= sWorld->getFloatConfig(RATE_XP_BG_KILL_IC);
                     break;
             }
         }
         else
         {
-            xpMod *= sWorld->getRate(RATE_XP_KILL);
+            xpMod *= sWorld->getFloatConfig(RATE_XP_KILL);
         }
 
         // if players dealt less than 50% of the damage and were credited anyway (due to CREATURE_FLAG_EXTRA_NO_PLAYER_DAMAGE_REQ), scale XP gained appropriately (linear scaling)

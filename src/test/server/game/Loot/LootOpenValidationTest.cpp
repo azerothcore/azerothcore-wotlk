@@ -15,13 +15,15 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "IntegrationTestFixture.h"
+// Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <vector>
 
 namespace
@@ -90,7 +92,7 @@ protected:
         Looter = CreateTestPlayer(9301, "Looter");
         Looter->SetName("Looter");
         Looter->Relocate(0.0f, 0.0f, 10.0f, 0.0f);
-        Looter->SetFallInformation(0, 10.0f);
+        Looter->GetMovementMgr().SetFallInformation(0, 10.0f);
         ObjectAccessor::AddObject<Player>(Looter);
 
         OtherUnit = CreateTestCreature(9402, 299, TEST_FACTION_HOSTILE_TO_ALL);
@@ -248,9 +250,9 @@ TEST_F(LootOpenValidationTest, FallingFarFlagPlayerCannotOpenLoot)
 // cppcheck-suppress syntaxError
 TEST_F(LootOpenValidationTest, LoweredHeightWithoutFallingFlagStillOpensLoot)
 {
-    // Simulates standing on a descending transport or right after a vehicle exit where m_lastFallZ
+    // Simulates standing on a descending transport or right after a vehicle exit where the stored fall height
     // is still above the player's Z without MOVEMENTFLAG_FALLING set.
-    Looter->SetFallInformation(100, 50.0f);
+    Looter->GetMovementMgr().SetFallInformation(100, 50.0f);
 
     SendOpenLoot();
 
