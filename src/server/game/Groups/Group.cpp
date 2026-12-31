@@ -38,7 +38,6 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "TC9Sidecar.h"
@@ -2721,7 +2720,7 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
     {
         for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
             if (Player* member = itr->GetSource())
-                member->GetMovementMgr().CancelSummonTo(save->GetMapId(), save->GetInstanceId());
+                member->CancelSummonTo(save->GetMapId(), save->GetInstanceId());
     };
 
     switch (method)

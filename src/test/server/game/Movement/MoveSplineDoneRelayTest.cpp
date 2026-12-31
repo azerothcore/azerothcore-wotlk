@@ -19,7 +19,6 @@
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "Opcodes.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptDefines/ServerScript.h"
 #include "Timer.h"
 #include "WorldPacket.h"
@@ -116,7 +115,7 @@ namespace
             else
                 init.SetTransportExit();
             init.Launch();
-            Mover->GetMovementMgr().SetExpectingChangeTransport(true);
+            Mover->SetExpectingChangeTransport(true);
         }
 
         // CMSG_MOVE_SPLINE_DONE as the client sends it: packed mover guid, movement info, spline id. A passenger
@@ -202,7 +201,7 @@ TEST_F(MoveSplineDoneRelayTest, UnrootRelayNamesTheMover)
     LaunchTransportChangeSpline();
     SendSplineDone(Mover->movespline->GetId());
 
-    EXPECT_FALSE(Mover->GetMovementMgr().IsExpectingChangeTransport());
+    EXPECT_FALSE(Mover->IsExpectingChangeTransport());
     ExpectRelayAboutMover(MSG_MOVE_UNROOT);
 }
 
@@ -214,7 +213,7 @@ TEST_F(MoveSplineDoneRelayTest, PassengerRootRelayNamesTheMover)
     ASSERT_FALSE(Mover->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
     SendSplineDone(Mover->movespline->GetId(), SplineEnd, &SeatOffset);
 
-    EXPECT_FALSE(Mover->GetMovementMgr().IsExpectingChangeTransport());
+    EXPECT_FALSE(Mover->IsExpectingChangeTransport());
     ExpectRelayAboutMover(MSG_MOVE_ROOT, &SeatOffset);
 }
 
@@ -233,7 +232,7 @@ TEST_F(MoveSplineDoneRelayTest, OtherSplineRelaysNothing)
     LaunchTransportChangeSpline();
     SendSplineDone(Mover->movespline->GetId() + 1);
 
-    EXPECT_TRUE(Mover->GetMovementMgr().IsExpectingChangeTransport());
+    EXPECT_TRUE(Mover->IsExpectingChangeTransport());
     EXPECT_TRUE(MoveRootRelayCapture::Sent.empty());
 }
 
@@ -243,7 +242,7 @@ TEST_F(MoveSplineDoneRelayTest, InvalidPositionRelaysNothing)
     LaunchTransportChangeSpline();
     SendSplineDone(Mover->movespline->GetId(), InvalidEnd);
 
-    EXPECT_FALSE(Mover->GetMovementMgr().IsExpectingChangeTransport());
+    EXPECT_FALSE(Mover->IsExpectingChangeTransport());
     EXPECT_TRUE(MoveRootRelayCapture::Sent.empty());
 }
 
@@ -253,6 +252,6 @@ TEST_F(MoveSplineDoneRelayTest, InvalidSeatOffsetRelaysNothing)
     LaunchTransportChangeSpline();
     SendSplineDone(Mover->movespline->GetId(), SplineEnd, &InvalidSeatOffset);
 
-    EXPECT_FALSE(Mover->GetMovementMgr().IsExpectingChangeTransport());
+    EXPECT_FALSE(Mover->IsExpectingChangeTransport());
     EXPECT_TRUE(MoveRootRelayCapture::Sent.empty());
 }

@@ -22,7 +22,6 @@
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "RBAC.h"
 #include "TicketMgr.h"
 #include "Transport.h"
@@ -87,9 +86,9 @@ public:
         }
         // save only in non-flight case
         else
-            player->GetMovementMgr().SaveRecallPosition();
+            player->SaveRecallPosition();
 
-        player->GetMovementMgr().TeleportTo({ mapId, pos });
+        player->TeleportTo({ mapId, pos });
         return true;
     }
 
@@ -144,7 +143,7 @@ public:
             player->CleanupAfterTaxiFlight();
         }
         else
-            player->GetMovementMgr().SaveRecallPosition();
+            player->SaveRecallPosition();
 
         if (Transport* oldTransport = player->GetTransport())
             oldTransport->RemovePassenger(player, true);
@@ -167,7 +166,7 @@ public:
 
         transport->AddPassenger(player, false);
 
-        player->GetMovementMgr().TeleportTo(transport->GetMapId(), worldX, worldY, worldZ, worldO, TELE_TO_NOT_LEAVE_TRANSPORT);
+        player->TeleportTo(transport->GetMapId(), worldX, worldY, worldZ, worldO, TELE_TO_NOT_LEAVE_TRANSPORT);
         return true;
     }
 
@@ -310,9 +309,9 @@ public:
         }
         // save only in non-flight case
         else
-            player->GetMovementMgr().SaveRecallPosition();
+            player->SaveRecallPosition();
 
-        player->GetMovementMgr().TeleportTo(gy->Map, gy->x, gy->y, gy->z, player->GetOrientation());
+        player->TeleportTo(gy->Map, gy->x, gy->y, gy->z, player->GetOrientation());
         return true;
     }
 
@@ -340,12 +339,12 @@ public:
         }
         // save only in non-flight case
         else
-            player->GetMovementMgr().SaveRecallPosition();
+            player->SaveRecallPosition();
 
         Map const* map = sMapMgr->CreateBaseMap(mapId);
         float z = std::max(map->GetHeight(x, y, MAX_HEIGHT), map->GetWaterLevel(x, y));
 
-        player->GetMovementMgr().TeleportTo(mapId, x, y, z, player->GetOrientation());
+        player->TeleportTo(mapId, x, y, z, player->GetOrientation());
         return true;
     }
 
@@ -414,11 +413,11 @@ public:
         }
         // save only in non-flight case
         else
-            player->GetMovementMgr().SaveRecallPosition();
+            player->SaveRecallPosition();
 
         float z = std::max(map->GetHeight(x, y, MAX_HEIGHT), map->GetWaterLevel(x, y));
 
-        player->GetMovementMgr().TeleportTo(zoneEntry->mapid, x, y, z, player->GetOrientation());
+        player->TeleportTo(zoneEntry->mapid, x, y, z, player->GetOrientation());
         return true;
     }
 
@@ -512,7 +511,7 @@ public:
         }
         // save only in non-flight case
         else
-            player->GetMovementMgr().SaveRecallPosition();
+            player->SaveRecallPosition();
 
         ticket->TeleportTo(player);
         return true;

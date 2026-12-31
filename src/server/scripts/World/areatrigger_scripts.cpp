@@ -19,7 +19,6 @@
 #include "GameTime.h"
 #include "ObjectMgr.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptedCreature.h"
 
 /*######
@@ -198,7 +197,7 @@ public:
                 return false;
         }
 
-        player->GetMovementMgr().TeleportTo(pPosition);
+        player->TeleportTo(pPosition);
 
         return false;
     }

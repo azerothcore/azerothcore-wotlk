@@ -22,7 +22,6 @@
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldSession.h"
@@ -115,7 +114,7 @@ void WorldSession::HandleCommentatorEnterInstanceOpcode(WorldPackets::Commentato
     // Join next to a participant, like .spect spectate does.
     for (auto const& [guid, member] : bg->GetPlayers())
     {
-        if (!member || !member->IsInWorld() || member->GetMovementMgr().IsBeingTeleported())
+        if (!member || !member->IsInWorld() || member->IsBeingTeleported())
             continue;
 
         ChatHandler handler(this);
@@ -133,5 +132,5 @@ void WorldSession::HandleCommentatorExitInstanceOpcode(WorldPackets::Commentator
     if (!player->IsSpectator() || !player->FindMap() || !player->FindMap()->IsBattleArena())
         return;
 
-    player->GetMovementMgr().TeleportToEntryPoint();
+    player->TeleportToEntryPoint();
 }

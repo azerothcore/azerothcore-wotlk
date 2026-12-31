@@ -27,7 +27,6 @@
 #include "MapReference.h"
 #include "ObjectMgr.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
 #include "Vehicle.h"
@@ -384,7 +383,7 @@ void MotionTransport::RemovePassenger(WorldObject* passenger, bool withAll)
         if (Player* plr = passenger->ToPlayer())
         {
             sScriptMgr->OnRemovePassenger(ToTransport(), plr);
-            plr->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), plr->GetPositionZ());
+            plr->SetFallInformation(GameTime::GetGameTime().count(), plr->GetPositionZ());
         }
 
         if (withAll)
@@ -701,11 +700,11 @@ void MotionTransport::DelayedTeleportTransport()
                                 {
                                     passenger->ExitVehicle();
                                     AddPassenger(passenger, true);
-                                    if (!passenger->GetMovementMgr().TeleportTo(newMapId, destX, destY, destZ, destO, TELE_TO_NOT_LEAVE_TRANSPORT))
+                                    if (!passenger->TeleportTo(newMapId, destX, destY, destZ, destO, TELE_TO_NOT_LEAVE_TRANSPORT))
                                         _passengers.erase(passenger);
                                 }
 
-                    if (!player->GetMovementMgr().TeleportTo(newMapId, destX, destY, destZ, destO, TELE_TO_NOT_LEAVE_TRANSPORT))
+                    if (!player->TeleportTo(newMapId, destX, destY, destZ, destO, TELE_TO_NOT_LEAVE_TRANSPORT))
                         _passengers.erase(obj);
                 }
                 break;
@@ -1111,7 +1110,7 @@ void StaticTransport::UpdatePassengerPositions()
                 if (passenger->IsInWorld())
                 {
                     GetMap()->PlayerRelocation(passenger->ToPlayer(), x, y, z, o);
-                    passenger->ToPlayer()->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), z);
+                    passenger->ToPlayer()->SetFallInformation(GameTime::GetGameTime().count(), z);
                 }
                 break;
             case TYPEID_GAMEOBJECT:
@@ -1157,7 +1156,7 @@ void StaticTransport::RemovePassenger(WorldObject* passenger, bool withAll)
         if (Player* plr = passenger->ToPlayer())
         {
             sScriptMgr->OnRemovePassenger(ToTransport(), plr);
-            plr->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), plr->GetPositionZ());
+            plr->SetFallInformation(GameTime::GetGameTime().count(), plr->GetPositionZ());
         }
 
         if (withAll)

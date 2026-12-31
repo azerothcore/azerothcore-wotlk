@@ -27,7 +27,6 @@
 #include "Opcodes.h"
 #include "PassiveAI.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "QuestDef.h"
 #include "QuestPackets.h"
 #include "ScriptDefines/ServerScript.h"
@@ -139,7 +138,7 @@ protected:
         TestPlayer* p = CreateTestPlayer(guidLow, name);
         p->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
         p->SetLevel(level);
-        p->GetMovementMgr().SetSemaphoreTeleportFar(1); // RewardQuest saves the player: a teleport delays it
+        p->SetSemaphoreTeleportFar(1); // RewardQuest saves the player: a teleport delays it
         ObjectAccessor::AddObject<Player>(p);
         Players.push_back(p);
         return p;

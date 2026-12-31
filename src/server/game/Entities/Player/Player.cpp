@@ -1508,6 +1508,286 @@ bool Player::IsFalling() const
     return _movementMgr->IsFalling();
 }
 
+bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options, Unit* target, bool newInstance, uint32 instanceId)
+{
+    return _movementMgr->TeleportTo(mapid, x, y, z, orientation, options, target, newInstance, instanceId);
+}
+
+bool Player::TeleportTo(WorldLocation const& loc, uint32 options, Unit* target, uint32 instanceId)
+{
+    return _movementMgr->TeleportTo(loc, options, target, instanceId);
+}
+
+bool Player::TeleportToEntryPoint()
+{
+    return _movementMgr->TeleportToEntryPoint();
+}
+
+void Player::SetSummonPoint(WorldObject const* summoner, uint32 delay, bool asSpectator)
+{
+    _movementMgr->SetSummonPoint(summoner, delay, asSpectator);
+}
+
+bool Player::IsSummonAsSpectator() const
+{
+    return _movementMgr->IsSummonAsSpectator();
+}
+
+void Player::SetSummonAsSpectator(bool on)
+{
+    _movementMgr->SetSummonAsSpectator(on);
+}
+
+void Player::SummonIfPossible(bool agree, ObjectGuid summoner_guid)
+{
+    _movementMgr->SummonIfPossible(agree, summoner_guid);
+}
+
+void Player::CancelSummonTo(uint32 mapId, uint32 instanceId)
+{
+    _movementMgr->CancelSummonTo(mapId, instanceId);
+}
+
+time_t Player::GetSummonExpireTimer() const
+{
+    return _movementMgr->GetSummonExpireTimer();
+}
+
+void Player::SendTeleportAckPacket()
+{
+    _movementMgr->SendTeleportAckPacket();
+}
+
+WorldLocation& Player::GetTeleportDest()
+{
+    return _movementMgr->GetTeleportDest();
+}
+
+WorldLocation const& Player::GetTeleportDest() const
+{
+    return _movementMgr->GetTeleportDest();
+}
+
+uint32 Player::GetTeleportDestInstanceId() const
+{
+    return _movementMgr->GetTeleportDestInstanceId();
+}
+
+bool Player::IsBeingTeleported() const
+{
+    return _movementMgr->IsBeingTeleported();
+}
+
+bool Player::IsBeingTeleportedNear() const
+{
+    return _movementMgr->IsBeingTeleportedNear();
+}
+
+bool Player::IsBeingTeleportedFar() const
+{
+    return _movementMgr->IsBeingTeleportedFar();
+}
+
+void Player::SetSemaphoreTeleportNear(time_t tm)
+{
+    _movementMgr->SetSemaphoreTeleportNear(tm);
+}
+
+void Player::SetSemaphoreTeleportFar(time_t tm)
+{
+    _movementMgr->SetSemaphoreTeleportFar(tm);
+}
+
+time_t Player::GetSemaphoreTeleportNear() const
+{
+    return _movementMgr->GetSemaphoreTeleportNear();
+}
+
+time_t Player::GetSemaphoreTeleportFar() const
+{
+    return _movementMgr->GetSemaphoreTeleportFar();
+}
+
+void Player::UpdateFallInformationIfNeed(MovementInfo const& minfo, uint16 opcode)
+{
+    _movementMgr->UpdateFallInformationIfNeed(minfo, opcode);
+}
+
+void Player::SetFallInformation(uint32 time, float z)
+{
+    _movementMgr->SetFallInformation(time, z);
+}
+
+void Player::HandleFall(MovementInfo const& movementInfo)
+{
+    _movementMgr->HandleFall(movementInfo);
+}
+
+bool Player::IsFallingByClient() const
+{
+    return _movementMgr->IsFallingByClient();
+}
+
+void Player::SaveRecallPosition()
+{
+    _movementMgr->SaveRecallPosition();
+}
+
+WorldLocation const& Player::GetRecallPosition() const
+{
+    return _movementMgr->GetRecallPosition();
+}
+
+bool Player::CanTeleport() const
+{
+    return _movementMgr->CanTeleport();
+}
+
+void Player::SetCanTeleport(bool value)
+{
+    _movementMgr->SetCanTeleport(value);
+}
+
+bool Player::CanKnockback() const
+{
+    return _movementMgr->CanKnockback();
+}
+
+void Player::SetCanKnockback(bool value)
+{
+    _movementMgr->SetCanKnockback(value);
+}
+
+bool Player::IsExpectingChangeTransport() const
+{
+    return _movementMgr->IsExpectingChangeTransport();
+}
+
+void Player::SetExpectingChangeTransport(bool state)
+{
+    _movementMgr->SetExpectingChangeTransport(state);
+}
+
+uint32 Player::GetPendingFlightChange() const
+{
+    return _movementMgr->GetPendingFlightChange();
+}
+
+void Player::SetPendingFlightChange(uint32 counter)
+{
+    _movementMgr->SetPendingFlightChange(counter);
+}
+
+Optional<bool> Player::GetPendingCanFlyResync() const
+{
+    return _movementMgr->GetPendingCanFlyResync();
+}
+
+void Player::SetPendingCanFlyResync(bool enable)
+{
+    _movementMgr->SetPendingCanFlyResync(enable);
+}
+
+void Player::ClearPendingCanFlyResync()
+{
+    _movementMgr->ClearPendingCanFlyResync();
+}
+
+void Player::ResyncCanFlyToClient()
+{
+    _movementMgr->ResyncCanFlyToClient();
+}
+
+void Player::SetMapChangeOrderCounter()
+{
+    _movementMgr->SetMapChangeOrderCounter();
+}
+
+uint32 Player::GetMapChangeOrderCounter() const
+{
+    return _movementMgr->GetMapChangeOrderCounter();
+}
+
+uint32 Player::GetNearTeleportAckCounter() const
+{
+    return _movementMgr->GetNearTeleportAckCounter();
+}
+
+void Player::UpdateNearTeleportTimeout()
+{
+    _movementMgr->UpdateNearTeleportTimeout();
+}
+
+bool Player::IsAwaitingTeleportAck() const
+{
+    return _movementMgr->IsAwaitingTeleportAck();
+}
+
+bool Player::IsNearTeleportAckOverdue() const
+{
+    return _movementMgr->IsNearTeleportAckOverdue();
+}
+
+void Player::SetNearTeleportAckOverdue(bool overdue)
+{
+    _movementMgr->SetNearTeleportAckOverdue(overdue);
+}
+
+void Player::OnMoveRootSent(bool apply, Optional<uint32> counter)
+{
+    _movementMgr->OnMoveRootSent(apply, counter);
+}
+
+void Player::OnMoveRootAcked(bool pendingLanding)
+{
+    _movementMgr->OnMoveRootAcked(pendingLanding);
+}
+
+void Player::OnKnockbackSent()
+{
+    _movementMgr->OnKnockbackSent();
+}
+
+void Player::OnMoveLanding()
+{
+    _movementMgr->OnMoveLanding();
+}
+
+bool Player::MatchesPendingRoot(uint32 counter) const
+{
+    return _movementMgr->MatchesPendingRoot(counter);
+}
+
+bool Player::MatchesPendingUnroot(uint32 counter) const
+{
+    return _movementMgr->MatchesPendingUnroot(counter);
+}
+
+void Player::ClearPendingUnroot()
+{
+    _movementMgr->ClearPendingUnroot();
+}
+
+void Player::SetPendingKnockback(Optional<uint32> counter)
+{
+    _movementMgr->SetPendingKnockback(counter);
+}
+
+bool Player::MatchesPendingKnockback(uint32 counter) const
+{
+    return _movementMgr->MatchesPendingKnockback(counter);
+}
+
+bool Player::IsRootEnforced() const
+{
+    return _movementMgr->IsRootEnforced();
+}
+
+bool Player::HasDelayedTeleport() const
+{
+    return _movementMgr->HasDelayedTeleport();
+}
+
 void Player::ProcessDelayedOperations()
 {
     if (m_DelayedOperations == 0)
@@ -13312,13 +13592,13 @@ void Player::SetMover(Unit* target)
     if (this != target && target->m_movedByPlayer && target->m_movedByPlayer != target && target->m_movedByPlayer != this)
     {
         LOG_INFO("misc", "Player::SetMover (A1) - {}, {}, {}, {}, {}, {}, {}, {}", GetGUID().ToString(), GetMapId(), GetInstanceId(), FindMap()->GetId(), IsInWorld() ? 1 : 0, IsDuringRemoveFromWorld() ? 1 : 0, _movementMgr->IsBeingTeleported() ? 1 : 0, isBeingLoaded() ? 1 : 0);
-        LOG_INFO("misc", "Player::SetMover (A2) - {}, {}, {}, {}, {}, {}, {}, {}", target->GetGUID().ToString(), target->GetMapId(), target->GetInstanceId(), target->FindMap()->GetId(), target->IsInWorld() ? 1 : 0, target->IsDuringRemoveFromWorld() ? 1 : 0, (target->ToPlayer() && target->ToPlayer()->GetMovementMgr().IsBeingTeleported() ? 1 : 0), target->isBeingLoaded() ? 1 : 0);
-        LOG_INFO("misc", "Player::SetMover (A3) - {}, {}, {}, {}, {}, {}, {}, {}", target->m_movedByPlayer->GetGUID().ToString(), target->m_movedByPlayer->GetMapId(), target->m_movedByPlayer->GetInstanceId(), target->m_movedByPlayer->FindMap()->GetId(), target->m_movedByPlayer->IsInWorld() ? 1 : 0, target->m_movedByPlayer->IsDuringRemoveFromWorld() ? 1 : 0, target->m_movedByPlayer->ToPlayer()->GetMovementMgr().IsBeingTeleported() ? 1 : 0, target->m_movedByPlayer->isBeingLoaded() ? 1 : 0);
+        LOG_INFO("misc", "Player::SetMover (A2) - {}, {}, {}, {}, {}, {}, {}, {}", target->GetGUID().ToString(), target->GetMapId(), target->GetInstanceId(), target->FindMap()->GetId(), target->IsInWorld() ? 1 : 0, target->IsDuringRemoveFromWorld() ? 1 : 0, (target->ToPlayer() && target->ToPlayer()->IsBeingTeleported() ? 1 : 0), target->isBeingLoaded() ? 1 : 0);
+        LOG_INFO("misc", "Player::SetMover (A3) - {}, {}, {}, {}, {}, {}, {}, {}", target->m_movedByPlayer->GetGUID().ToString(), target->m_movedByPlayer->GetMapId(), target->m_movedByPlayer->GetInstanceId(), target->m_movedByPlayer->FindMap()->GetId(), target->m_movedByPlayer->IsInWorld() ? 1 : 0, target->m_movedByPlayer->IsDuringRemoveFromWorld() ? 1 : 0, target->m_movedByPlayer->ToPlayer()->IsBeingTeleported() ? 1 : 0, target->m_movedByPlayer->isBeingLoaded() ? 1 : 0);
     }
     if (this != target && (!target->IsInWorld() || target->IsDuringRemoveFromWorld() || GetMapId() != target->GetMapId() || GetInstanceId() != target->GetInstanceId()))
     {
         LOG_INFO("misc", "Player::SetMover (B1) - {}, {}, {}, {}, {}, {}, {}, {}", GetGUID().ToString(), GetMapId(), GetInstanceId(), FindMap()->GetId(), IsInWorld() ? 1 : 0, IsDuringRemoveFromWorld() ? 1 : 0, _movementMgr->IsBeingTeleported() ? 1 : 0, isBeingLoaded() ? 1 : 0);
-        LOG_INFO("misc", "Player::SetMover (B2) - {}, {}, {}, {}, {}, {}, {}, {}", target->GetGUID().ToString(), target->GetMapId(), target->GetInstanceId(), target->FindMap()->GetId(), target->IsInWorld() ? 1 : 0, target->IsDuringRemoveFromWorld() ? 1 : 0, (target->ToPlayer() && target->ToPlayer()->GetMovementMgr().IsBeingTeleported() ? 1 : 0), target->isBeingLoaded() ? 1 : 0);
+        LOG_INFO("misc", "Player::SetMover (B2) - {}, {}, {}, {}, {}, {}, {}, {}", target->GetGUID().ToString(), target->GetMapId(), target->GetInstanceId(), target->FindMap()->GetId(), target->IsInWorld() ? 1 : 0, target->IsDuringRemoveFromWorld() ? 1 : 0, (target->ToPlayer() && target->ToPlayer()->IsBeingTeleported() ? 1 : 0), target->isBeingLoaded() ? 1 : 0);
     }
     m_mover->m_movedByPlayer = nullptr;
     if (m_mover->IsCreature())

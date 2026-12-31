@@ -24,7 +24,6 @@
 #include "PassiveAI.h"
 #include "Player.h"
 #include "naxxramas.h"
-#include "PlayerMovementMgr.h"
 #include <algorithm>
 #include <array>
 #include <iterator>
@@ -879,7 +878,7 @@ public:
             (instance->GetBossState(BOSS_HORSEMAN) != DONE))
             return false;
 
-        player->GetMovementMgr().TeleportTo(SapphironTeleportPos);
+        player->TeleportTo(SapphironTeleportPos);
         return true;
     }
 };

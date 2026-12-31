@@ -24,7 +24,6 @@
 #include "LFGMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "WorldConfig.h"
@@ -119,7 +118,7 @@ namespace lfg
                 sLFGMgr->LeaveLfg(player->GetGUID());
                 sLFGMgr->LeaveAllLfgQueues(player->GetGUID(), true);
                 player->RemoveAurasDueToSpell(LFG_SPELL_LUCK_OF_THE_DRAW);
-                player->GetMovementMgr().TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, 0.0f);
+                player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, 0.0f);
                 LOG_DEBUG("lfg", "LFGPlayerScript::OnMapChanged, Player {} ({}) is in LFG dungeon map but does not have a valid group! Teleporting to homebind.",
                     player->GetName(), player->GetGUID().ToString());
                 return;
@@ -267,8 +266,8 @@ namespace lfg
             if (player->GetMap()->IsDungeon())            // Teleport player out the dungeon
             {
                 // Xinef: no longer valid sLFGMgr->TeleportPlayer(player, true);
-                if (!player->GetMovementMgr().IsBeingTeleportedFar() && player->GetMapId() == sLFGMgr->GetDungeonMapId(gguid))
-                    player->GetMovementMgr().TeleportToEntryPoint();
+                if (!player->IsBeingTeleportedFar() && player->GetMapId() == sLFGMgr->GetDungeonMapId(gguid))
+                    player->TeleportToEntryPoint();
             }
         }
     }

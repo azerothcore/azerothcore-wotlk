@@ -44,6 +44,7 @@ public:
     bool TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options = 0, Unit* target = nullptr, bool newInstance = false, uint32 instanceId = 0);
     bool TeleportTo(WorldLocation const& loc, uint32 options = 0, Unit* target = nullptr, uint32 instanceId = 0);
     bool TeleportToEntryPoint();
+    void SendTeleportAckPacket();
 
     WorldLocation& GetTeleportDest() { return _teleportDest; }
     [[nodiscard]] WorldLocation const& GetTeleportDest() const { return _teleportDest; }
@@ -65,7 +66,6 @@ public:
     void SetMapChangeOrderCounter();
     [[nodiscard]] uint32 GetMapChangeOrderCounter() const { return _mapChangeOrderCounter; }
     [[nodiscard]] uint32 GetNearTeleportAckCounter() const { return _nearTeleportAckCounter; }
-    static constexpr time_t NEAR_TELEPORT_ACK_TIMEOUT = 10; // seconds
     void UpdateNearTeleportTimeout();
     // A teleport is pending, or the server finished a near teleport the client has not acked yet
     [[nodiscard]] bool IsAwaitingTeleportAck() const { return IsBeingTeleported() || _nearTeleportAckOverdue; }
@@ -110,8 +110,6 @@ public:
     void ClearPendingCanFlyResync() { _pendingCanFlyResync.reset(); }
     void ResyncCanFlyToClient();
 
-    static constexpr uint32 ROOT_ACK_GRACE_MS = 1000;
-    static constexpr uint32 ROOT_LANDING_GRACE_MS = 5000;
     void OnMoveRootSent(bool apply, Optional<uint32> counter);
     void OnMoveRootAcked(bool pendingLanding);
     void OnKnockbackSent();
@@ -124,8 +122,6 @@ public:
     [[nodiscard]] bool IsRootEnforced() const;
 
 private:
-    void SendTeleportAckPacket();
-
     Player& _player;
 
     // Current teleport data

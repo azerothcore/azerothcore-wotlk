@@ -24,7 +24,6 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "TemporarySummon.h"
 #include "Unit.h"
@@ -525,7 +524,7 @@ bool Vehicle::AddPassenger(Unit* unit, int8 seatId, bool createdSeated)
         unit->SendClearTarget();                                // SMSG_BREAK_TARGET
         unit->SetControlled(true, UNIT_STATE_ROOT);             // SMSG_FORCE_ROOT - In some cases we send SMSG_SPLINE_MOVE_ROOT here (for creatures)
         if (unit->IsPlayer())
-            unit->ToPlayer()->GetMovementMgr().SetExpectingChangeTransport(true);
+            unit->ToPlayer()->SetExpectingChangeTransport(true);
 
         if (!createdSeated)
         {

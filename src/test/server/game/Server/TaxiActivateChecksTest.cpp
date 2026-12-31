@@ -19,7 +19,6 @@
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -130,7 +129,7 @@ protected:
         Actor->SetHealth(1000);
         Actor->SetLevel(30);
         Actor->Relocate(100.0f, 100.0f, 0.0f, 0.0f);
-        Actor->GetMovementMgr().SetCanTeleport(false);
+        Actor->SetCanTeleport(false);
         for (uint32 node : { NODE_HERE, NODE_ELSEWHERE, NODE_DESTINATION })
             Actor->m_taxi.SetTaximaskNode(node);
 
@@ -256,8 +255,8 @@ TEST_F(TaxiActivateChecksTest, OnlyAStartedFlightAllowsTeleport)
 
     ASSERT_EQ(Replies().size(), 2u);
     EXPECT_EQ(Replies()[0], uint32(ERR_TAXITOOFARAWAY));
-    EXPECT_FALSE(Actor->GetMovementMgr().CanTeleport());
+    EXPECT_FALSE(Actor->CanTeleport());
 
     EXPECT_TRUE(Actor->ActivateTaxiPathTo({ NODE_HERE, NODE_DESTINATION }, FlightMaster, 1));
-    EXPECT_TRUE(Actor->GetMovementMgr().CanTeleport());
+    EXPECT_TRUE(Actor->CanTeleport());
 }

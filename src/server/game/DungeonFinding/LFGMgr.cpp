@@ -35,7 +35,6 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "QuestDef.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
@@ -2443,7 +2442,7 @@ namespace lfg
         else if (out && error == LFG_TELEPORTERROR_OK)
         {
             if (player->GetMapId() == uint32(dungeon->map))
-                player->GetMovementMgr().TeleportToEntryPoint();
+                player->TeleportToEntryPoint();
 
             return;
         }
@@ -2465,7 +2464,7 @@ namespace lfg
                 player->SetEntryPoint();
             }
 
-            if (!player->GetMovementMgr().TeleportTo(mapid, x, y, z, orientation, 0, nullptr, mapid == player->GetMapId()))
+            if (!player->TeleportTo(mapid, x, y, z, orientation, 0, nullptr, mapid == player->GetMapId()))
             {
                 error = LFG_TELEPORTERROR_INVALID_LOCATION;
             }

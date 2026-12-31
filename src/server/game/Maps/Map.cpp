@@ -40,7 +40,6 @@
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
 #include "TC9Sidecar.h"
@@ -1238,11 +1237,11 @@ void Map::RemoveAllPlayers()
         for (MapRefMgr::iterator itr = m_mapRefMgr.begin(); itr != m_mapRefMgr.end(); ++itr)
         {
             Player* player = itr->GetSource();
-            if (!player->GetMovementMgr().IsBeingTeleportedFar())
+            if (!player->IsBeingTeleportedFar())
             {
                 // this is happening for bg
                 LOG_ERROR("maps", "Map::UnloadAll: player {} is still in map {} during unload, this should not happen!", player->GetName(), GetId());
-                player->GetMovementMgr().TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
+                player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
             }
         }
     }
@@ -2658,8 +2657,8 @@ void BattlegroundMap::RemoveAllPlayers()
     if (HavePlayers())
         for (MapRefMgr::iterator itr = m_mapRefMgr.begin(); itr != m_mapRefMgr.end(); ++itr)
             if (Player* player = itr->GetSource())
-                if (!player->GetMovementMgr().IsBeingTeleportedFar())
-                    player->GetMovementMgr().TeleportTo(player->GetEntryPoint());
+                if (!player->IsBeingTeleportedFar())
+                    player->TeleportTo(player->GetEntryPoint());
 }
 
 Corpse* Map::GetCorpse(ObjectGuid const& guid)

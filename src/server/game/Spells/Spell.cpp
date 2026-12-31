@@ -42,7 +42,6 @@
 #include "Opcodes.h"
 #include "Pet.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
@@ -7351,7 +7350,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         }
                     }
                     if (Player* player = unitCaster ? unitCaster->ToPlayer() : nullptr)
-                        player->GetMovementMgr().SetCanTeleport(true);
+                        player->SetCanTeleport(true);
                     break;
                 }
             case SPELL_EFFECT_SKINNING:
@@ -7587,7 +7586,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         return SPELL_FAILED_BAD_TARGETS;
 
                     // Xinef: Implement summon pending error
-                    if (target->GetMovementMgr().GetSummonExpireTimer() > GameTime::GetGameTime().count())
+                    if (target->GetSummonExpireTimer() > GameTime::GetGameTime().count())
                         return SPELL_FAILED_SUMMON_PENDING;
 
                     // check if our map is dungeon
@@ -7627,7 +7626,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         return SPELL_FAILED_BAD_TARGETS;
 
                     // Xinef: Implement summon pending error
-                    if (target->GetMovementMgr().GetSummonExpireTimer() > GameTime::GetGameTime().count())
+                    if (target->GetSummonExpireTimer() > GameTime::GetGameTime().count())
                         return SPELL_FAILED_SUMMON_PENDING;
 
                     break;

@@ -379,7 +379,7 @@ void PlayerMovementMgr::UpdateNearTeleportTimeout()
     // keep ignoring the client's positions until its ack arrives, since they may predate the teleport
     // Set first: a teleport the completion starts (zone update, delayed operations) replaces the wait
     if (IsBeingTeleportedNear() && !HasDelayedTeleport() &&
-        GameTime::GetGameTime().count() >= GetSemaphoreTeleportNear() + NEAR_TELEPORT_ACK_TIMEOUT)
+        GameTime::GetGameTime().count() >= GetSemaphoreTeleportNear() + Player::NEAR_TELEPORT_ACK_TIMEOUT)
     {
         SetNearTeleportAckOverdue(true);
         _player.GetSession()->CompleteNearTeleport();
@@ -637,13 +637,13 @@ bool PlayerMovementMgr::IsRootEnforced() const
         return false;
 
     uint32 const now = getMSTime();
-    if (_rootLandingGraceStartTime && getMSTimeDiff(*_rootLandingGraceStartTime, now) < ROOT_LANDING_GRACE_MS)
+    if (_rootLandingGraceStartTime && getMSTimeDiff(*_rootLandingGraceStartTime, now) < Player::ROOT_LANDING_GRACE_MS)
         return false;
 
     if (_rootAcked)
         return true;
 
-    return _rootAppliedTime && getMSTimeDiff(*_rootAppliedTime, now) >= ROOT_ACK_GRACE_MS;
+    return _rootAppliedTime && getMSTimeDiff(*_rootAppliedTime, now) >= Player::ROOT_ACK_GRACE_MS;
 }
 
 void PlayerMovementMgr::ResyncCanFlyToClient()

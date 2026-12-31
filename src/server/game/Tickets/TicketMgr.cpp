@@ -25,7 +25,6 @@
 #include "Log.h"
 #include "Opcodes.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "World.h"
 #include "WorldConfig.h"
@@ -239,7 +238,7 @@ void GmTicket::SetGmAction(uint32 needResponse, bool needMoreHelp)
 
 void GmTicket::TeleportTo(Player* player) const
 {
-    player->GetMovementMgr().TeleportTo(_mapId, _posX, _posY, _posZ, 0.0f, 0);
+    player->TeleportTo(_mapId, _posX, _posY, _posZ, 0.0f, 0);
 }
 
 void GmTicket::SetChatLog(std::list<uint32> time, std::string const& log)

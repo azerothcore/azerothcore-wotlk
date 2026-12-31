@@ -28,7 +28,6 @@
 #include "Group.h"
 #include "ObjectMgr.h"
 #include "PassiveAI.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
@@ -3065,7 +3064,7 @@ public:
             player->GetMap()->PlayerRelocation(player, x, y, z, o);
         }
 
-        player->GetMovementMgr().TeleportTo(MAP_ICECROWN_CITADEL, destPos.GetPositionX(), destPos.GetPositionY(), destPos.GetPositionZ(), destPos.GetOrientation());
+        player->TeleportTo(MAP_ICECROWN_CITADEL, destPos.GetPositionX(), destPos.GetPositionY(), destPos.GetPositionZ(), destPos.GetOrientation());
 
         return true;
     }

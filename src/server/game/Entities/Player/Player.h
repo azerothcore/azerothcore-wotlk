@@ -1088,9 +1088,83 @@ public:
     void SetObjectScale(float scale) override;
     void SendCollisionHeight();
 
-    // Teleports, summon offers, falls and movement acks
+    // Teleports, summon offers, falls and movement acks. The state lives in PlayerMovementMgr,
+    // whose header only Player.cpp and the Player implementation files include.
     [[nodiscard]] PlayerMovementMgr& GetMovementMgr() { return *_movementMgr; }
     [[nodiscard]] PlayerMovementMgr const& GetMovementMgr() const { return *_movementMgr; }
+
+    bool TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options = 0, Unit* target = nullptr, bool newInstance = false, uint32 instanceId = 0);
+    bool TeleportTo(WorldLocation const& loc, uint32 options = 0, Unit* target = nullptr, uint32 instanceId = 0);
+    bool TeleportToEntryPoint();
+
+    void SetSummonPoint(WorldObject const* summoner, uint32 delay = 0, bool asSpectator = false);
+    [[nodiscard]] bool IsSummonAsSpectator() const;
+    void SetSummonAsSpectator(bool on);
+    void SummonIfPossible(bool agree, ObjectGuid summoner_guid);
+    void CancelSummonTo(uint32 mapId, uint32 instanceId);
+    [[nodiscard]] time_t GetSummonExpireTimer() const;
+
+    void SendTeleportAckPacket();
+
+    WorldLocation& GetTeleportDest();
+    [[nodiscard]] WorldLocation const& GetTeleportDest() const;
+    [[nodiscard]] uint32 GetTeleportDestInstanceId() const;
+    [[nodiscard]] bool IsBeingTeleported() const;
+    [[nodiscard]] bool IsBeingTeleportedNear() const;
+    [[nodiscard]] bool IsBeingTeleportedFar() const;
+    void SetSemaphoreTeleportNear(time_t tm);
+    void SetSemaphoreTeleportFar(time_t tm);
+    [[nodiscard]] time_t GetSemaphoreTeleportNear() const;
+    [[nodiscard]] time_t GetSemaphoreTeleportFar() const;
+
+    void UpdateFallInformationIfNeed(MovementInfo const& minfo, uint16 opcode);
+    void SetFallInformation(uint32 time, float z);
+    void HandleFall(MovementInfo const& movementInfo);
+    // The client's last movement status was falling, and no server spline has moved the player since
+    [[nodiscard]] bool IsFallingByClient() const;
+
+    // Recall position
+    void SaveRecallPosition();
+    [[nodiscard]] WorldLocation const& GetRecallPosition() const;
+
+    [[nodiscard]] bool CanTeleport() const;
+    void SetCanTeleport(bool value);
+    [[nodiscard]] bool CanKnockback() const;
+    void SetCanKnockback(bool value);
+
+    [[nodiscard]] bool IsExpectingChangeTransport() const;
+    void SetExpectingChangeTransport(bool state);
+
+    [[nodiscard]] uint32 GetPendingFlightChange() const;
+    void SetPendingFlightChange(uint32 counter);
+
+    [[nodiscard]] Optional<bool> GetPendingCanFlyResync() const;
+    void SetPendingCanFlyResync(bool enable);
+    void ClearPendingCanFlyResync();
+    void ResyncCanFlyToClient();
+
+    void SetMapChangeOrderCounter();
+    [[nodiscard]] uint32 GetMapChangeOrderCounter() const;
+    [[nodiscard]] uint32 GetNearTeleportAckCounter() const;
+    static constexpr time_t NEAR_TELEPORT_ACK_TIMEOUT = 10; // seconds
+    void UpdateNearTeleportTimeout();
+    // A teleport is pending, or the server finished a near teleport the client has not acked yet
+    [[nodiscard]] bool IsAwaitingTeleportAck() const;
+    [[nodiscard]] bool IsNearTeleportAckOverdue() const;
+    void SetNearTeleportAckOverdue(bool overdue);
+
+    static constexpr uint32 ROOT_ACK_GRACE_MS = 1000;
+    static constexpr uint32 ROOT_LANDING_GRACE_MS = 5000;
+    void OnMoveRootSent(bool apply, Optional<uint32> counter);
+    void OnMoveRootAcked(bool pendingLanding);
+    void OnKnockbackSent();
+    void OnMoveLanding();
+    [[nodiscard]] bool MatchesPendingRoot(uint32 counter) const;
+    [[nodiscard]] bool MatchesPendingUnroot(uint32 counter) const;
+    void ClearPendingUnroot();
+    void SetPendingKnockback(Optional<uint32> counter);
+    [[nodiscard]] bool MatchesPendingKnockback(uint32 counter) const;
+    [[nodiscard]] bool IsRootEnforced() const;
 
     bool Create(ObjectGuid::LowType guidlow, CharacterCreateInfo* createInfo);
 
@@ -3041,6 +3115,7 @@ private:
     MapReference m_mapRef;
 
     void UpdateCharmedAI();
+    [[nodiscard]] bool HasDelayedTeleport() const;
 
     int32 m_MirrorTimer[MAX_TIMERS];
     uint8 m_MirrorTimerFlags;

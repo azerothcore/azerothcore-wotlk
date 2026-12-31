@@ -16,7 +16,6 @@
  */
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
-#include "PlayerMovementMgr.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 
@@ -49,17 +48,17 @@ protected:
 
         EXPECT_FALSE(player->HasUnitMovementFlag(MOVEMENTFLAG_CAN_FLY));
         EXPECT_EQ(session->GetOrderCounter(), counter); // nothing sent to the own client
-        ASSERT_TRUE(player->GetMovementMgr().GetPendingCanFlyResync().has_value());
-        EXPECT_FALSE(*player->GetMovementMgr().GetPendingCanFlyResync());
+        ASSERT_TRUE(player->GetPendingCanFlyResync().has_value());
+        EXPECT_FALSE(*player->GetPendingCanFlyResync());
 
         player->RemoveUnitFlag(ccFlag);
-        player->GetMovementMgr().ResyncCanFlyToClient();
+        player->ResyncCanFlyToClient();
 
         EXPECT_EQ(session->GetOrderCounter(), counter + 1);
-        EXPECT_EQ(player->GetMovementMgr().GetPendingFlightChange(), counter);
-        EXPECT_FALSE(player->GetMovementMgr().GetPendingCanFlyResync().has_value());
+        EXPECT_EQ(player->GetPendingFlightChange(), counter);
+        EXPECT_FALSE(player->GetPendingCanFlyResync().has_value());
 
-        player->GetMovementMgr().ResyncCanFlyToClient();
+        player->ResyncCanFlyToClient();
         EXPECT_EQ(session->GetOrderCounter(), counter + 1); // replayed only once
     }
 };
@@ -83,16 +82,16 @@ TEST_F(PlayerCanFlyControlLossTest, GrantDuringFearIsReplayed)
     uint32 const counter = session->GetOrderCounter();
     player->SetCanFly(true);
 
-    ASSERT_TRUE(player->GetMovementMgr().GetPendingCanFlyResync().has_value());
-    EXPECT_TRUE(*player->GetMovementMgr().GetPendingCanFlyResync());
+    ASSERT_TRUE(player->GetPendingCanFlyResync().has_value());
+    EXPECT_TRUE(*player->GetPendingCanFlyResync());
     EXPECT_EQ(session->GetOrderCounter(), counter);
 
     player->RemoveUnitFlag(UNIT_FLAG_FLEEING);
-    player->GetMovementMgr().ResyncCanFlyToClient();
+    player->ResyncCanFlyToClient();
 
     EXPECT_EQ(session->GetOrderCounter(), counter + 1);
-    EXPECT_EQ(player->GetMovementMgr().GetPendingFlightChange(), counter);
-    EXPECT_FALSE(player->GetMovementMgr().GetPendingCanFlyResync().has_value());
+    EXPECT_EQ(player->GetPendingFlightChange(), counter);
+    EXPECT_FALSE(player->GetPendingCanFlyResync().has_value());
 }
 
 TEST_F(PlayerCanFlyControlLossTest, NoReplayWhileStillOutOfControl)
@@ -108,17 +107,17 @@ TEST_F(PlayerCanFlyControlLossTest, NoReplayWhileStillOutOfControl)
     // fear ends, but a confuse still holds control
     player->RemoveUnitFlag(UNIT_FLAG_FLEEING);
     player->SetUnitFlag(UNIT_FLAG_CONFUSED);
-    player->GetMovementMgr().ResyncCanFlyToClient();
+    player->ResyncCanFlyToClient();
 
     EXPECT_EQ(session->GetOrderCounter(), counter);
-    EXPECT_TRUE(player->GetMovementMgr().GetPendingCanFlyResync().has_value());
+    EXPECT_TRUE(player->GetPendingCanFlyResync().has_value());
 
     player->RemoveUnitFlag(UNIT_FLAG_CONFUSED);
-    player->GetMovementMgr().ResyncCanFlyToClient();
+    player->ResyncCanFlyToClient();
 
     EXPECT_EQ(session->GetOrderCounter(), counter + 1);
-    EXPECT_EQ(player->GetMovementMgr().GetPendingFlightChange(), counter);
-    EXPECT_FALSE(player->GetMovementMgr().GetPendingCanFlyResync().has_value());
+    EXPECT_EQ(player->GetPendingFlightChange(), counter);
+    EXPECT_FALSE(player->GetPendingCanFlyResync().has_value());
 }
 
 TEST_F(PlayerCanFlyControlLossTest, NoReplayWhileFearIsQueuedBehindConfuse)
@@ -134,17 +133,17 @@ TEST_F(PlayerCanFlyControlLossTest, NoReplayWhileFearIsQueuedBehindConfuse)
 
     // confuse ends, the queued fear takes over next
     player->RemoveUnitFlag(UNIT_FLAG_CONFUSED);
-    player->GetMovementMgr().ResyncCanFlyToClient();
+    player->ResyncCanFlyToClient();
 
     EXPECT_EQ(session->GetOrderCounter(), counter);
-    EXPECT_TRUE(player->GetMovementMgr().GetPendingCanFlyResync().has_value());
+    EXPECT_TRUE(player->GetPendingCanFlyResync().has_value());
 
     player->ClearUnitState(UNIT_STATE_FLEEING);
-    player->GetMovementMgr().ResyncCanFlyToClient();
+    player->ResyncCanFlyToClient();
 
     EXPECT_EQ(session->GetOrderCounter(), counter + 1);
-    EXPECT_EQ(player->GetMovementMgr().GetPendingFlightChange(), counter);
-    EXPECT_FALSE(player->GetMovementMgr().GetPendingCanFlyResync().has_value());
+    EXPECT_EQ(player->GetPendingFlightChange(), counter);
+    EXPECT_FALSE(player->GetPendingCanFlyResync().has_value());
 }
 
 TEST_F(PlayerCanFlyControlLossTest, DirectChangeSupersedesPendingReplay)
@@ -160,9 +159,9 @@ TEST_F(PlayerCanFlyControlLossTest, DirectChangeSupersedesPendingReplay)
     player->SetCanFly(true);
 
     EXPECT_EQ(session->GetOrderCounter(), counter + 1);
-    EXPECT_FALSE(player->GetMovementMgr().GetPendingCanFlyResync().has_value());
+    EXPECT_FALSE(player->GetPendingCanFlyResync().has_value());
 
-    player->GetMovementMgr().ResyncCanFlyToClient();
+    player->ResyncCanFlyToClient();
     EXPECT_EQ(session->GetOrderCounter(), counter + 1);
 }
 
@@ -175,6 +174,6 @@ TEST_F(PlayerCanFlyControlLossTest, NothingRecordedWhileInControl)
     player->SetCanFly(false);
 
     EXPECT_EQ(session->GetOrderCounter(), counter + 1);
-    EXPECT_EQ(player->GetMovementMgr().GetPendingFlightChange(), counter);
-    EXPECT_FALSE(player->GetMovementMgr().GetPendingCanFlyResync().has_value());
+    EXPECT_EQ(player->GetPendingFlightChange(), counter);
+    EXPECT_FALSE(player->GetPendingCanFlyResync().has_value());
 }

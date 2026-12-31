@@ -22,7 +22,6 @@
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptMgr.h"
 #include "Transport.h"
@@ -496,7 +495,7 @@ void Map::ScriptsProcess()
                 {
                     // Source or target must be Player.
                     if (Player* player = _GetScriptPlayerSourceOrTarget(source, target, step.script))
-                        player->GetMovementMgr().TeleportTo(step.script->TeleportTo.MapID, step.script->TeleportTo.DestX, step.script->TeleportTo.DestY, step.script->TeleportTo.DestZ, step.script->TeleportTo.Orientation);
+                        player->TeleportTo(step.script->TeleportTo.MapID, step.script->TeleportTo.DestX, step.script->TeleportTo.DestY, step.script->TeleportTo.DestZ, step.script->TeleportTo.Orientation);
                 }
                 break;
 

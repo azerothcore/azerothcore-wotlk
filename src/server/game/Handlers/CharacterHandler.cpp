@@ -47,7 +47,6 @@
 #include "Pet.h"
 #include "Player.h"
 #include "PlayerDump.h"
-#include "PlayerMovementMgr.h"
 #include "QueryHolder.h"
 #include "RaceMgr.h"
 #include "RBAC.h"
@@ -847,14 +846,14 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
             }
 
             uint8 limitA = 10, limitB = 10, limitC = 10; // pussywizard: this somehow froze (probably, ahh crash logs ...), and while (far) have never frozen in LogoutPlayer o_O maybe it's the combination of while(far); while(near);
-            while (sess->GetPlayer() && (sess->GetPlayer()->GetMovementMgr().IsBeingTeleportedFar() || (sess->GetPlayer()->IsInWorld() && sess->GetPlayer()->GetMovementMgr().IsBeingTeleportedNear())))
+            while (sess->GetPlayer() && (sess->GetPlayer()->IsBeingTeleportedFar() || (sess->GetPlayer()->IsInWorld() && sess->GetPlayer()->IsBeingTeleportedNear())))
             {
                 if (limitA == 0 || --limitA == 0)
                 {
                     LOG_INFO("misc", "HandlePlayerLoginOpcode A");
                     break;
                 }
-                while (sess->GetPlayer() && sess->GetPlayer()->GetMovementMgr().IsBeingTeleportedFar())
+                while (sess->GetPlayer() && sess->GetPlayer()->IsBeingTeleportedFar())
                 {
                     if (limitB == 0 || --limitB == 0)
                     {
@@ -863,7 +862,7 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
                     }
                     sess->HandleMoveWorldportAck();
                 }
-                while (sess->GetPlayer() && sess->GetPlayer()->IsInWorld() && sess->GetPlayer()->GetMovementMgr().IsBeingTeleportedNear())
+                while (sess->GetPlayer() && sess->GetPlayer()->IsInWorld() && sess->GetPlayer()->IsBeingTeleportedNear())
                 {
                     if (limitC == 0 || --limitC == 0)
                     {
@@ -881,7 +880,7 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
             }
 
             // The new client has no teleport to ack
-            p->GetMovementMgr().SetNearTeleportAckOverdue(false);
+            p->SetNearTeleportAckOverdue(false);
 
             sess->SetPlayer(nullptr);
             SetPlayer(p);
@@ -1017,11 +1016,11 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     {
         AreaTriggerTeleport const* at = sObjectMgr->GetGoBackTrigger(pCurrChar->GetMapId());
         if (at)
-            pCurrChar->GetMovementMgr().TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, pCurrChar->GetOrientation());
+            pCurrChar->TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, pCurrChar->GetOrientation());
         else if (GraveyardStruct const* graveyard = pCurrChar->GetReleaseGraveyard(false)) // no exit trigger, e.g. The Eye of Eternity
-            pCurrChar->GetMovementMgr().TeleportTo(graveyard->Map, graveyard->x, graveyard->y, graveyard->z, pCurrChar->GetOrientation());
+            pCurrChar->TeleportTo(graveyard->Map, graveyard->x, graveyard->y, graveyard->z, pCurrChar->GetOrientation());
         else
-            pCurrChar->GetMovementMgr().TeleportTo(pCurrChar->m_homebindMapId, pCurrChar->m_homebindX, pCurrChar->m_homebindY, pCurrChar->m_homebindZ, pCurrChar->GetOrientation());
+            pCurrChar->TeleportTo(pCurrChar->m_homebindMapId, pCurrChar->m_homebindX, pCurrChar->m_homebindY, pCurrChar->m_homebindZ, pCurrChar->GetOrientation());
 
         // Probably a hackfix, but currently the best workaround to prevent character names showing as Unknown after teleport out from instances at login.
         pCurrChar->GetSession()->SendNameQueryOpcode(pCurrChar->GetGUID());
@@ -1368,7 +1367,7 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
             pCurrChar->RemoveUnitFlag(UNIT_FLAG_STUNNED);
     }
 
-    if (pCurrChar->GetMovementMgr().GetPendingFlightChange() <= pCurrChar->GetMovementMgr().GetMapChangeOrderCounter())
+    if (pCurrChar->GetPendingFlightChange() <= pCurrChar->GetMapChangeOrderCounter())
     {
         if (!pCurrChar->HasIncreaseMountedFlightSpeedAura() && !pCurrChar->HasFlyAura())
             pCurrChar->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_CAN_FLY);

@@ -44,7 +44,6 @@
 #include "Pet.h"
 #include "PetPackets.h"
 #include "Player.h"
-#include "PlayerMovementMgr.h"
 #include "RBAC.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
@@ -1141,7 +1140,7 @@ void Spell::EffectJumpDest(SpellEffIndex effIndex)
 
         if (Player* player = unitCaster->ToPlayer())
         {
-            player->GetMovementMgr().SetCanTeleport(true);
+            player->SetCanTeleport(true);
         }
 
         if (unitCaster->IsPlayer())
@@ -1164,7 +1163,7 @@ void Spell::EffectJumpDest(SpellEffIndex effIndex)
 
     if (Player* player = unitCaster->ToPlayer())
     {
-        player->GetMovementMgr().SetCanTeleport(true);
+        player->SetCanTeleport(true);
     }
     unitCaster->GetMotionMaster()->MoveJump(x, y, z, speedXY, speedZ);
 
@@ -1226,7 +1225,7 @@ void Spell::EffectTeleportUnits(SpellEffIndex /*effIndex*/)
                 uint32 mapid = destTarget->GetMapId();
                 float x, y, z, orientation;
                 destTarget->GetPosition(x, y, z, orientation);
-                target->GetMovementMgr().TeleportTo(mapid, x, y, z, orientation, TELE_TO_GM_MODE); // skip PlayerCannotEnter check
+                target->TeleportTo(mapid, x, y, z, orientation, TELE_TO_GM_MODE); // skip PlayerCannotEnter check
             }
             return;
     }
@@ -1261,7 +1260,7 @@ void Spell::EffectTeleportUnits(SpellEffIndex /*effIndex*/)
         }
     }
     else if (unitTarget->IsPlayer())
-        unitTarget->ToPlayer()->GetMovementMgr().TeleportTo(mapid, x, y, z, orientation, unitTarget == m_caster ? TELE_TO_SPELL : 0);
+        unitTarget->ToPlayer()->TeleportTo(mapid, x, y, z, orientation, unitTarget == m_caster ? TELE_TO_SPELL : 0);
     else
     {
         LOG_ERROR("spells.effect", "Spell::EffectTeleportUnits - spellId {} attempted to teleport creature to a different map.", m_spellInfo->Id);
@@ -4453,7 +4452,7 @@ void Spell::EffectSummonPlayer(SpellEffIndex /*effIndex*/)
     if (unitTarget->HasAura(23445))
         return;
 
-    player->GetMovementMgr().SetSummonPoint(unitCaster);
+    player->SetSummonPoint(unitCaster);
 
     WorldPacket data(SMSG_SUMMON_REQUEST, 8 + 4 + 4);
     data << unitCaster->GetGUID();                                // summoner guid
@@ -5201,7 +5200,7 @@ void Spell::EffectCharge(SpellEffIndex /*effIndex*/)
         if (player)
         {
             // charge changes fall time
-            player->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), unitCaster->GetPositionZ());
+            player->SetFallInformation(GameTime::GetGameTime().count(), unitCaster->GetPositionZ());
 
             if (!m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT) && !m_spellInfo->IsPositive() && unitCaster->GetTarget() == unitTarget->GetGUID())
             {
@@ -5355,7 +5354,7 @@ void Spell::EffectLeapBack(SpellEffIndex effIndex)
 
     // xinef: changes fall time
     if (unitCaster->IsPlayer())
-        unitCaster->ToPlayer()->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), unitCaster->GetPositionZ());
+        unitCaster->ToPlayer()->SetFallInformation(GameTime::GetGameTime().count(), unitCaster->GetPositionZ());
 }
 
 void Spell::EffectQuestClear(SpellEffIndex effIndex)
@@ -5813,7 +5812,7 @@ void Spell::EffectTransmitted(SpellEffIndex effIndex)
 
     if (Player* player = unitCaster->ToPlayer())
     {
-        player->GetMovementMgr().SetCanTeleport(true);
+        player->SetCanTeleport(true);
     }
 }
 
@@ -6721,7 +6720,7 @@ void Spell::EffectSummonRaFFriend(SpellEffIndex  /*effIndex*/)
         return;
     }
 
-    player->GetMovementMgr().SetSummonPoint(unitCaster);
+    player->SetSummonPoint(unitCaster);
     WorldPacket data(SMSG_SUMMON_REQUEST, 8 + 4 + 4);
     data << unitCaster->GetGUID();
     data << uint32(unitCaster->GetZoneId());

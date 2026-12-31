@@ -21,7 +21,6 @@
 #include "MapMgr.h"
 #include "ObjectGuid.h"
 #include "Opcodes.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "SocialMgr.h"
@@ -215,8 +214,8 @@ protected:
 
         Traveler->SetBattlegroundId(instanceId, BATTLEGROUND_TYPE_NONE, PLAYER_MAX_BATTLEGROUND_QUEUES,
             false, false, TEAM_NEUTRAL);
-        Traveler->GetMovementMgr().GetTeleportDest().WorldRelocate(TEST_WORLDPORT_MAP_ID, 0.0f, 0.0f, 0.0f, 0.0f);
-        Traveler->GetMovementMgr().SetSemaphoreTeleportFar(1);
+        Traveler->GetTeleportDest().WorldRelocate(TEST_WORLDPORT_MAP_ID, 0.0f, 0.0f, 0.0f, 0.0f);
+        Traveler->SetSemaphoreTeleportFar(1);
 
         WorldportWorldStatesCapture::Start(Traveler->GetSession());
         Traveler->GetSession()->HandleMoveWorldportAck();

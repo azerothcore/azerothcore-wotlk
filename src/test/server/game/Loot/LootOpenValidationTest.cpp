@@ -19,7 +19,6 @@
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
-#include "PlayerMovementMgr.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -92,7 +91,7 @@ protected:
         Looter = CreateTestPlayer(9301, "Looter");
         Looter->SetName("Looter");
         Looter->Relocate(0.0f, 0.0f, 10.0f, 0.0f);
-        Looter->GetMovementMgr().SetFallInformation(0, 10.0f);
+        Looter->SetFallInformation(0, 10.0f);
         ObjectAccessor::AddObject<Player>(Looter);
 
         OtherUnit = CreateTestCreature(9402, 299, TEST_FACTION_HOSTILE_TO_ALL);
@@ -252,7 +251,7 @@ TEST_F(LootOpenValidationTest, LoweredHeightWithoutFallingFlagStillOpensLoot)
 {
     // Simulates standing on a descending transport or right after a vehicle exit where the stored fall height
     // is still above the player's Z without MOVEMENTFLAG_FALLING set.
-    Looter->GetMovementMgr().SetFallInformation(100, 50.0f);
+    Looter->SetFallInformation(100, 50.0f);
 
     SendOpenLoot();
 
