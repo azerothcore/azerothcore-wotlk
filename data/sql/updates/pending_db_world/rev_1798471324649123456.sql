@@ -123,8 +123,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (3095500, 9, 5, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 223, 3, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Lady Nightswood - Actionlist - Do Action ID 3 (Summoner)'),
 (3095500, 9, 6, 0, 0, 0, 100, 0, 3234, 3234, 0, 0, 0, 0, 136, 1, 1, 7142857, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Lady Nightswood - Actionlist - Set Run Speed To 12'),
 (3095500, 9, 7, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 59, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Lady Nightswood - Actionlist - Set Run On'),
-(3095500, 9, 8, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 2, 0, 0, 4, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Lady Nightswood - Actionlist - Move To Point 2 (4 yd from Summoner)'),
-(3095500, 9, 9, 0, 0, 0, 100, 0, 360, 360, 0, 0, 0, 0, 69, 3, 0, 0, 4, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Lady Nightswood - Actionlist - Move To Point 3 (4 yd from Summoner)'),
+(3095500, 9, 8, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 2, 0, 0, 1, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Lady Nightswood - Actionlist - Move To Point 2 (4 yd from Summoner)'),
+(3095500, 9, 9, 0, 0, 0, 100, 0, 360, 360, 0, 0, 0, 0, 69, 3, 0, 0, 1, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Lady Nightswood - Actionlist - Move To Point 3 (4 yd from Summoner)'),
 (3095500, 9, 10, 0, 0, 0, 100, 0, 40, 1240, 0, 0, 0, 0, 11, 25745, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Lady Nightswood - Actionlist - Cast \'Possession\''),
 (3095500, 9, 11, 0, 0, 0, 100, 0, 226, 226, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Lady Nightswood - Actionlist - Despawn Instant');
 -- Lady Nightswood's Moveto Target Bunny (Entry 30959)
