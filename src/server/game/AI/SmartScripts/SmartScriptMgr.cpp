@@ -990,6 +990,7 @@ bool SmartAIMgr::CheckUnusedActionParams(SmartScriptHolder const& e)
             case SMART_ACTION_SET_ANIM_TIER: return sizeof(SmartAction::animTier);
             case SMART_ACTION_SET_GOSSIP_MENU: return sizeof(SmartAction::setGossipMenu);
             case SMART_ACTION_SUMMON_GAMEOBJECT_GROUP: return sizeof(SmartAction::gameobjectGroup);
+            case SMART_ACTION_SET_INTERACTION_PAUSE: return sizeof(SmartAction::interactionPause);
             case SMART_ACTION_DISMOUNT: return NO_PARAMS;
             default:
                 LOG_WARN("sql.sql", "SmartAIMgr: entryorguid {} source_type {} id {} action_type {} is using an action with no unused params specified in SmartAIMgr::CheckUnusedActionParams(), please report this.",
@@ -2092,6 +2093,8 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_DISABLE_REWARD:
             return IsSAIBoolValid(e, e.action.reward.reputation) &&
                    IsSAIBoolValid(e, e.action.reward.loot);
+        case SMART_ACTION_SET_INTERACTION_PAUSE:
+            return IsSAIBoolValid(e, e.action.interactionPause.enable);
         case SMART_ACTION_FLEE_FOR_ASSIST:
         case SMART_ACTION_MOVE_TO_POS:
         case SMART_ACTION_EVADE:

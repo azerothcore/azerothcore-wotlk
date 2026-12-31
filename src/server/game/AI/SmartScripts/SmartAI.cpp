@@ -18,6 +18,7 @@
 #include "SmartAI.h"
 #include "AreaTriggerScript.h"
 #include "CellImpl.h"
+#include "ConditionMgr.h"
 #include "EventScript.h"
 #include "GridDefines.h"
 #include "GridNotifiers.h"
@@ -255,6 +256,9 @@ void SmartAI::StartPath(ForcedMovement forcedMovement, uint32 path, bool repeat,
 
     if (WaypointNode const* wp = GetNextWayPoint())
     {
+        // The path's own events and movement must not wait for the interaction that started it
+        me->ClearInteractionPause();
+
         AddEscortState(SMART_ESCORT_ESCORTING);
         mCanRepeatPath = repeat;
         mForcedMovement = forcedMovement;
@@ -483,6 +487,10 @@ void SmartAI::UpdatePath(const uint32 diff)
     }
     else
         mEscortInvokerCheckTimer -= diff;
+
+    // The interaction stopped the spline: wait here, or the path would be relaunched at once
+    if (me->IsPausedForInteraction())
+        return;
 
     // handle pause
     if (HasEscortState(SMART_ESCORT_PAUSED))
