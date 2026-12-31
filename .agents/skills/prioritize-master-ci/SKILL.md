@@ -19,7 +19,8 @@ script checks this.
 
 `<script>` is `bash scripts/prioritize-master-ci.sh`, relative to this file.
 
-1. `<script> plan` changes nothing. No master job waiting → say so and stop.
+1. `<script> plan` changes nothing. No master job waiting → say so and stop, unless the user asked for
+   `--wait-e2e` and it lists builds whose e2e jobs do not exist yet.
 2. Show the user the counts and ask for a yes: this stops other people's CI.
 3. `<script> run` in the background: it can take an hour. Options, only when the user asks:
    - `--me-first`: the user's own PRs before other members'.
