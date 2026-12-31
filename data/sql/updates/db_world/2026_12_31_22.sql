@@ -1,3 +1,4 @@
+-- DB update 2026_12_31_21 -> 2026_12_31_22
 -- Port transport crew movement, waypoint scripts and transport event relay scripts from cmangos/wotlk-db.
 -- Sources (author Grz3s):
 --   The Iron Eagle: https://github.com/cmangos/wotlk-db/commit/1eec0f6205c3d8c4546d207c111f033fa03d7567

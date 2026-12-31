@@ -1,3 +1,4 @@
+-- DB update 2026_12_31_19 -> 2026_12_31_20
 -- Zeppelin event AI moved from GameObjectAI and event_scripts to SmartAI event scripts
 UPDATE `gameobject_template` SET `ScriptName` = '' WHERE `entry` IN (164871, 175080, 176495, 186371);
 
