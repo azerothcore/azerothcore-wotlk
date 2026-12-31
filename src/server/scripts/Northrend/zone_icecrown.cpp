@@ -2663,6 +2663,7 @@ Position const LichKingConfrontPos   = { 7094.104f, 4331.2217f, 871.60175f };
 Position const VardmadraIntroPos     = { 7094.5923f, 4326.246f, 879.7935f };
 Position const VardmadraLandPos      = { 7094.5923f, 4326.246f, 871.53937f };
 float const VardmadraIntroSpeed      = 12.0f;
+float const VardmadraLandSpeed       = 6.0f;
 Position const NightswoodWatchPos    = { 7079.6f, 4301.017f, 874.3565f, 1.500983f };
 float const NightswoodWatchSpeed     = 16.0f;
 // She is summoned out of sight, under the floor beneath the body, until she rises to watch the duel.
@@ -3025,7 +3026,8 @@ struct npc_bansheesrevenge_vardmadra : public BansheesParticipantAI
             case ACTION_VARDMADRA_KNEEL:
                 scheduler.CancelAll();
                 FaceParticipant(DATA_LICH_KING);
-                me->GetMotionMaster()->MovePoint(POINT_VARDMADRA_LAND, VardmadraLandPos, FORCED_MOVEMENT_WALK);
+                // The flying pose blends into the standing one on the way down (sniffed), so she can kneel on touchdown
+                me->GetMotionMaster()->MoveLand(POINT_VARDMADRA_LAND, VardmadraLandPos, VardmadraLandSpeed);
                 break;
             case ACTION_VARDMADRA_REVEAL:
                 // The body stays until the Lich King leaves, well past the default corpse decay.
@@ -3058,15 +3060,12 @@ struct npc_bansheesrevenge_vardmadra : public BansheesParticipantAI
 
     void MovementInform(uint32 type, uint32 id) override
     {
-        if (type != POINT_MOTION_TYPE)
-            return;
-
-        if (id == POINT_VARDMADRA_INTRO)
+        if (type == POINT_MOTION_TYPE && id == POINT_VARDMADRA_INTRO)
         {
             JoinWatchers();
             NotifyHorn(ACTION_WATCHERS_START);
         }
-        else if (id == POINT_VARDMADRA_LAND)
+        else if (type == EFFECT_MOTION_TYPE && id == POINT_VARDMADRA_LAND)
         {
             me->SetDisableGravity(false);
             me->SetAnimTier(AnimTier::Ground);
@@ -3297,8 +3296,11 @@ private:
             context.Repeat(40s);
         }).Schedule(resumed ? 0ms : 25900ms, resumed ? 22500ms : 32400ms, GROUP_COMBAT, [this](TaskContext context)
         {
-            DoCastVictim(SPELL_HEROIC_LEAP);
-            context.Repeat(45s);
+            // Only reaches a target 8 to 25 yards away: keep trying until one is
+            if (DoCastVictim(SPELL_HEROIC_LEAP) == SPELL_CAST_OK)
+                context.Repeat(45s);
+            else
+                context.Repeat(500ms);
         }).Schedule(resumed ? 0ms : 3200ms, resumed ? 9500ms : 13s, GROUP_COMBAT, [this](TaskContext context)
         {
             DoCastVictim(SPELL_FROSTBOLT);
@@ -3330,10 +3332,16 @@ private:
         _phaseInterlude = true;
         scheduler.CancelGroup(GROUP_COMBAT);
 
-        // Whirlwind keeps spinning through the interlude; only the attack stops.
+        // He drops everything at once and stands still (sniffed); only Whirlwind keeps spinning through the interlude.
+        // A Heroic Leap in the air still lands: stopping it would leave him hanging there.
+        bool const isLeaping = me->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) == EFFECT_MOTION_TYPE;
         me->AttackStop();
+        me->InterruptNonMeleeSpells(false);
         me->GetMotionMaster()->Clear();
         me->GetMotionMaster()->MoveIdle();
+        if (!isLeaping)
+            me->StopMoving();
+
         me->SetReactState(REACT_PASSIVE);
         // The flag is what the client shows (sniffed); the school immunity is what makes him take no damage.
         me->SetUnitFlag(UNIT_FLAG_IMMUNE);
