@@ -120,7 +120,7 @@ struct boss_heigan : public BossAI
             _eruptionScheduler.Schedule(16s, [this](TaskContext context){
                 EruptNextSection();
                 context.Repeat(10s);
-            }).Schedule(90700ms, [this](TaskContext /*context*/) {
+            }).Schedule(afterDance ? 88400ms : 90700ms, [this](TaskContext /*context*/) {
                 StartFightPhase(PHASE_FAST_DANCE);
             });
         }
