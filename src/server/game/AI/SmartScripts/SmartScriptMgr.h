@@ -734,8 +734,9 @@ enum SMART_ACTION
     SMART_ACTION_SET_GOSSIP_MENU                    = 240,    // gossipMenuId
     SMART_ACTION_SUMMON_GAMEOBJECT_GROUP            = 241,    // group
     SMART_ACTION_INC_DATA                           = 242,    // field, increment (uses aiDataSet, wipe-safe across evade)
+    SMART_ACTION_SET_INTERACTION_PAUSE              = 244,    // 0/1 (1 = a player's interaction also pauses the SmartAI script, 0 = only the movement, default)
 
-    SMART_ACTION_AC_END                             = 243,    // placeholder
+    SMART_ACTION_AC_END                             = 245,    // placeholder
 };
 
 enum class SmartActionSummonCreatureFlags
@@ -1531,6 +1532,11 @@ struct SmartAction
         {
             uint32 group;
         } gameobjectGroup;
+
+        struct
+        {
+            SAIBool enable;
+        } interactionPause;
 
         struct
         {
