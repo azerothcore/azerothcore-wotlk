@@ -21,6 +21,7 @@
 #include "Group.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "SocialMgr.h"

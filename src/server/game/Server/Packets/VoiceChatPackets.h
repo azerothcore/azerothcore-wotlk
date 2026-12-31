@@ -23,10 +23,11 @@
 #include "Opcodes.h"
 #include "Packet.h"
 #include "VoiceChatSharedDefines.h"
-#include "WorldPacket.h"
 #include <string>
 #include <string_view>
 #include <utility>
+
+class WorldPacket;
 
 namespace WorldPackets
 {

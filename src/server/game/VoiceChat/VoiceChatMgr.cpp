@@ -276,7 +276,8 @@ void VoiceChatMgr::Update(uint32 const diff)
 void VoiceChatMgr::OfferVoiceServerSocket(std::shared_ptr<VoiceChatSocket> socket)
 {
     std::lock_guard<std::mutex> guard(_pendingSocketLock);
-    if (_shuttingDown)
+    // the connect may complete while voice chat is being disabled
+    if (_shuttingDown || !_enabled)
     {
         socket->CloseSocket();
         return;

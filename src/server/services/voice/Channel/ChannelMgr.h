@@ -20,7 +20,6 @@
 
 #include "Channel.h"
 #include "Define.h"
-#include "UdpSocket.h"
 #include "VoiceChatSharedDefines.h"
 #include "VoiceWorldLink.h"
 #include <boost/asio/ip/address.hpp>
@@ -29,6 +28,8 @@
 #include <mutex>
 #include <utility>
 #include <vector>
+
+class UdpSocketPacket;
 
 /*
  * Owns all voice channels of the voiceserver.

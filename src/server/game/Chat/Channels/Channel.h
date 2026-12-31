@@ -18,15 +18,18 @@
 #ifndef _CHANNEL_H
 #define _CHANNEL_H
 
+#include "Define.h"
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
 #include "VoiceChatDefines.h"
 #include "VoiceChatSharedDefines.h"
 #include "WorldPacket.h"
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 class Player;
 class WorldSession;

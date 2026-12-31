@@ -21,7 +21,6 @@
 #include "Config.h"
 #include "Define.h"
 #include "Errors.h"
-#include "IoContext.h"
 #include "Log.h"
 #include "NetworkThread.h"
 #include "SocketMgr.h"
@@ -32,6 +31,11 @@
 #include <boost/system/error_code.hpp>
 #include <memory>
 #include <utility>
+
+namespace Acore::Asio
+{
+    class IoContext;
+}
 
 class VoiceChatSocketMgr : public SocketMgr<VoiceChatSocket>
 {

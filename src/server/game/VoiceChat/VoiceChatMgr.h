@@ -19,7 +19,6 @@
 #define __VoiceChatMgr_H__
 
 #include "Define.h"
-#include "IoContext.h"
 #include "LockedQueue.h"
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
@@ -41,6 +40,11 @@ class Channel;
 class Player;
 class VoiceChatSocket;
 class WorldSession;
+
+namespace Acore::Asio
+{
+    class IoContext;
+}
 
 class VoiceServerConnector : public TcpAsyncConnector
 {
@@ -239,7 +243,7 @@ private:
     static void SendVoiceChatServiceReconnected();
 
     bool _initialized;
-    // read by the group hooks, possibly from map threads
+    // also read by the group hooks (possibly on map threads) and the voice network thread
     std::atomic<bool> _enabled;
 
     uint16 _nextVoiceChannelId;

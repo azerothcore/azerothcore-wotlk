@@ -20,12 +20,16 @@
 
 #include "Define.h"
 #include "InternalSession.h"
-#include "IoContext.h"
 #include "NetworkThread.h"
 #include "SocketMgr.h"
 #include "TcpSocket.h"
 #include <string>
 #include <utility>
+
+namespace Acore::Asio
+{
+    class IoContext;
+}
 
 class InternalSocketMgr : public SocketMgr<InternalSession>
 {
