@@ -18,6 +18,7 @@
 #include "AreaTriggerScript.h"
 #include "CreatureScript.h"
 #include "Duration.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "QuestDef.h"
@@ -677,17 +678,29 @@ struct npc_alexstraza_the_lifebinder : public ScriptedAI
         if (Creature* krasus = me->FindNearestCreature(NPC_KRASUS, 10.0f))
             krasus->AI()->Talk(TEXT_KRASUS_9, player);
 
-        DoCast(player, SPELL_THE_LIFE_BINDING);
+        // A turn-in while the scene plays gets only the whisper
+        if (focusingIrisScene)
+            return;
 
+        focusingIrisScene = true;
+
+        me->m_Events.AddEventAtOffset([this, guid = player->GetGUID()]()
+        {
+            if (Player* rewarded = ObjectAccessor::GetPlayer(*me, guid))
+                DoCast(rewarded, SPELL_THE_LIFE_BINDING);
+        }, 2030ms);
+
+        // 6.6 seconds after the cast
         me->m_Events.AddEventAtOffset([this]()
         {
+            focusingIrisScene = false;
             Talk(TEXT_ALEXSTRASZA_1);
 
-            // The channel left her facing the player. Don't turn her back during a later turn-in's channel,
-            // or while the Children's Week scene has her facing the Oracle orphan
-            if (!me->HasSpellFocus() && phase != PHASE_ORACLE_ORPHAN_REPLY && phase != PHASE_ORACLE_CREDIT)
+            // The channel left her facing the player. Don't turn her back while the Children's Week scene has her
+            // facing the Oracle orphan
+            if (phase != PHASE_ORACLE_ORPHAN_REPLY && phase != PHASE_ORACLE_CREDIT)
                 me->SetFacingTo(me->GetHomePosition().GetOrientation());
-        }, 6600ms);
+        }, 8630ms);
     }
 
     void Reset() override
@@ -831,6 +844,8 @@ private:
     uint32 timer{};
     ObjectGuid playerGUID;
     ObjectGuid orphanGUID;
+    // Not cleared in Reset(), which also ends the Children's Week scene
+    bool focusingIrisScene{};
 };
 
 /*######
