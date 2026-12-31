@@ -1,3 +1,40 @@
+## 18.0.0-dev.1 | Commit: [5243c7827deeaceb1653cf355ccefd1993b0ea3b](https://github.com/azerothcore/azerothcore-wotlk/commit/5243c7827deeaceb1653cf355ccefd1993b0ea3b)
+
+### Changed
+
+- The player's teleport, summon offer, fall, `.recall` position and movement acknowledgement functions moved from `Player`
+  to the new `PlayerMovementMgr` class ([#29651](https://github.com/azerothcore/azerothcore-wotlk/pull/29651)).
+  They no longer exist on `Player`, so code calling them there stops compiling. What they do has not changed.
+
+### How to upgrade
+
+Include `PlayerMovementMgr.h` and call the functions through `player->GetMovementMgr()`. Names and parameters are the same:
+
+```cpp
+// Before
+player->TeleportTo(mapId, x, y, z, o);
+
+// After
+#include "PlayerMovementMgr.h"
+
+player->GetMovementMgr().TeleportTo(mapId, x, y, z, o);
+```
+
+The ones modules use most are `TeleportTo`, `TeleportToEntryPoint`, `IsBeingTeleported`, `IsBeingTeleportedNear`,
+`IsBeingTeleportedFar`, `GetTeleportDest`, `SetSummonPoint`, `SummonIfPossible`, `SaveRecallPosition` and
+`SetFallInformation`. `PlayerMovementMgr.h` has the full list.
+
+These need more than the new call:
+
+- `m_recallMap`, `m_recallX`, `m_recallY`, `m_recallZ` and `m_recallO` are gone. Read the position with
+  `player->GetMovementMgr().GetRecallPosition()`, which returns a `WorldLocation`, and set it to the player's current
+  position with `SaveRecallPosition()`.
+- `NEAR_TELEPORT_ACK_TIMEOUT`, `ROOT_ACK_GRACE_MS` and `ROOT_LANDING_GRACE_MS` are now constants of `PlayerMovementMgr`
+  instead of `Player`.
+- `SendTeleportAckPacket` is now private and has no replacement. `TeleportTo` sends the packet itself.
+
+`Player::IsFalling`, the homebind functions, `SetEntryPoint`, `SetMover` and `SetClientControl` stay on `Player`.
+
 ## 17.0.0-dev.0 | Commit: [b024cdb089c565ffb1c636e31a123f8f88c48478
 ](https://github.com/azerothcore/azerothcore-wotlk/commit/b024cdb089c565ffb1c636e31a123f8f88c48478
 

@@ -501,15 +501,14 @@ class spell_hun_chimera_shot : public SpellScript
                     // Scorpid Sting - Attempts to Disarm the target for 10 sec. This effect cannot occur more than once per 1 minute.
                     else if (familyFlag[0] & 0x00008000)
                     {
-                        if (caster->ToPlayer()) // Scorpid Sting - Add 1 minute cooldown
+                        Player* player = caster->ToPlayer();
+                        if (!player || !player->GetSpellHistory()->HasCooldown(SPELL_HUNTER_CHIMERA_SHOT_SCORPID))
                         {
-                            if (caster->ToPlayer()->GetSpellHistory()->HasCooldown(SPELL_HUNTER_CHIMERA_SHOT_SCORPID))
-                                break;
+                            if (player)
+                                player->GetSpellHistory()->AddCooldown(SPELL_HUNTER_CHIMERA_SHOT_SCORPID, 0, 1min);
 
-                            caster->ToPlayer()->GetSpellHistory()->AddCooldown(SPELL_HUNTER_CHIMERA_SHOT_SCORPID, 0, 1min);
+                            spellId = SPELL_HUNTER_CHIMERA_SHOT_SCORPID;
                         }
-
-                        spellId = SPELL_HUNTER_CHIMERA_SHOT_SCORPID;
                     }
 
                     // Refresh aura duration
@@ -1135,7 +1134,8 @@ class spell_hun_glyph_of_arcane_shot : public AuraScript
         int32 mana = procSpell->CalcPowerCost(GetTarget(), procSpell->GetSchoolMask());
         ApplyPct(mana, aurEff->GetAmount());
 
-        GetTarget()->CastCustomSpell(SPELL_HUNTER_GLYPH_OF_ARCANE_SHOT, SPELLVALUE_BASE_POINT0, mana, GetTarget());
+        GetTarget()->CastCustomSpell(SPELL_HUNTER_GLYPH_OF_ARCANE_SHOT, SPELLVALUE_BASE_POINT0, mana, GetTarget(),
+            TRIGGERED_FULL_MASK, nullptr, aurEff);
     }
 
     void Register() override

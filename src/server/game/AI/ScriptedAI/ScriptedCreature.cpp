@@ -23,6 +23,7 @@
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "ObjectMgr.h"
+#include "PlayerMovementMgr.h"
 #include "Spell.h"
 #include "TemporarySummon.h"
 
@@ -498,7 +499,7 @@ void ScriptedAI::DoTeleportPlayer(Unit* unit, float x, float y, float z, float o
         return;
 
     if (Player* player = unit->ToPlayer())
-        player->TeleportTo(unit->GetMapId(), x, y, z, o, TELE_TO_NOT_LEAVE_COMBAT);
+        player->GetMovementMgr().TeleportTo(unit->GetMapId(), x, y, z, o, TELE_TO_NOT_LEAVE_COMBAT);
     else
         LOG_ERROR("entities.unit.ai", "Creature {} Tried to teleport non-player unit {} to x: {} y:{} z: {} o: {}. Aborted.",
             me->GetGUID().ToString(), unit->GetGUID().ToString(), x, y, z, o);
@@ -514,7 +515,7 @@ void ScriptedAI::DoTeleportAll(float x, float y, float z, float o)
     for (Map::PlayerList::const_iterator itr = PlayerList.begin(); itr != PlayerList.end(); ++itr)
         if (Player* player = itr->GetSource())
             if (player->IsAlive())
-                player->TeleportTo(me->GetMapId(), x, y, z, o, TELE_TO_NOT_LEAVE_COMBAT);
+                player->GetMovementMgr().TeleportTo(me->GetMapId(), x, y, z, o, TELE_TO_NOT_LEAVE_COMBAT);
 }
 
 Unit* ScriptedAI::DoSelectLowestHpFriendly(float range, uint32 minHPDiff)
@@ -685,6 +686,16 @@ void BossAI::_JustDied()
 
 void BossAI::_JustEngagedWith(Unit* who)
 {
+    if (instance)
+    {
+        // bosses do not respawn, check only on enter combat
+        if (!instance->CheckRequiredBosses(_bossId, who ? who->ToPlayer() : nullptr))
+        {
+            EnterEvadeMode(EVADE_REASON_SEQUENCE_BREAK);
+            return;
+        }
+    }
+
     me->SetCombatPulseDelay(5);
     me->setActive(true);
     DoZoneInCombat();
@@ -697,15 +708,7 @@ void BossAI::_JustEngagedWith(Unit* who)
         }, 2s);
     }
     if (instance)
-    {
-        // bosses do not respawn, check only on enter combat
-        if (!instance->CheckRequiredBosses(_bossId, who ? who->ToPlayer() : nullptr))
-        {
-            EnterEvadeMode();
-            return;
-        }
         instance->SetBossState(_bossId, IN_PROGRESS);
-    }
 }
 
 void BossAI::_EnterEvadeMode(EvadeReason why)

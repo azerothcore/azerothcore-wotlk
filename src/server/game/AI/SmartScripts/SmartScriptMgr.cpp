@@ -26,6 +26,7 @@
 #include "ObjectMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellMgr.h"
+#include <algorithm>
 
 bool SmartAIMgr::IsCreatureValid(SmartScriptHolder const& e, uint32 entry)
 {
@@ -189,7 +190,7 @@ void SmartAIMgr::LoadSmartAIFromDB()
         SmartScriptType source_type = (SmartScriptType)fields[1].Get<uint8>();
         if (source_type >= SMART_SCRIPT_TYPE_MAX)
         {
-            LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: invalid source_type ({}), skipped loading.", uint32(source_type));
+            LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: entryorguid {}, id {} has an invalid source_type ({}), skipped loading.", temp.entryOrGuid, fields[2].Get<uint16>(), uint32(source_type));
             continue;
         }
         if (temp.entryOrGuid >= 0)
@@ -223,10 +224,19 @@ void SmartAIMgr::LoadSmartAIFromDB()
                         }
                         break;
                     }
+                case SMART_SCRIPT_TYPE_EVENT:
+                    {
+                        if (!sObjectMgr->IsValidEvent((uint32)temp.entryOrGuid))
+                        {
+                            LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: Event id ({}) is not fired by any gameobject, spell effect or taxi path node, skipped loading.", uint32(temp.entryOrGuid));
+                            continue;
+                        }
+                        break;
+                    }
                 case SMART_SCRIPT_TYPE_TIMED_ACTIONLIST:
                     break;//nothing to check, really
                 default:
-                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: not yet implemented source_type {}", (uint32)source_type);
+                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: entryorguid {}, id {} uses source_type {}, which is not implemented, skipped loading.", temp.entryOrGuid, fields[2].Get<uint16>(), uint32(source_type));
                     continue;
             }
         }
@@ -247,13 +257,18 @@ void SmartAIMgr::LoadSmartAIFromDB()
                     {
                         if (!sObjectMgr->GetGameObjectData(uint32(std::abs(temp.entryOrGuid))))
                         {
-                            LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: GameObject guid ({}) does not exist, skipped loading.", uint32(temp.entryOrGuid));
+                            LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: GameObject guid ({}) does not exist, skipped loading.", uint32(std::abs(temp.entryOrGuid)));
                             continue;
                         }
                         break;
                     }
+                case SMART_SCRIPT_TYPE_AREATRIGGER:
+                case SMART_SCRIPT_TYPE_EVENT:
+                case SMART_SCRIPT_TYPE_TIMED_ACTIONLIST:
+                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: entryorguid {}, id {} uses a negative entryorguid, which source_type {} does not support, skipped loading.", temp.entryOrGuid, fields[2].Get<uint16>(), uint32(source_type));
+                    continue;
                 default:
-                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: not yet implemented source_type {}", (uint32)source_type);
+                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: entryorguid {}, id {} uses source_type {}, which is not implemented, skipped loading.", temp.entryOrGuid, fields[2].Get<uint16>(), uint32(source_type));
                     continue;
             }
         }
@@ -433,6 +448,25 @@ void SmartAIMgr::CheckIfSmartAIInDatabaseExists()
         if (mEventMap[uint32(SmartScriptType::SMART_SCRIPT_TYPE_AREATRIGGER)].find(pair.first) == mEventMap[uint32(SmartScriptType::SMART_SCRIPT_TYPE_AREATRIGGER)].end())
             LOG_ERROR("sql.sql", "AreaTrigger entry ({}) has SmartTrigger enabled but no SmartAI entries in the database.", pair.first);
     }
+
+    // SMART_SCRIPT_TYPE_EVENT
+    uint32 eventScriptId = sObjectMgr->GetScriptId("SmartEventTrigger");
+    SmartAIEventMap const& eventScripts = mEventMap[uint32(SmartScriptType::SMART_SCRIPT_TYPE_EVENT)];
+
+    for (auto const& [eventId, scriptId] : sObjectMgr->GetAllEventScriptData())
+    {
+        if (!eventScriptId || scriptId != eventScriptId)
+            continue;
+
+        SmartAIEventList const& events = GetScript(int32(eventId), SMART_SCRIPT_TYPE_EVENT);
+        if (std::none_of(events.begin(), events.end(), [](SmartScriptHolder const& e) { return e.GetEventType() == SMART_EVENT_SEND_EVENT_TRIGGER; }))
+            LOG_ERROR("sql.sql", "Event id ({}) has SmartEventTrigger enabled but no SmartAI entries with event type {} in the database.", eventId, uint32(SMART_EVENT_SEND_EVENT_TRIGGER));
+    }
+
+    // Both ids are 0 when no event used SmartEventTrigger at startup
+    for (auto const& [eventId, events] : eventScripts)
+        if (!eventScriptId || sObjectMgr->GetEventScriptId(eventId) != eventScriptId)
+            LOG_ERROR("sql.sql", "Event id ({}) has SmartAI entries in the database but no SmartEventTrigger in `event_script_names`, they will not run.", eventId);
 }
 
 /*static*/ bool SmartAIMgr::EventHasInvoker(SMART_EVENT event)
@@ -484,6 +518,7 @@ void SmartAIMgr::CheckIfSmartAIInDatabaseExists()
         case SMART_EVENT_SUMMONED_UNIT_EVADE:
         case SMART_EVENT_DATA_SET:
         case SMART_EVENT_IS_IN_MELEE_RANGE:
+        case SMART_EVENT_SEND_EVENT_TRIGGER:
             return true;
         default:
             return false;
@@ -543,7 +578,7 @@ bool SmartAIMgr::IsTargetValid(SmartScriptHolder const& e)
         case SMART_TARGET_INVOKER_PARTY:
             if (e.GetScriptType() != SMART_SCRIPT_TYPE_TIMED_ACTIONLIST && e.GetEventType() != SMART_EVENT_LINK && !EventHasInvoker(e.event.type))
             {
-                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invoker target, but event does not provide any invoker!", e.entryOrGuid, e.GetScriptType(), e.GetEventType(), e.GetActionType());
+                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invoker target, but event does not provide any invoker!", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());
                  return false;
             }
             break;
@@ -560,7 +595,7 @@ bool SmartAIMgr::IsTargetValid(SmartScriptHolder const& e)
             if (e.target.instanceStorage.type != 1 && e.target.instanceStorage.type != 2)
             {
                 LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid instance storage type as target ({}).",
-                    e.entryOrGuid, e.GetScriptType(), e.GetEventType(), e.GetActionType(), e.target.instanceStorage.type);
+                    e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.target.instanceStorage.type);
                 return false;
             }
             break;
@@ -570,7 +605,7 @@ bool SmartAIMgr::IsTargetValid(SmartScriptHolder const& e)
             if (e.target.formation.type > 2)
             {
                 LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid formation target type ({}, must be 0-2).",
-                    e.entryOrGuid, e.GetScriptType(), e.GetEventType(), e.GetActionType(), e.target.formation.type);
+                    e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.target.formation.type);
                 return false;
             }
             if (e.target.formation.entry && !IsCreatureValid(e, e.target.formation.entry))
@@ -582,7 +617,7 @@ bool SmartAIMgr::IsTargetValid(SmartScriptHolder const& e)
             if (e.target.sharedOwnerEntities.type != 1 && e.target.sharedOwnerEntities.type != 2)
             {
                 LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid shared owner entities type as target ({}, must be 1 or 2).",
-                    e.entryOrGuid, e.GetScriptType(), e.GetEventType(), e.GetActionType(), e.target.sharedOwnerEntities.type);
+                    e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.target.sharedOwnerEntities.type);
                 return false;
             }
 
@@ -737,6 +772,7 @@ bool SmartAIMgr::CheckUnusedEventParams(SmartScriptHolder const& e)
                 //case SMART_EVENT_SCENE_CANCEL: return sizeof(SmartEvent::raw);
                 //case SMART_EVENT_SCENE_COMPLETE: return sizeof(SmartEvent::raw);
             case SMART_EVENT_SUMMONED_UNIT_DIES: return sizeof(SmartEvent::summoned);
+            case SMART_EVENT_SEND_EVENT_TRIGGER: return sizeof(SmartEvent::sendEvent);
             case SMART_EVENT_NEAR_PLAYERS: return sizeof(SmartEvent::nearPlayer);
             case SMART_EVENT_NEAR_PLAYERS_NEGATION: return sizeof(SmartEvent::nearPlayerNegation);
             case SMART_EVENT_NEAR_UNIT: return sizeof(SmartEvent::nearUnit);
@@ -1058,7 +1094,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
     // in SMART_SCRIPT_TYPE_TIMED_ACTIONLIST all event types are overriden by core
     if (e.GetScriptType() != SMART_SCRIPT_TYPE_TIMED_ACTIONLIST && !(SmartAIEventMask[e.event.type][1] & SmartAITypeMask[e.GetScriptType()][1]))
     {
-        LOG_ERROR("sql.sql", "SmartAIMgr: EntryOrGuid {}, event type {} can not be used for Script type {}", e.entryOrGuid, e.GetEventType(), e.GetScriptType());
+        LOG_ERROR("sql.sql", "SmartAIMgr: EntryOrGuid {} using event({}) has an event type ({}) that can not be used for Script type ({}), skipped.", e.entryOrGuid, e.event_id, e.GetEventType(), e.GetScriptType());
         return false;
     }
     if (e.action.type <= 0
@@ -1084,6 +1120,18 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
             LOG_ERROR("sql.sql", "SmartAIMgr: EntryOrGuid {} using event({}) has an action type that is not yet supported on AzerothCore ({}), skipped.",
                              e.entryOrGuid, e.event_id, e.GetActionType());
             return false;
+        case SMART_ACTION_CREATE_TIMED_EVENT:
+        case SMART_ACTION_TRIGGER_TIMED_EVENT:
+        case SMART_ACTION_REMOVE_TIMED_EVENT:
+        case SMART_ACTION_TRIGGER_RANDOM_TIMED_EVENT:
+            // Event scripts end once their rows ran, nothing updates the timers
+            if (e.GetScriptType() == SMART_SCRIPT_TYPE_EVENT)
+            {
+                LOG_ERROR("sql.sql", "SmartAIMgr: EntryOrGuid {} using event({}) has an action type that event scripts can not use ({}), skipped.",
+                                 e.entryOrGuid, e.event_id, e.GetActionType());
+                return false;
+            }
+            break;
         case SMART_ACTION_SPAWN_SPAWNGROUP:
         case SMART_ACTION_DESPAWN_SPAWNGROUP:
         {
@@ -1261,7 +1309,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
             case SMART_EVENT_VICTIM_CASTING:
                 if (e.event.targetCasting.spellId > 0 && !sSpellMgr->GetSpellInfo(e.event.targetCasting.spellId))
                 {
-                    LOG_ERROR("scripts.ai.sai", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Spell entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.event.spellHit.spell);
+                    LOG_ERROR("scripts.ai.sai", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Spell entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.event.targetCasting.spellId);
                     return false;
                 }
 
@@ -1425,50 +1473,50 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
             case SMART_EVENT_DISTANCE_CREATURE:
                 if (e.event.distance.guid == 0 && e.event.distance.entry == 0)
                 {
-                    LOG_ERROR("sql.sql", "SmartAIMgr: Event SMART_EVENT_DISTANCE_CREATURE did not provide creature guid or entry, skipped.");
+                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses SMART_EVENT_DISTANCE_CREATURE without creature guid or entry, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());
                     return false;
                 }
 
                 if (e.event.distance.guid != 0 && e.event.distance.entry != 0)
                 {
-                    LOG_ERROR("sql.sql", "SmartAIMgr: Event SMART_EVENT_DISTANCE_CREATURE provided both an entry and guid, skipped.");
+                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses SMART_EVENT_DISTANCE_CREATURE with both an entry and guid, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());
                     return false;
                 }
 
                 if (e.event.distance.guid != 0 && !sObjectMgr->GetCreatureData(e.event.distance.guid))
                 {
-                    LOG_ERROR("sql.sql", "SmartAIMgr: Event SMART_EVENT_DISTANCE_CREATURE using invalid creature guid {}, skipped.", e.event.distance.guid);
+                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses SMART_EVENT_DISTANCE_CREATURE with invalid creature guid {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.event.distance.guid);
                     return false;
                 }
 
                 if (e.event.distance.entry != 0 && !sObjectMgr->GetCreatureTemplate(e.event.distance.entry))
                 {
-                    LOG_ERROR("sql.sql", "SmartAIMgr: Event SMART_EVENT_DISTANCE_CREATURE using invalid creature entry {}, skipped.", e.event.distance.entry);
+                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses SMART_EVENT_DISTANCE_CREATURE with invalid creature entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.event.distance.entry);
                     return false;
                 }
                 break;
             case SMART_EVENT_DISTANCE_GAMEOBJECT:
                 if (e.event.distance.guid == 0 && e.event.distance.entry == 0)
                 {
-                    LOG_ERROR("sql.sql", "SmartAIMgr: Event SMART_EVENT_DISTANCE_GAMEOBJECT did not provide gameobject guid or entry, skipped.");
+                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses SMART_EVENT_DISTANCE_GAMEOBJECT without gameobject guid or entry, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());
                     return false;
                 }
 
                 if (e.event.distance.guid != 0 && e.event.distance.entry != 0)
                 {
-                    LOG_ERROR("sql.sql", "SmartAIMgr: Event SMART_EVENT_DISTANCE_GAMEOBJECT provided both an entry and guid, skipped.");
+                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses SMART_EVENT_DISTANCE_GAMEOBJECT with both an entry and guid, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());
                     return false;
                 }
 
                 if (e.event.distance.guid != 0 && !sObjectMgr->GetGameObjectData(e.event.distance.guid))
                 {
-                    LOG_ERROR("sql.sql", "SmartAIMgr: Event SMART_EVENT_DISTANCE_GAMEOBJECT using invalid gameobject guid {}, skipped.", e.event.distance.guid);
+                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses SMART_EVENT_DISTANCE_GAMEOBJECT with invalid gameobject guid {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.event.distance.guid);
                     return false;
                 }
 
                 if (e.event.distance.entry != 0 && !sObjectMgr->GetGameObjectTemplate(e.event.distance.entry))
                 {
-                    LOG_ERROR("sql.sql", "SmartAIMgr: Event SMART_EVENT_DISTANCE_GAMEOBJECT using invalid gameobject entry {}, skipped.", e.event.distance.entry);
+                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses SMART_EVENT_DISTANCE_GAMEOBJECT with invalid gameobject entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.event.distance.entry);
                     return false;
                 }
                 break;
@@ -1478,13 +1526,13 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
 
                 if (e.event.counter.id == 0)
                 {
-                    LOG_ERROR("sql.sql", "SmartAIMgr: Event SMART_EVENT_COUNTER_SET using invalid counter id {}, skipped.", e.event.counter.id);
+                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses SMART_EVENT_COUNTER_SET with invalid counter id {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.event.counter.id);
                     return false;
                 }
 
                 if (e.event.counter.value == 0)
                 {
-                    LOG_ERROR("sql.sql", "SmartAIMgr: Event SMART_EVENT_COUNTER_SET using invalid value {}, skipped.", e.event.counter.value);
+                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses SMART_EVENT_COUNTER_SET with invalid value {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.event.counter.value);
                     return false;
                 }
                 break;
@@ -1533,6 +1581,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
             case SMART_EVENT_ON_SPELLCLICK:
             case SMART_EVENT_WAYPOINT_REACHED:
             case SMART_EVENT_WAYPOINT_ENDED:
+            case SMART_EVENT_SEND_EVENT_TRIGGER:
                 break;
             default:
                 LOG_ERROR("sql.sql", "SmartAIMgr: Not handled event_type({}), Entry {} SourceType {} Event {} Action {}, skipped.", e.GetEventType(), e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());
@@ -1664,15 +1713,15 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         {
             if (e.action.startClosestWaypoint.pathId1 == 0 || e.action.startClosestWaypoint.pathId2 == 0 || e.action.startClosestWaypoint.pathId2 < e.action.startClosestWaypoint.pathId1)
             {
-                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid pathId1 or pathId2, it must be greater than 0 and pathId1 > pathId2",
+                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid pathId1 or pathId2, both must be greater than 0 and pathId1 <= pathId2",
                     e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());
                 return false;
             }
             if (e.action.startClosestWaypoint.repeat > 1 || e.action.startClosestWaypoint.forcedMovement >= FORCED_MOVEMENT_MAX)
             {
-                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid forcedMovement ({}) or repeat ({}) parameter, must be 0 or 1.",
+                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid forcedMovement ({}, must be 0-{}) or repeat ({}, must be 0 or 1) parameter.",
                     e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(),
-                    e.action.startClosestWaypoint.repeat, e.action.startClosestWaypoint.forcedMovement);
+                    e.action.startClosestWaypoint.forcedMovement, FORCED_MOVEMENT_MAX - 1, e.action.startClosestWaypoint.repeat);
                 return false;
             }
             break;
@@ -1680,7 +1729,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_INVOKER_CAST:
             if (e.GetScriptType() != SMART_SCRIPT_TYPE_TIMED_ACTIONLIST && e.GetEventType() != SMART_EVENT_LINK && !EventHasInvoker(e.event.type))
             {
-                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invoker cast action, but event does not provide any invoker!", e.entryOrGuid, e.GetScriptType(), e.GetEventType(), e.GetActionType());
+                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invoker cast action, but event does not provide any invoker!", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());
                 return false;
             }
             break;
@@ -1939,7 +1988,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
             {
                 if (!Acore::IsValidMapCoord(e.target.x, e.target.y))
                 {
-                    LOG_ERROR("scripts.ai.sai", "SmartScript: SMART_ACTION_LOAD_GRID uses invalid map coords: {}, skipped.", e.entryOrGuid);
+                    LOG_ERROR("scripts.ai.sai", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses invalid map coords ({}, {}), skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.target.x, e.target.y);
                     return false;
                 }
                 break;
@@ -1998,7 +2047,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_SET_ANIM_TIER:
             if (e.action.animTier.animTier >= uint32(AnimTier::Max))
             {
-                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses invalid animtier %u, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.animTier.animTier);
+                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses invalid animtier {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.animTier.animTier);
                 return false;
             }
             break;

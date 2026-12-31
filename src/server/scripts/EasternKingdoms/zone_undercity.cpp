@@ -94,7 +94,7 @@ public:
         if (_Quest->GetQuestId() == QUEST_JOURNEY_TO_UNDERCITY)
             creature->AI()->SetGUID(player->GetGUID(), GUID_EVENT_INVOKER);
 
-        return true;
+        return false;
     }
 
     struct npc_lady_sylvanas_windrunnerAI : public ScriptedAI
@@ -1955,7 +1955,8 @@ public:
                                                 player->RemoveAura(SPELL_WRYNN_BUFF);
                                                 player->RemoveAura(SPELL_JAINA_BUFF);
                                                 if (player->GetQuestStatus(QUEST_BATTLE_A) == QUEST_STATUS_INCOMPLETE)
-                                                    player->CompleteQuest(QUEST_BATTLE_A);
+                                                    player->AreaExploredOrEventHappens(QUEST_BATTLE_A);
+
                                                 player->NearTeleportTo(-8445.213867f, 337.384277f, 121.746056f, 5.401534f, false);
                                             }
                                         }
@@ -3823,7 +3824,7 @@ public:
                                                 player->RemoveAura(SPELL_THRALL_BUFF);
                                                 if (player->GetQuestStatus(QUEST_BATTLE_H) == QUEST_STATUS_INCOMPLETE)
                                                 {
-                                                    player->CompleteQuest(QUEST_BATTLE_H);
+                                                    player->AreaExploredOrEventHappens(QUEST_BATTLE_H);
                                                     player->CastSpell(player, SPELL_PHASING_HORDE);
                                                 }
                                             }

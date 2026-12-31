@@ -20,8 +20,8 @@
 #include "GridNotifiers.h"
 #include "MapMgr.h"
 #include "ScriptedCreature.h"
-#include "SpellAuras.h"
 #include "SpellAuraEffects.h"
+#include "SpellAuras.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "Vehicle.h"
@@ -2438,7 +2438,7 @@ class spell_q12919_gymers_throw : public SpellScript
         {
             if (GetOwner())
                 if (Player* player = GetOwner()->ToPlayer())
-                    player->CompleteQuest(QUEST_CROW_TRANSFORM);
+                    player->AreaExploredOrEventHappens(QUEST_CROW_TRANSFORM);
         }
 
         void Register() override
@@ -2519,7 +2519,7 @@ class spell_q4735_collect_rookery_egg : public SpellScript
 
 enum BookOfFelNames
 {
-    SPELL_METAMORPHOSIS   = 36298
+    SPELL_METAMORPHOSIS   = 37905
 };
 
 class spell_q10651_q10692_book_of_fel_names : public SpellScript

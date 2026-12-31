@@ -21,6 +21,7 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "Vehicle.h"
+#include "World.h"
 #include "WorldConfig.h"
 
 ObjectData const creatureData[] =

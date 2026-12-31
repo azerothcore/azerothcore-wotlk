@@ -40,10 +40,12 @@
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
 #include "TC9Sidecar.h"
 #include "Transport.h"
+#include "UpdateData.h"
 #include "Vehicle.h"
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
@@ -438,15 +440,22 @@ bool Map::AddToMap(Transport* obj, bool /*checkTransport*/)
     // Skip players that are not in world. Sending the create to their loading client
     // could materialize a lingering transport on whatever map they are teleporting to.
     // They get the correct transport list from SendInitTransports when added to their new map
+    WorldPacket packet;
+    bool hasPacket = false;
     for (Map::PlayerList::const_iterator itr = GetPlayers().begin(); itr != GetPlayers().end(); ++itr)
     {
-        if (itr->GetSource()->IsInWorld() && itr->GetSource()->GetTransport() != obj)
+        Player* player = itr->GetSource();
+        if (player->IsInWorld() && player->GetTransport() != obj)
         {
-            UpdateData data;
-            obj->BuildCreateUpdateBlockForPlayer(&data, itr->GetSource());
-            WorldPacket packet;
-            data.BuildPacket(packet);
-            itr->GetSource()->SendDirectMessage(&packet);
+            if (!hasPacket)
+            {
+                UpdateData data;
+                obj->BuildCreateUpdateBlockForPlayer(&data, player);
+                data.BuildPacket(packet);
+                hasPacket = true;
+            }
+
+            player->SendDirectMessage(&packet);
         }
     }
 
@@ -1230,11 +1239,11 @@ void Map::RemoveAllPlayers()
         for (MapRefMgr::iterator itr = m_mapRefMgr.begin(); itr != m_mapRefMgr.end(); ++itr)
         {
             Player* player = itr->GetSource();
-            if (!player->IsBeingTeleportedFar())
+            if (!player->GetMovementMgr().IsBeingTeleportedFar())
             {
                 // this is happening for bg
                 LOG_ERROR("maps", "Map::UnloadAll: player {} is still in map {} during unload, this should not happen!", player->GetName(), GetId());
-                player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
+                player->GetMovementMgr().TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
             }
         }
     }
@@ -2172,7 +2181,7 @@ InstanceMap::InstanceMap(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _pa
     m_unloadTimer = std::max(sWorld->getIntConfig(CONFIG_INSTANCE_UNLOAD_DELAY), (uint32)MIN_UNLOAD_DELAY);
 
     // pussywizard:
-    if (IsRaid())
+    if (IsRaidOrHeroicDungeon())
         if (time_t resetTime = sInstanceSaveMgr->GetResetTimeFor(id, Difficulty(SpawnMode)))
             if (time_t extendedResetTime = sInstanceSaveMgr->GetExtendedResetTimeFor(id, Difficulty(SpawnMode)))
                 _instanceResetPeriod = extendedResetTime - resetTime;
@@ -2551,7 +2560,7 @@ void InstanceMap::UnloadAll()
 void InstanceMap::SendResetWarnings(uint32 timeLeft) const
 {
     for (MapRefMgr::const_iterator itr = m_mapRefMgr.begin(); itr != m_mapRefMgr.end(); ++itr)
-        itr->GetSource()->SendInstanceResetWarning(GetId(), itr->GetSource()->GetDifficulty(IsRaid()), timeLeft, false);
+        itr->GetSource()->SendInstanceResetWarning(GetId(), GetDifficulty(), timeLeft, false);
 }
 
 MapDifficulty const* Map::GetMapDifficulty() const
@@ -2650,8 +2659,8 @@ void BattlegroundMap::RemoveAllPlayers()
     if (HavePlayers())
         for (MapRefMgr::iterator itr = m_mapRefMgr.begin(); itr != m_mapRefMgr.end(); ++itr)
             if (Player* player = itr->GetSource())
-                if (!player->IsBeingTeleportedFar())
-                    player->TeleportTo(player->GetEntryPoint());
+                if (!player->GetMovementMgr().IsBeingTeleportedFar())
+                    player->GetMovementMgr().TeleportTo(player->GetEntryPoint());
 }
 
 Corpse* Map::GetCorpse(ObjectGuid const& guid)

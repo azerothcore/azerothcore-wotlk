@@ -15,22 +15,29 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "DatabaseEnv.h"
 #include "Field.h"
 #include "Group.h"
-#include "IntegrationTestFixture.h"
 #include "Item.h"
+#include "ItemTemplate.h"
 #include "LootItemStorage.h"
 #include "LootMgr.h"
+#include "Mail.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "QuestDef.h"
-#include "TestPlayer.h"
+#include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
+#include "IntegrationTestFixture.h"
+#include "TestPlayer.h"
 #include <algorithm>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace
@@ -41,6 +48,76 @@ constexpr uint32 LOOT_ITEM_ID_B = 987603;
 constexpr uint32 FILLER_ITEM_ID = 987604;
 constexpr uint32 QUEST_ID = 987605;
 constexpr uint32 RECIPE_SPELL_ID = 987606;
+constexpr uint32 DISENCHANT_GEAR_ITEM_ID = 987607;
+constexpr uint32 ENCHANTING_BAG_ITEM_ID = 987608;
+constexpr uint32 DISENCHANT_LOOT_ID = 987609;
+
+struct DisenchantPushPacket
+{
+    WorldSession const* Receiver = nullptr;
+    ObjectGuid PlayerGuid;
+    uint32 Received = 0;
+    uint32 Created = 0;
+    uint32 SendChatMessage = 0;
+    uint32 ItemId = 0;
+    uint32 Count = 0;
+};
+
+class DisenchantRollPacketCapture : public ServerScript
+{
+public:
+    DisenchantRollPacketCapture() : ServerScript("DisenchantRollPacketCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (!Session || (session != Session && (!SecondSession || session != SecondSession)))
+            return;
+
+        uint16 const opcode = packet.GetOpcode();
+        if (opcode == SMSG_ITEM_PUSH_RESULT)
+        {
+            WorldPacket copy(packet);
+            DisenchantPushPacket push;
+            push.Receiver = session;
+            copy >> push.PlayerGuid >> push.Received >> push.Created >> push.SendChatMessage;
+            copy.read_skip(sizeof(uint8) + sizeof(uint32));
+            copy >> push.ItemId;
+            copy.read_skip(sizeof(uint32) + sizeof(int32));
+            copy >> push.Count;
+            Pushes.push_back(push);
+        }
+        else if (opcode == SMSG_INVENTORY_CHANGE_FAILURE && session == Session)
+        {
+            WorldPacket copy(packet);
+            uint8 error = 0;
+            copy >> error;
+            InventoryErrors.push_back(error);
+        }
+    }
+
+    static void Start(WorldSession* session, WorldSession* secondSession = nullptr)
+    {
+        static auto* instance = new DisenchantRollPacketCapture();
+        (void)instance;
+        Session = session;
+        SecondSession = secondSession;
+        Pushes.clear();
+        InventoryErrors.clear();
+    }
+
+    static void Stop()
+    {
+        Session = nullptr;
+        SecondSession = nullptr;
+        Pushes.clear();
+        InventoryErrors.clear();
+    }
+
+    inline static WorldSession* Session = nullptr;
+    inline static WorldSession* SecondSession = nullptr;
+    inline static std::vector<DisenchantPushPacket> Pushes;
+    inline static std::vector<uint8> InventoryErrors;
+};
 
 // quest_template columns the Quest constructor reads
 constexpr std::size_t QUEST_TEMPLATE_FIELDS = 104;
@@ -65,8 +142,25 @@ public:
     {
         m_guid = ObjectGuid::Create<HighGuid::Group>(900300);
         m_groupType = GROUPTYPE_NORMAL;
+        m_lootMethod = GROUP_LOOT;
         for (Player* member : members)
             member->SetGroup(this, 0);
+    }
+
+    void AddRollForTest(ObjectGuid rollGuid, Loot* loot, uint8 slot, uint8 voteMask,
+                        std::vector<std::pair<ObjectGuid, RollVote>> const& votes)
+    {
+        Roll* roll = new Roll(rollGuid, loot->items[slot], false);
+        roll->setLoot(loot);
+        roll->itemSlot = slot;
+        roll->rollVoteMask = voteMask;
+        for (auto const& [guid, vote] : votes)
+        {
+            roll->playerVote[guid] = vote;
+            ++roll->totalPlayersRolling;
+        }
+
+        RollId.push_back(roll);
     }
 };
 
@@ -160,15 +254,30 @@ protected:
         _lootTemplateB = MakeTemplate(LOOT_ITEM_ID_B, ItemFlags(0), 20);
         _fillerTemplate = MakeTemplate(FILLER_ITEM_ID, ItemFlags(0), 1);
 
+        _disenchantGearTemplate = MakeTemplate(DISENCHANT_GEAR_ITEM_ID, ItemFlags(0), 1);
+        _disenchantGearTemplate.Class = ITEM_CLASS_ARMOR;
+        _disenchantGearTemplate.SubClass = ITEM_SUBCLASS_ARMOR_CLOTH;
+        _disenchantGearTemplate.InventoryType = INVTYPE_CHEST;
+        _disenchantGearTemplate.Quality = ITEM_QUALITY_UNCOMMON;
+        _disenchantGearTemplate.DisenchantID = DISENCHANT_LOOT_ID;
+
+        _enchantingBagTemplate = MakeTemplate(ENCHANTING_BAG_ITEM_ID, ItemFlags(0), 1);
+        _enchantingBagTemplate.Class = ITEM_CLASS_CONTAINER;
+        _enchantingBagTemplate.SubClass = ITEM_SUBCLASS_ENCHANTING_CONTAINER;
+        _enchantingBagTemplate.InventoryType = INVTYPE_BAG;
+        _enchantingBagTemplate.ContainerSlots = 1;
+
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         _oldTemplateSize = templates->size();
-        if (templates->size() <= FILLER_ITEM_ID)
-            templates->resize(FILLER_ITEM_ID + 1, nullptr);
+        if (templates->size() <= ENCHANTING_BAG_ITEM_ID)
+            templates->resize(ENCHANTING_BAG_ITEM_ID + 1, nullptr);
 
         (*templates)[CONTAINER_ITEM_ID] = &_containerTemplate;
         (*templates)[LOOT_ITEM_ID_A] = &_lootTemplateA;
         (*templates)[LOOT_ITEM_ID_B] = &_lootTemplateB;
         (*templates)[FILLER_ITEM_ID] = &_fillerTemplate;
+        (*templates)[DISENCHANT_GEAR_ITEM_ID] = &_disenchantGearTemplate;
+        (*templates)[ENCHANTING_BAG_ITEM_ID] = &_enchantingBagTemplate;
 
         Looter = CreateTestPlayer(9601, "ContainerLooter");
         Looter->SetLevel(80);
@@ -177,11 +286,14 @@ protected:
 
     void TearDown() override
     {
+        DisenchantRollPacketCapture::Stop();
+
         for (ObjectGuid const& guid : TrackedContainerGuids)
             sLootItemStorage->RemoveStoredLoot(guid);
         TrackedContainerGuids.clear();
 
         RemoveContainerLootTemplate();
+        RemoveDisenchantLootTemplate();
         DrainQueuedStatements();
 
         IntegrationTestFixture::TearDown();
@@ -191,6 +303,8 @@ protected:
         (*templates)[LOOT_ITEM_ID_A] = nullptr;
         (*templates)[LOOT_ITEM_ID_B] = nullptr;
         (*templates)[FILLER_ITEM_ID] = nullptr;
+        (*templates)[DISENCHANT_GEAR_ITEM_ID] = nullptr;
+        (*templates)[ENCHANTING_BAG_ITEM_ID] = nullptr;
         templates->resize(_oldTemplateSize);
     }
 
@@ -242,6 +356,32 @@ protected:
         LootTemplates_Item.m_LootTemplates.erase(itr);
     }
 
+    void SetDisenchantLootTemplate(std::vector<std::pair<uint32, uint8>> const& drops)
+    {
+        RemoveDisenchantLootTemplate();
+        auto* lootTemplate = new LootTemplate();
+        for (auto const& [itemId, count] : drops)
+            lootTemplate->AddEntry(new LootStoreItem(itemId, 0, 100.0f, false, LOOT_MODE_DEFAULT, 0, count, count));
+
+        LootTemplates_Disenchant.m_LootTemplates[DISENCHANT_LOOT_ID] = lootTemplate;
+    }
+
+    void RemoveDisenchantLootTemplate()
+    {
+        auto itr = LootTemplates_Disenchant.m_LootTemplates.find(DISENCHANT_LOOT_ID);
+        if (itr == LootTemplates_Disenchant.m_LootTemplates.end())
+            return;
+
+        delete itr->second;
+        LootTemplates_Disenchant.m_LootTemplates.erase(itr);
+    }
+
+    void FillBackpackSlots(uint8 freeSlots)
+    {
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END - freeSlots; ++slot)
+            Looter->StoreNewItem({ ItemPosCount((INVENTORY_SLOT_BAG_0 << 8) | slot, 1) }, FILLER_ITEM_ID, false);
+    }
+
     // Saves the loot of the container and loads it again.
     void ReloadContainerLoot(Item* container)
     {
@@ -288,6 +428,8 @@ private:
     ItemTemplate _lootTemplateA{};
     ItemTemplate _lootTemplateB{};
     ItemTemplate _fillerTemplate{};
+    ItemTemplate _disenchantGearTemplate{};
+    ItemTemplate _enchantingBagTemplate{};
     std::size_t _oldTemplateSize = 0;
 };
 
@@ -881,4 +1023,110 @@ TEST_F(LootItemStorageTest, OtherGroupMembersDoNotCountForAContainer)
     ObjectAccessor::RemoveObject<Player>(Looter);
     Looter->SetGroup(nullptr);
     member->SetGroup(nullptr);
+}
+
+TEST_F(LootItemStorageTest, DisenchantRollStoresMaterialInEnchantingBagWhenRegularBagsAreFull)
+{
+    const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(LOOT_ITEM_ID_A))->BagFamily = BAG_FAMILY_MASK_ENCHANTING_SUPP;
+    SetDisenchantLootTemplate({ { LOOT_ITEM_ID_A, 2 } });
+
+    FillBackpackSlots(0);
+    ASSERT_NE(Looter->EquipNewItem((INVENTORY_SLOT_BAG_0 << 8) | INVENTORY_SLOT_BAG_START,
+                                   ENCHANTING_BAG_ITEM_ID, false), nullptr);
+
+    TestPlayer* member = CreateTestPlayer(9602, "RollMate");
+    ObjectAccessor::AddObject<Player>(Looter);
+    ObjectAccessor::AddObject<Player>(member);
+    TestGroup group({ Looter, member });
+
+    Loot corpseLoot;
+    LootItem gear = MakeLootItem(DISENCHANT_GEAR_ITEM_ID, 1, 0);
+    gear.is_blocked = true;
+    corpseLoot.items.push_back(gear);
+    corpseLoot.unlootedCount = 1;
+
+    ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(70030);
+    group.AddRollForTest(rollGuid, &corpseLoot, 0, ROLL_ALL_TYPE_MASK,
+                         { { Looter->GetGUID(), NOT_EMITED_YET },
+                           { member->GetGUID(), NOT_EMITED_YET } });
+
+    DisenchantRollPacketCapture::Start(Looter->GetSession(), member->GetSession());
+
+    EXPECT_TRUE(group.CountRollVote(Looter->GetGUID(), rollGuid, ROLL_DISENCHANT, 0u));
+    EXPECT_TRUE(group.CountRollVote(member->GetGUID(), rollGuid, ROLL_PASS, 0u));
+
+    ObjectAccessor::RemoveObject<Player>(Looter);
+    ObjectAccessor::RemoveObject<Player>(member);
+    Looter->SetGroup(nullptr);
+    member->SetGroup(nullptr);
+
+    EXPECT_TRUE(group.GetRolls().empty());
+    EXPECT_EQ(Looter->GetItemCount(LOOT_ITEM_ID_A), 2u);
+    EXPECT_TRUE(Looter->GetMails().empty());
+    EXPECT_TRUE(DisenchantRollPacketCapture::InventoryErrors.empty());
+
+    ASSERT_EQ(DisenchantRollPacketCapture::Pushes.size(), 2u);
+    bool looterSawPush = false;
+    bool memberSawPush = false;
+    for (DisenchantPushPacket const& push : DisenchantRollPacketCapture::Pushes)
+    {
+        EXPECT_EQ(push.PlayerGuid, Looter->GetGUID());
+        EXPECT_EQ(push.Received, 0u);
+        EXPECT_EQ(push.Created, 0u);
+        EXPECT_EQ(push.SendChatMessage, 1u);
+        EXPECT_EQ(push.ItemId, LOOT_ITEM_ID_A);
+        EXPECT_EQ(push.Count, 2u);
+        if (push.Receiver == Looter->GetSession())
+            looterSawPush = true;
+        else if (push.Receiver == member->GetSession())
+            memberSawPush = true;
+    }
+
+    EXPECT_TRUE(looterSawPush);
+    EXPECT_TRUE(memberSawPush);
+}
+
+TEST_F(LootItemStorageTest, DisenchantRollStoresFittingMaterialAndMailsOverflow)
+{
+    SetDisenchantLootTemplate({ { LOOT_ITEM_ID_A, 1 }, { LOOT_ITEM_ID_B, 2 } });
+    FillBackpackSlots(1);
+
+    ObjectAccessor::AddObject<Player>(Looter);
+    TestGroup group({ Looter });
+
+    Loot corpseLoot;
+    LootItem gear = MakeLootItem(DISENCHANT_GEAR_ITEM_ID, 1, 0);
+    gear.is_blocked = true;
+    corpseLoot.items.push_back(gear);
+    corpseLoot.unlootedCount = 1;
+
+    ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(70031);
+    group.AddRollForTest(rollGuid, &corpseLoot, 0, ROLL_ALL_TYPE_MASK,
+                         { { Looter->GetGUID(), NOT_EMITED_YET } });
+
+    DisenchantRollPacketCapture::Start(Looter->GetSession());
+
+    EXPECT_TRUE(group.CountRollVote(Looter->GetGUID(), rollGuid, ROLL_DISENCHANT, 0u));
+
+    ObjectAccessor::RemoveObject<Player>(Looter);
+    Looter->SetGroup(nullptr);
+
+    EXPECT_TRUE(group.GetRolls().empty());
+    EXPECT_EQ(Looter->GetItemCount(LOOT_ITEM_ID_A), 1u);
+    EXPECT_EQ(Looter->GetItemCount(LOOT_ITEM_ID_B), 0u);
+
+    ASSERT_EQ(DisenchantRollPacketCapture::Pushes.size(), 1u);
+    EXPECT_EQ(DisenchantRollPacketCapture::Pushes[0].ItemId, LOOT_ITEM_ID_A);
+    EXPECT_EQ(DisenchantRollPacketCapture::Pushes[0].Count, 1u);
+
+    ASSERT_EQ(DisenchantRollPacketCapture::InventoryErrors.size(), 1u);
+    EXPECT_EQ(DisenchantRollPacketCapture::InventoryErrors[0], uint8(EQUIP_ERR_INVENTORY_FULL));
+
+    ASSERT_EQ(Looter->GetMails().size(), 1u);
+    Mail const* mail = Looter->GetMails().front();
+    ASSERT_EQ(mail->items.size(), 1u);
+    EXPECT_EQ(mail->items[0].item_template, LOOT_ITEM_ID_B);
+    Item* mailedItem = Looter->GetMItem(mail->items[0].item_guid);
+    ASSERT_NE(mailedItem, nullptr);
+    EXPECT_EQ(mailedItem->GetCount(), 2u);
 }

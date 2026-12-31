@@ -98,19 +98,19 @@ uint32 AuctionHouseMgr::GetAuctionDeposit(AuctionHouseEntry const* entry, uint32
     uint32 MSV = pItem->GetTemplate()->SellPrice;
 
     if (MSV <= 0)
-        return AH_MINIMUM_DEPOSIT * sWorld->getRate(RATE_AUCTION_DEPOSIT);
+        return AH_MINIMUM_DEPOSIT * sWorld->getFloatConfig(RATE_AUCTION_DEPOSIT);
 
     float multiplier = CalculatePct(float(entry->depositPercent), 3);
     uint32 timeHr = (((time / 60) / 60) / 12);
-    uint32 deposit = uint32(((multiplier * MSV * count / 3) * timeHr * 3) * sWorld->getRate(RATE_AUCTION_DEPOSIT));
+    uint32 deposit = uint32(((multiplier * MSV * count / 3) * timeHr * 3) * sWorld->getFloatConfig(RATE_AUCTION_DEPOSIT));
 
     LOG_DEBUG("auctionHouse", "MSV:        {}", MSV);
     LOG_DEBUG("auctionHouse", "Items:      {}", count);
     LOG_DEBUG("auctionHouse", "Multiplier: {}", multiplier);
     LOG_DEBUG("auctionHouse", "Deposit:    {}", deposit);
 
-    if (deposit < AH_MINIMUM_DEPOSIT * sWorld->getRate(RATE_AUCTION_DEPOSIT))
-        return AH_MINIMUM_DEPOSIT * sWorld->getRate(RATE_AUCTION_DEPOSIT);
+    if (deposit < AH_MINIMUM_DEPOSIT * sWorld->getFloatConfig(RATE_AUCTION_DEPOSIT))
+        return AH_MINIMUM_DEPOSIT * sWorld->getFloatConfig(RATE_AUCTION_DEPOSIT);
     else
         return deposit;
 }
@@ -143,7 +143,8 @@ void AuctionHouseMgr::SendAuctionWonMail(AuctionEntry* auction, CharacterDatabas
         if (bidder)
         {
             if (sendNotification) // can be changed in the hook
-                bidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id, auction->bidder, 0, 0, auction->item_template);
+                bidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id,
+                    auction->bidder, 0, 0, auction->item_template, pItem->GetItemRandomPropertyId());
 
             if (updateAchievementCriteria) // can be changed in the hook
                 bidder->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_WON_AUCTIONS, 1);
@@ -293,7 +294,12 @@ void AuctionHouseMgr::SendAuctionOutbiddedMail(AuctionEntry* auction, uint32 new
         sScriptMgr->OnBeforeAuctionHouseMgrSendAuctionOutbiddedMail(this, auction, oldBidder, oldBidder_accId, newBidder, newPrice, sendNotification, sendMail);
 
         if (oldBidder && newBidder && sendNotification) // can be changed in the hook
-            oldBidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id, newBidder->GetGUID(), newPrice, AuctionEntry::CalculateAuctionOutBid(newPrice), auction->item_template);
+        {
+            Item const* pItem = GetAItem(auction->item_guid);
+            oldBidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id,
+                newBidder->GetGUID(), newPrice, AuctionEntry::CalculateAuctionOutBid(newPrice), auction->item_template,
+                pItem ? pItem->GetItemRandomPropertyId() : 0);
+        }
 
         if (sendMail) // can be changed in the hook
             MailDraft(auction->BuildAuctionMailSubject(AUCTION_OUTBIDDED), AuctionEntry::BuildAuctionMailBody(auction->owner, auction->bid, auction->buyout, auction->deposit, auction->GetAuctionCut()))
@@ -642,6 +648,7 @@ uint32 AuctionHouseObject::UpdateExpired(uint32 maxExpired)
             //we should send an "item sold" message if the seller is online
             //we send the item to the winner
             //we send the money to the seller
+            sAuctionMgr->SendAuctionSalePendingMail(auction, trans);
             sAuctionMgr->SendAuctionSuccessfulMail(auction, trans);
             sAuctionMgr->SendAuctionWonMail(auction, trans);
             sScriptMgr->OnAuctionSuccessful(this, auction);
@@ -671,7 +678,7 @@ AuctionHouseFaction AuctionEntry::GetFactionId() const
 
 uint32 AuctionEntry::GetAuctionCut() const
 {
-    int32 cut = int32(CalculatePct(bid, auctionHouseEntry->cutPercent) * sWorld->getRate(RATE_AUCTION_CUT));
+    int32 cut = int32(CalculatePct(bid, auctionHouseEntry->cutPercent) * sWorld->getFloatConfig(RATE_AUCTION_CUT));
     return std::max(cut, 0);
 }
 
@@ -744,8 +751,11 @@ bool AuctionEntry::LoadFromDB(Field* fields)
 
 std::string AuctionEntry::BuildAuctionMailSubject(MailAuctionAnswers response) const
 {
+    Item const* item = sAuctionMgr->GetAItem(item_guid);
+    int32 const randomPropertyId = item ? item->GetItemRandomPropertyId() : 0;
+
     std::ostringstream strm;
-    strm << item_template << ":0:" << response << ':' << Id << ':' << itemCount;
+    strm << item_template << ':' << randomPropertyId << ':' << response << ':' << Id << ':' << itemCount;
     return strm.str();
 }
 

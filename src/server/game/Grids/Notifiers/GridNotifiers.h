@@ -20,18 +20,21 @@
 
 #include "Corpse.h"
 #include "CreatureAI.h"
+#include "Define.h"
 #include "DynamicObject.h"
 #include "GameObject.h"
 #include "GridObjectLoader.h"
 #include "Group.h"
 #include "Object.h"
+#include "ObjectGuid.h"
 #include "Optional.h"
 #include "Player.h"
+#include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellMgr.h"
 #include "Unit.h"
 #include "UpdateData.h"
-#include "WorldSession.h"
+#include "WorldPacket.h"
 #include <algorithm>
 #include <boost/version.hpp>
 #if BOOST_VERSION >= 108100
@@ -41,6 +44,8 @@
 #endif
 #include <cstddef>
 #include <iostream>
+#include <list>
+#include <utility>
 #include <vector>
 
 class Player;
@@ -1636,7 +1641,7 @@ namespace Acore
             }
 
             // can't assist player which is dueling someone
-            if (i_assister && player != i_assister && player->duel)
+            if (i_assister && player != i_assister && player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS)
                 return false;
 
             if (u->IsAlive() && !i_obj->IsHostileTo(u) && i_obj->IsWithinDistInMap(u, i_range) && u->GetMaxHealth() - u->GetHealth() >= i_hp)

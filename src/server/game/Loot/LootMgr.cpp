@@ -16,6 +16,7 @@
  */
 
 #include "LootMgr.h"
+#include "ConditionMgr.h"
 #include "Containers.h"
 #include "Creature.h"
 #include "DisableMgr.h"
@@ -118,8 +119,8 @@ public:
     ~LootGroup();
 
     void AddEntry(LootStoreItem* item);                     // Adds an entry to the group (at loading stage)
-    bool HasQuestDrop(LootTemplateMap const& store) const;  // True if group includes at least 1 quest drop entry
-    bool HasQuestDropForPlayer(Player const* player, LootTemplateMap const& store) const;
+    bool HasQuestDrop() const;  // True if group includes at least 1 quest drop entry
+    bool HasQuestDropForPlayer(Player const* player) const;
     // The same for active quests of the player
     // Rolls an item from the group (if any) and adds the item to the loot
     void Process(Loot& loot, Player const* player, LootStore const& lootstore,
@@ -247,14 +248,14 @@ bool LootStore::HaveQuestLootFor(uint32 loot_id) const
         return false;
 
     // scan loot for quest items
-    return itr->second->HasQuestDrop(m_LootTemplates);
+    return itr->second->HasQuestDrop();
 }
 
 bool LootStore::HaveQuestLootForPlayer(uint32 loot_id, Player const* player) const
 {
     LootTemplateMap::const_iterator tab = m_LootTemplates.find(loot_id);
     if (tab != m_LootTemplates.end())
-        if (tab->second->HasQuestDropForPlayer(m_LootTemplates, player))
+        if (tab->second->HasQuestDropForPlayer(player))
             return true;
 
     return false;
@@ -344,12 +345,12 @@ bool LootStoreItem::Roll(bool rate, Player const* player, Loot& loot, LootStore 
         return true;
 
     if (reference)                                   // reference case
-        return roll_chance_f(_chance * (rate ? sWorld->getRate(RATE_DROP_ITEM_REFERENCED) : 1.0f));
+        return roll_chance_f(_chance * (rate ? sWorld->getFloatConfig(RATE_DROP_ITEM_REFERENCED) : 1.0f));
 
     ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(itemid);
     float qualityModifier = 1.0f;
     if (pProto && pProto->Quality < ITEM_QUALITY_HEIRLOOM && rate)
-        qualityModifier = sWorld->getRate(qualityToRate[pProto->Quality]);
+        qualityModifier = sWorld->getFloatConfig(qualityToRate[pProto->Quality]);
 
     return roll_chance_f(_chance * qualityModifier);
 }
@@ -717,7 +718,7 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
 
     ServerConfigs const rate = RateForLootSource(store, lockSkillType, corpseLootSkill);
     if (rate != MAX_NUM_SERVER_CONFIGS)
-        professionDropRate = sWorld->getRate(rate);
+        professionDropRate = sWorld->getFloatConfig(rate);
 
     // Initial group is 0, top level set to True. Processing is done there, callback via Loot::AddItem()
     tab->Process(*this, store, lootMode, lootOwner, 0, true, personal);
@@ -1093,11 +1094,11 @@ void Loot::generateMoneyLoot(uint32 minAmount, uint32 maxAmount)
     if (maxAmount > 0)
     {
         if (maxAmount <= minAmount)
-            gold = uint32(maxAmount * sWorld->getRate(RATE_DROP_MONEY));
+            gold = uint32(maxAmount * sWorld->getFloatConfig(RATE_DROP_MONEY));
         else if ((maxAmount - minAmount) < 32700)
-            gold = uint32(urand(minAmount, maxAmount) * sWorld->getRate(RATE_DROP_MONEY));
+            gold = uint32(urand(minAmount, maxAmount) * sWorld->getFloatConfig(RATE_DROP_MONEY));
         else
-            gold = uint32(urand(minAmount >> 8, maxAmount >> 8) * sWorld->getRate(RATE_DROP_MONEY)) << 8;
+            gold = uint32(urand(minAmount >> 8, maxAmount >> 8) * sWorld->getFloatConfig(RATE_DROP_MONEY)) << 8;
     }
 }
 
@@ -1706,28 +1707,22 @@ LootStoreItem const* LootTemplate::LootGroup::Roll(Loot& loot, Player const* pla
 }
 
 // True if group includes at least 1 quest drop entry
-bool LootTemplate::LootGroup::HasQuestDrop(LootTemplateMap const& store) const
+bool LootTemplate::LootGroup::HasQuestDrop() const
 {
     for (LootStoreItemList::const_iterator i = ExplicitlyChanced.begin(); i != ExplicitlyChanced.end(); ++i)
     {
         LootStoreItem* item = *i;
         if (item->reference) // References
         {
-            LootTemplateMap::const_iterator Referenced = store.find(std::abs(item->reference));
-            if (Referenced == store.end())
-            {
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
+            if (!Referenced)
                 continue; // Error message [should be] already printed at loading stage
-            }
 
-            if (Referenced->second->HasQuestDrop(store))
-            {
+            if (Referenced->HasQuestDrop())
                 return true;
-            }
         }
         else if (item->needs_quest)
-        {
             return true;
-        }
     }
 
     for (LootStoreItemList::const_iterator i = EqualChanced.begin(); i != EqualChanced.end(); ++i)
@@ -1735,49 +1730,37 @@ bool LootTemplate::LootGroup::HasQuestDrop(LootTemplateMap const& store) const
         LootStoreItem* item = *i;
         if (item->reference) // References
         {
-            LootTemplateMap::const_iterator Referenced = store.find(std::abs(item->reference));
-            if (Referenced == store.end())
-            {
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
+            if (!Referenced)
                 continue; // Error message [should be] already printed at loading stage
-            }
 
-            if (Referenced->second->HasQuestDrop(store))
-            {
+            if (Referenced->HasQuestDrop())
                 return true;
-            }
         }
         else if (item->needs_quest)
-        {
             return true;
-        }
     }
 
     return false;
 }
 
 // True if group includes at least 1 quest drop entry for active quests of the player
-bool LootTemplate::LootGroup::HasQuestDropForPlayer(Player const* player, LootTemplateMap const& store) const
+bool LootTemplate::LootGroup::HasQuestDropForPlayer(Player const* player) const
 {
     for (LootStoreItemList::const_iterator i = ExplicitlyChanced.begin(); i != ExplicitlyChanced.end(); ++i)
     {
         LootStoreItem* item = *i;
         if (item->reference)                        // References processing
         {
-            LootTemplateMap::const_iterator Referenced = store.find(std::abs(item->reference));
-            if (Referenced == store.end())
-            {
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
+            if (!Referenced)
                 continue;                                   // Error message already printed at loading stage
-            }
 
-            if (Referenced->second->HasQuestDropForPlayer(store, player))
-            {
+            if (Referenced->HasQuestDropForPlayer(player))
                 return true;
-            }
         }
         else if (player->HasQuestForItem(item->itemid))
-        {
             return true;                                    // active quest drop found
-        }
     }
 
     for (LootStoreItemList::const_iterator i = EqualChanced.begin(); i != EqualChanced.end(); ++i)
@@ -1785,21 +1768,15 @@ bool LootTemplate::LootGroup::HasQuestDropForPlayer(Player const* player, LootTe
         LootStoreItem* item = *i;
         if (item->reference)                        // References processing
         {
-            LootTemplateMap::const_iterator Referenced = store.find(std::abs(item->reference));
-            if (Referenced == store.end())
-            {
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
+            if (!Referenced)
                 continue;                                   // Error message already printed at loading stage
-            }
 
-            if (Referenced->second->HasQuestDropForPlayer(store, player))
-            {
+            if (Referenced->HasQuestDropForPlayer(player))
                 return true;
-            }
         }
         else if (player->HasQuestForItem(item->itemid))
-        {
             return true;                                    // active quest drop found
-        }
     }
 
     return false;
@@ -1826,7 +1803,7 @@ void LootTemplate::LootGroup::Process(Loot& loot, Player const* player, LootStor
         {
             if (LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference)))
             {
-                uint32 maxcount = uint32(float(item->maxcount) * sWorld->getRate(RATE_DROP_ITEM_REFERENCED_AMOUNT));
+                uint32 maxcount = uint32(float(item->maxcount) * sWorld->getFloatConfig(RATE_DROP_ITEM_REFERENCED_AMOUNT));
                 sScriptMgr->OnAfterRefCount(player, loot, rate, lootMode, const_cast<LootStoreItem*>(item), maxcount, store);
                 for (uint32 loop = 0; loop < maxcount; ++loop) // Ref multiplicator
                     // This reference needs to be processed further, but it is marked isTopLevel=false so that any groups inside
@@ -2133,7 +2110,7 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, uint16 lootMode, 
         if (isTopLevel)
         {
             Groups[groupId - 1]->Process(loot, player, store, lootMode,
-                sWorld->getRate(RATE_DROP_ITEM_GROUP_AMOUNT), personal);
+                sWorld->getFloatConfig(RATE_DROP_ITEM_GROUP_AMOUNT), personal);
         }
         else
         {
@@ -2157,7 +2134,7 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, uint16 lootMode, 
             if (!Referenced)
                 continue;                                       // Error message already printed at loading stage
 
-            uint32 maxcount = uint32(float(item->maxcount) * sWorld->getRate(RATE_DROP_ITEM_REFERENCED_AMOUNT));
+            uint32 maxcount = uint32(float(item->maxcount) * sWorld->getFloatConfig(RATE_DROP_ITEM_REFERENCED_AMOUNT));
             sScriptMgr->OnAfterRefCount(player, loot, rate, lootMode, item, maxcount, store);
             for (uint32 loop = 0; loop < maxcount; ++loop)      // Ref multiplicator
                 // we're no longer in the top level, so isTopLevel is false
@@ -2178,7 +2155,7 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, uint16 lootMode, 
             // Rate.Drop.Item.GroupAmount is only in effect for the top loot template level
             if (isTopLevel)
             {
-                uint32 groupAmount = sWorld->getRate(RATE_DROP_ITEM_GROUP_AMOUNT);
+                uint32 groupAmount = sWorld->getFloatConfig(RATE_DROP_ITEM_GROUP_AMOUNT);
                 sScriptMgr->OnAfterCalculateLootGroupAmount(player, loot, lootMode, groupAmount, store);
                 group->Process(loot, player, store, lootMode, groupAmount, personal);
             }
@@ -2190,18 +2167,18 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, uint16 lootMode, 
 }
 
 // True if template includes at least 1 quest drop entry
-bool LootTemplate::HasQuestDrop(LootTemplateMap const& store) const
+bool LootTemplate::HasQuestDrop() const
 {
     for (LootStoreItemList::const_iterator i = Entries.begin(); i != Entries.end(); ++i)
     {
         LootStoreItem* item = *i;
         if (item->reference)                                // References
         {
-            LootTemplateMap::const_iterator Referenced = store.find(std::abs(item->reference));
-            if (Referenced == store.end())
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
+            if (!Referenced)
                 continue;                                   // Error message [should be] already printed at loading stage
 
-            if (Referenced->second->HasQuestDrop(store))
+            if (Referenced->HasQuestDrop())
                 return true;
         }
         else if (item->needs_quest)
@@ -2213,10 +2190,8 @@ bool LootTemplate::HasQuestDrop(LootTemplateMap const& store) const
     {
         if (LootGroup* group = *i)
         {
-            if (group->HasQuestDrop(store))
-            {
+            if (group->HasQuestDrop())
                 return true;
-            }
         }
     }
 
@@ -2224,7 +2199,7 @@ bool LootTemplate::HasQuestDrop(LootTemplateMap const& store) const
 }
 
 // True if template includes at least 1 quest drop for an active quest of the player
-bool LootTemplate::HasQuestDropForPlayer(LootTemplateMap const& store, Player const* player) const
+bool LootTemplate::HasQuestDropForPlayer(Player const* player) const
 {
     // Checking non-grouped entries
     for (LootStoreItemList::const_iterator i = Entries.begin(); i != Entries.end(); ++i)
@@ -2232,10 +2207,11 @@ bool LootTemplate::HasQuestDropForPlayer(LootTemplateMap const& store, Player co
         LootStoreItem* item = *i;
         if (item->reference)                                // References processing
         {
-            LootTemplateMap::const_iterator Referenced = store.find(std::abs(item->reference));
-            if (Referenced == store.end())
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
+            if (!Referenced)
                 continue;                                   // Error message already printed at loading stage
-            if (Referenced->second->HasQuestDropForPlayer(store, player))
+
+            if (Referenced->HasQuestDropForPlayer(player))
                 return true;
         }
         else if (player->HasQuestForItem(item->itemid))
@@ -2247,10 +2223,8 @@ bool LootTemplate::HasQuestDropForPlayer(LootTemplateMap const& store, Player co
     {
         if (LootGroup* group = *i)
         {
-            if (group->HasQuestDropForPlayer(player, store))
-            {
+            if (group->HasQuestDropForPlayer(player))
                 return true;
-            }
         }
     }
 

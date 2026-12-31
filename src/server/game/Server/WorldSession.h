@@ -23,29 +23,36 @@
 #define __WORLDSESSION_H
 
 #include "AccountMgr.h"
-#include "AddonMgr.h"
+#include "AsyncCallbackProcessor.h"
 #include "AuthDefines.h"
 #include "CircularBuffer.h"
 #include "Common.h"
 #include "DatabaseEnv.h"
+#include "Define.h"
 #include "Duration.h"
 #include "GossipDef.h"
+#include "LockedQueue.h"
+#include "ObjectGuid.h"
 #include "Optional.h"
 #include "Packet.h"
 #include "QueryHolder.h"
 #include "SharedDefines.h"
-#include "World.h"
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <list>
 #include <map>
 #include <memory>
 #include <set>
+#include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+class ByteBuffer;
 class Creature;
 class GameObject;
+class Group;
 class InstanceSave;
 class Item;
 class LoadPetFromDBQueryHolder;
@@ -60,12 +67,14 @@ class Warden;
 class WorldPacket;
 class WorldSocket;
 class AsynchPetSummon;
+struct AddonInfo;
 struct AreaTableEntry;
 struct AuctionEntry;
 struct DeclinedName;
 struct ItemTemplate;
 struct MovementInfo;
 struct TradeStatusInfo;
+enum InventoryResult : uint8;
 
 namespace lfg
 {
@@ -236,6 +245,7 @@ namespace WorldPackets
 
     namespace Instance
     {
+        class ChangePlayerDifficulty;
         class SetDungeonDifficultyClient;
         class SetRaidDifficultyClient;
         class ResetInstances;
@@ -688,8 +698,9 @@ public:
     //auction
     void SendAuctionHello(ObjectGuid guid, Creature* unit);
     void SendAuctionCommandResult(AuctionEntry const* auction, uint32 action, uint32 errorCode, uint32 bagResult = 0);
-    void SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff, uint32 item_template);
-    void SendAuctionOwnerNotification(AuctionEntry* auction);
+    void SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff,
+        uint32 item_template, int32 randomPropertyId = 0);
+    void SendAuctionOwnerNotification(AuctionEntry* auction, bool isLiveBid = false);
 
     //Item Enchantment
     void SendEnchantmentLog(ObjectGuid target, ObjectGuid caster, uint32 itemId, uint32 enchantId);
@@ -1145,8 +1156,10 @@ public:                                                 // opcodes handlers
     void HandleMinimapPingOpcode(WorldPackets::Misc::MinimapPingClient& packet);
     void HandleRandomRollOpcode(WorldPackets::Misc::RandomRollClient& packet);
     void HandleFarSightOpcode(WorldPacket& recvData);
+    void HandleChangePlayerDifficultyOpcode(WorldPackets::Instance::ChangePlayerDifficulty& packet);
     void HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetDungeonDifficultyClient& packet);
     void HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaidDifficultyClient& packet);
+    void SendChangePlayerDifficultyResult(uint32 result, uint32 param = 0);
     void HandleMoveFlagChangeOpcode(WorldPacket& recvData);
     void HandleSetTitleOpcode(WorldPacket& recvData);
     void HandleRealmSplitOpcode(WorldPacket& recvData);
@@ -1357,6 +1370,8 @@ private:
 
     bool CanUseBank(ObjectGuid bankerGUID = ObjectGuid::Empty) const;
 
+    void ReleaseLogoutHold();
+
     // logging helper
     void LogUnexpectedOpcode(WorldPacket* packet, char const* status, char const* reason);
     void LogUnprocessedTail(WorldPacket* packet);
@@ -1436,6 +1451,8 @@ private:
     CircularBuffer<std::pair<int64, uint32>> _timeSyncClockDeltaQueue; // first member: clockDelta. Second member: latency of the packet exchange that was used to compute that clockDelta.
     int64 _timeSyncClockDelta;
     void ComputeNewClockDelta();
+    void ChangeGroupRaidDifficulty(Group* group, Difficulty newDifficulty, bool isDynamicRequest);
+    InventoryResult SwapEquipItem(Item* pSrcItem, uint16 dest, bool suppressInventoryFull = false);
 
     std::map<uint32, uint32> _pendingTimeSyncRequests; // key: counter. value: server time when packet with that counter was sent.
     uint32 _timeSyncNextCounter;

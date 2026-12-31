@@ -24,6 +24,7 @@
 #include "QueryResult.h"
 #include "TaskScheduler.h"
 #include "Transport.h"
+#include "World.h"
 #include "WorldConfig.h"
 #include <chrono>
 

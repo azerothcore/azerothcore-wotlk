@@ -22,7 +22,6 @@
 #include "Common.h"
 #include "DatabaseEnv.h"
 #include "GameTime.h"
-#include "Group.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "ObjectMgr.h"
@@ -30,6 +29,7 @@
 #include "Player.h"
 #include "QueryHolder.h"
 #include "ScriptMgr.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
@@ -59,7 +59,6 @@ Pet::Pet(Player* owner, PetType type) : Guardian(nullptr, owner ? owner->GetGUID
     ASSERT(m_owner && m_owner->IsPlayer());
 
     m_unitTypeMask |= UNIT_MASK_PET;
-    ResetSentPartyAuras();
 
     if (type == HUNTER_PET)
         m_unitTypeMask |= UNIT_MASK_HUNTER_PET;
@@ -456,9 +455,6 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
         owner->PetSpellInitialize();
         owner->SendTalentsInfoData(true);
 
-        if (owner->GetGroup())
-            owner->SetGroupUpdateFlag(GROUP_UPDATE_PET);
-
         if (getPetType() == HUNTER_PET)
         {
             if (PreparedQueryResult result = holder.GetPreparedResult(PetLoadQueryHolder::DECLINED_NAMES))
@@ -703,7 +699,9 @@ void Pet::Update(uint32 diff)
     {
         case DeathState::Corpse:
             {
-                if (getPetType() != HUNTER_PET || m_corpseRemoveTime <= GameTime::GetGameTime().count())
+                // hits that wait for the spell batch land first (see SpellBatching.h)
+                if ((getPetType() != HUNTER_PET || m_corpseRemoveTime <= GameTime::GetGameTime().count()) &&
+                    !HasBatchedSpells())
                 {
                     Remove(PET_SAVE_NOT_IN_SLOT);               //hunters' pets never get removed because of death, NEVER!
                     return;
@@ -736,7 +734,7 @@ void Pet::Update(uint32 diff)
                 {
                     if (m_duration > _diff)
                         m_duration -= _diff;
-                    else
+                    else if (!HasBatchedSpells())           // they land first, as above
                     {
                         Remove(getPetType() != SUMMON_PET ? PET_SAVE_AS_DELETED : PET_SAVE_NOT_IN_SLOT);
                         return;
@@ -862,7 +860,11 @@ void Pet::CastPendingSpell()
     charmInfo->SetIsReturning(false);
     charmInfo->SaveStayPosition(true);
 
-    CastSpell(tempSpellTarget, tempSpell, false);
+    SpellCastTargets targets;
+    targets.SetUnitTarget(tempSpellTarget);
+    Spell* spell = new Spell(this, spellInfo, TRIGGERED_NONE);
+    spell->SetFromController();
+    spell->prepare(&targets);
     m_tempspell = 0;
     m_tempspellTarget = ObjectGuid::Empty;
 
@@ -949,7 +951,7 @@ void Pet::GivePetXP(uint32 xp)
     if (getPetType() != HUNTER_PET)
         return;
 
-    xp *= sWorld->getRate(RATE_XP_PET);
+    xp *= sWorld->getFloatConfig(RATE_XP_PET);
 
     if (xp < 1)
         return;
@@ -991,7 +993,7 @@ void Pet::GivePetLevel(uint8 level)
     if (getPetType() == HUNTER_PET)
     {
         SetUInt32Value(UNIT_FIELD_PETEXPERIENCE, 0);
-        SetUInt32Value(UNIT_FIELD_PETNEXTLEVELEXP, uint32(sObjectMgr->GetXPForLevel(level)*sWorld->getRate(RATE_XP_PET_NEXT_LEVEL)));
+        SetUInt32Value(UNIT_FIELD_PETNEXTLEVELEXP, uint32(sObjectMgr->GetXPForLevel(level)*sWorld->getFloatConfig(RATE_XP_PET_NEXT_LEVEL)));
     }
 
     InitStatsForLevel(level);
@@ -1062,7 +1064,7 @@ bool Pet::CreateBaseAtTamed(CreatureTemplate const* cinfo, Map* map, uint32 phas
     setPowerType(POWER_FOCUS);
     SetUInt32Value(UNIT_FIELD_PET_NAME_TIMESTAMP, 0);
     SetUInt32Value(UNIT_FIELD_PETEXPERIENCE, 0);
-    SetUInt32Value(UNIT_FIELD_PETNEXTLEVELEXP, uint32(sObjectMgr->GetXPForLevel(GetLevel() + 1)* sWorld->getRate(RATE_XP_PET_NEXT_LEVEL)));
+    SetUInt32Value(UNIT_FIELD_PETNEXTLEVELEXP, uint32(sObjectMgr->GetXPForLevel(GetLevel() + 1)* sWorld->getFloatConfig(RATE_XP_PET_NEXT_LEVEL)));
     ReplaceAllNpcFlags(UNIT_NPC_FLAG_NONE);
 
     if (cinfo->type == CREATURE_TYPE_BEAST)
@@ -1219,7 +1221,7 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
             {
                 SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float(petlevel - (petlevel / 4)));
                 SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, float(petlevel + (petlevel / 4)));
-                SetUInt32Value(UNIT_FIELD_PETNEXTLEVELEXP, uint32(sObjectMgr->GetXPForLevel(petlevel)* sWorld->getRate(RATE_XP_PET_NEXT_LEVEL)));
+                SetUInt32Value(UNIT_FIELD_PETNEXTLEVELEXP, uint32(sObjectMgr->GetXPForLevel(petlevel)* sWorld->getFloatConfig(RATE_XP_PET_NEXT_LEVEL)));
                 break;
             }
         case SUMMON_PET:
@@ -2194,7 +2196,7 @@ uint8 Pet::GetMaxTalentPointsForLevel(uint8 level)
 
     sScriptMgr->OnCalculateMaxTalentPointsForLevel(this, level, points);
 
-    return uint8(points * sWorld->getRate(RATE_TALENT_PET));
+    return uint8(points * sWorld->getFloatConfig(RATE_TALENT_PET));
 }
 
 void Pet::ToggleAutocast(SpellInfo const* spellInfo, bool apply)
@@ -2365,19 +2367,6 @@ void Pet::SynchronizeLevelWithOwner()
         default:
             break;
     }
-}
-
-void Pet::SetDisplayId(uint32 modelId, std::optional<float> displayScale /*= {}*/)
-{
-    Guardian::SetDisplayId(modelId, displayScale);
-
-    if (!isControlled())
-        return;
-
-    if (Unit* owner = GetOwner())
-        if (Player* player = owner->ToPlayer())
-            if (player->GetGroup())
-                player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_MODEL_ID);
 }
 
 void Pet::CastWhenWillAvailable(uint32 spellid, Unit* spellTarget, ObjectGuid oldTarget, bool spellIsPositive)

@@ -23,6 +23,7 @@
 #include "RBAC.h"
 #include "Realm.h"
 #include "TicketMgr.h"
+#include "World.h"
 
 using namespace Acore::ChatCommands;
 

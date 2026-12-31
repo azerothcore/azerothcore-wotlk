@@ -36,6 +36,7 @@
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "RBAC.h"
 #include "Realm.h"
 #include "ReputationMgr.h"
@@ -315,7 +316,7 @@ void Battleground::Update(uint32 diff)
             {
                 if (GetStartTime() >= 46 * MINUTE * IN_MILLISECONDS) // pussywizard: 1min startup + 45min allowed duration
                 {
-                    EndBattleground(PVP_TEAM_NEUTRAL);
+                    EndBattleground(TEAM_NEUTRAL);
                     return;
                 }
             }
@@ -367,7 +368,7 @@ inline void Battleground::_CheckSafePositions(uint32 diff)
             if (pos.GetExactDistSq(startPos) > maxDist)
             {
                 LOG_DEBUG("bg.battleground", "BATTLEGROUND: Sending {} back to start location (map: {}) (possible exploit)", player->GetName(), GetMapId());
-                player->TeleportTo(GetMapId(), startPos->GetPositionX(), startPos->GetPositionY(), startPos->GetPositionZ(), startPos->GetOrientation());
+                player->GetMovementMgr().TeleportTo(GetMapId(), startPos->GetPositionX(), startPos->GetPositionY(), startPos->GetPositionZ(), startPos->GetOrientation());
             }
         }
     }
@@ -665,7 +666,7 @@ inline void Battleground::_ProcessJoin(uint32 diff)
                             if (!t->FindMap() || t->FindMap() != GetBgMap())
                                 continue;
 
-                            p->SetSummonPoint(t, 15, true);
+                            p->GetMovementMgr().SetSummonPoint(t, 15, true);
 
                             WorldPacket data(SMSG_SUMMON_REQUEST, 8 + 4 + 4);
                             data << t->GetGUID();
@@ -844,7 +845,10 @@ void Battleground::UpdateWorldState(uint32 variable, uint32 value)
     WorldPackets::WorldState::UpdateWorldState worldstate;
     worldstate.VariableID = variable;
     worldstate.Value = value;
-    SendPacketToAll(worldstate.Write());
+
+    WorldPacket const* packet = worldstate.Write();
+    SendPacketToAll(packet);
+    SpectatorsSendPacket(*packet);
 }
 
 void Battleground::EndBattleground(PvPTeamId winnerTeamId)
@@ -1400,7 +1404,7 @@ bool Battleground::HasFreeSlots() const
     return false;
 }
 
-void Battleground::SpectatorsSendPacket(WorldPacket& data)
+void Battleground::SpectatorsSendPacket(WorldPacket const& data)
 {
     for (SpectatorList::const_iterator itr = m_Spectators.begin(); itr != m_Spectators.end(); ++itr)
         (*itr)->SendDirectMessage(&data);
@@ -1505,7 +1509,7 @@ void Battleground::RelocateDeadPlayers(ObjectGuid queueIndex)
                 closestGrave = GetClosestGraveyard(player);
 
             if (closestGrave)
-                player->TeleportTo(GetMapId(), closestGrave->x, closestGrave->y, closestGrave->z, player->GetOrientation());
+                player->GetMovementMgr().TeleportTo(GetMapId(), closestGrave->x, closestGrave->y, closestGrave->z, player->GetOrientation());
         }
 
         ghostList.clear();

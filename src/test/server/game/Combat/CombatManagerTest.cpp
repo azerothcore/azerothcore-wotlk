@@ -20,6 +20,7 @@
 #include "TestCreature.h"
 #include "TestMap.h"
 #include "ThreatManager.h"
+#include "World.h"
 #include "WorldMock.h"
 
 using namespace testing;

@@ -26,6 +26,7 @@
 #include "CreatureData.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "Group.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -34,6 +35,7 @@
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
@@ -1888,11 +1890,7 @@ void AuraEffect::HandleModStealth(AuraApplication const* aurApp, uint8 mode, boo
             target->SetByteFlag(PLAYER_FIELD_BYTES2, 3, PLAYER_FIELD_BYTE2_STEALTH);
 
         // interrupt autoshot
-        if (target->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
-        {
-            target->FinishSpell(CURRENT_AUTOREPEAT_SPELL);
-            target->ToPlayer()->SendAutoRepeatCancel(target);
-        }
+        target->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
     }
     else
     {
@@ -2021,20 +2019,27 @@ void AuraEffect::HandleAuraGhost(AuraApplication const* aurApp, uint8 mode, bool
     if (!target->IsPlayer())
         return;
 
+    Player* player = target->ToPlayer();
     if (apply)
     {
-        target->ToPlayer()->SetPlayerFlag(PLAYER_FLAGS_GHOST);
+        bool const wasGhost = player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        player->SetPlayerFlag(PLAYER_FLAGS_GHOST);
         target->m_serverSideVisibility.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_GHOST);
         target->m_serverSideVisibilityDetect.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_GHOST);
+        if (!wasGhost && player->GetGroup())
+            player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
     }
     else
     {
         if (target->HasGhostAura())
             return;
 
-        target->ToPlayer()->RemovePlayerFlag(PLAYER_FLAGS_GHOST);
+        bool const wasGhost = player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        player->RemovePlayerFlag(PLAYER_FLAGS_GHOST);
         target->m_serverSideVisibility.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE);
         target->m_serverSideVisibilityDetect.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE);
+        if (wasGhost && player->GetGroup())
+            player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
     }
 }
 
@@ -2174,7 +2179,7 @@ void AuraEffect::HandleAuraModShapeshift(AuraApplication const* aurApp, uint8 mo
                 {
                     if (Player* player = target->ToPlayer())
                     {
-                        player->SetCanTeleport(true);
+                        player->GetMovementMgr().SetCanTeleport(true);
                     }
                     // remove movement affects
                     target->RemoveAurasByShapeShift();
@@ -3124,20 +3129,11 @@ void AuraEffect::HandleFeignDeath(AuraApplication const* aurApp, uint8 mode, boo
         target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_IMMUNE_OR_LOST_SELECTION);
 
         // prevent interrupt message
-        if (GetCasterGUID() == target->GetGUID())
-        {
-            if (target->GetCurrentSpell(CURRENT_GENERIC_SPELL))
-                target->FinishSpell(CURRENT_GENERIC_SPELL, true);
+        if (GetCasterGUID() == target->GetGUID() && target->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+            target->FinishSpell(CURRENT_GENERIC_SPELL, true);
 
-            // interrupt autoshot
-            if (target->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
-            {
-                target->FinishSpell(CURRENT_AUTOREPEAT_SPELL);
-                target->ToPlayer()->SendAutoRepeatCancel(target);
-            }
-        }
-
-        target->InterruptNonMeleeSpells(true);
+        // a batched spell already cast still lands
+        target->InterruptNonMeleeSpells(true, 0, true, false, false);
 
         // stop handling the effect if it was removed by linked event
         if (aurApp->GetRemoveMode())
@@ -3416,12 +3412,19 @@ void AuraEffect::HandleAuraModStalked(AuraApplication const* aurApp, uint8 mode,
 
     // used by spells: Hunter's Mark, Mind Vision, Syndicate Tracker (MURP) DND
     if (apply)
-        target->SetDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT);
+    {
+        if (target->HasDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT))
+            target->ForceValuesUpdateAtIndex(UNIT_DYNAMIC_FLAGS);
+        else
+            target->SetDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT);
+    }
     else
     {
         // do not remove unit flag if there are more than this auraEffect of that kind on unit on unit
         if (!target->HasAuraType(GetAuraType()))
             target->RemoveDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT);
+        else
+            target->ForceValuesUpdateAtIndex(UNIT_DYNAMIC_FLAGS);
     }
 
     // call functions which may have additional effects after chainging state of unit
@@ -3618,7 +3621,7 @@ void AuraEffect::HandleAuraFeatherFall(AuraApplication const* aurApp, uint8 mode
 
     // start fall from current height
     if (!apply && target->IsPlayer())
-        target->ToPlayer()->SetFallInformation(GameTime::GetGameTime().count(), target->GetPositionZ());
+        target->ToPlayer()->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), target->GetPositionZ());
 }
 
 void AuraEffect::HandleAuraHover(AuraApplication const* aurApp, uint8 mode, bool apply) const
@@ -6677,9 +6680,15 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
 
     LOG_DEBUG("spells.aura.effect", "PeriodicTick: {} health leech of {} for {} dmg inflicted by {} abs is {}",
                     GetCasterGUID().ToString(), target->GetGUID().ToString(), damage, GetId(), absorb);
-    if (caster)
-        caster->SendSpellNonMeleeDamageLog(target, GetSpellInfo(), damage, GetSpellInfo()->GetSchoolMask(), absorb,
-            resist, true, 0, crit);
+    SpellNonMeleeDamage log(caster, target, GetSpellInfo(), GetSpellInfo()->GetSchoolMask());
+    log.damage = damage;
+    log.absorb = absorb;
+    log.resist = resist;
+    log.periodicLog = true;
+    if (crit)
+        log.HitInfo |= SPELL_HIT_TYPE_CRIT;
+
+    Unit::SendSpellNonMeleeDamageLog(&log, caster ? caster->GetGUID() : GetCasterGUID());
 
     uint32 const healthBefore = target->GetHealth();
     uint32 const dealtDamage = Unit::DealDamage(caster, target, damage, &cleanDamage, DOT,
