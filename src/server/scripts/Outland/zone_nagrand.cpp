@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "GameObjectScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
