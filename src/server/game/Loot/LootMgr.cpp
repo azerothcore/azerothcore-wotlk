@@ -16,6 +16,7 @@
  */
 
 #include "LootMgr.h"
+#include "ConditionMgr.h"
 #include "Containers.h"
 #include "Creature.h"
 #include "DisableMgr.h"
