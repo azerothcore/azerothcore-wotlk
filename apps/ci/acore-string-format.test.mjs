@@ -15,6 +15,11 @@ test('allows reordering, escaped braces and literal percentages', () => {
   assert.deepEqual(check('100% sure', '100\u202f%sûr'), []);
   assert.deepEqual(check('100% sure, 100% free', '100 %libre, 100 %sûr'), []);
   assert.deepEqual(check('100% sure, 100% free', '100 %sûr et gratuit'), []);
+  for (const field of ['%lldms', '%s', '%d', '%dms', '%02d']) {
+    const source = `100% sure, Quest 100 ${field}`;
+    assert.deepEqual(check(source, `100 %sûr, Quest 100 ${field}`), []);
+    assert.deepEqual(check(source, `Quest 100 ${field}, 100 %sûr`), []);
+  }
   assert.deepEqual(check('100% sure', '100%su\u0302r'), []);
   assert.deepEqual(check('100% free', '100%libre'), []);
   assert.deepEqual(check('100% sure', '100%ig sicher'), []);
