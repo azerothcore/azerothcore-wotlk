@@ -22,6 +22,7 @@
 #include "CreatureGroups.h"
 #include "CreatureTextMgr.h"
 #include "GameObjectAI.h"
+#include "Language.h"
 #include "Log.h"
 #include "MapReference.h"
 #include "ObjectMgr.h"

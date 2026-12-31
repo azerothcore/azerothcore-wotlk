@@ -20,6 +20,7 @@
 #include "CommandScript.h"
 #include "Guild.h"
 #include "GuildMgr.h"
+#include "Language.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "QueryResult.h"

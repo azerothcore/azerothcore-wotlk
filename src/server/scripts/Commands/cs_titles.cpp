@@ -18,6 +18,7 @@
 #include "Chat.h"
 #include "CommandScript.h"
 #include "DBCStores.h"
+#include "Language.h"
 #include "Player.h"
 #include "RBAC.h"
 

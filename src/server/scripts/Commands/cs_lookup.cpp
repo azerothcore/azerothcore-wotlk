@@ -20,6 +20,7 @@
 #include "CommandScript.h"
 #include "DBCStores.h"
 #include "GameEventMgr.h"
+#include "Language.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
