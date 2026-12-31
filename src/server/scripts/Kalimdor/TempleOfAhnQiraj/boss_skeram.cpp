@@ -137,7 +137,7 @@ struct boss_skeram : public BossAI
             _JustDied();
             Talk(SAY_DEATH);
             if (me->GetMap() && me->GetMap()->ToInstanceMap())
-                me->GetMap()->ToInstanceMap()->PermBindAllPlayers();
+                me->GetMap()->ToInstanceMap()->PermBindAllPlayers(&me->GetAllowedLooters());
         }
         else
             me->RemoveCorpse();

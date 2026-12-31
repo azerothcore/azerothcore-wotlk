@@ -1059,7 +1059,8 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         if (Map* map = _player->FindMap())
             if (map->IsDungeon())
                 if (InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(_player->GetGUID(), map->GetId(), map->GetDifficulty()))
-                    bind->homebindPending = !_player->m_InstanceValid && !_player->IsGameMaster();
+                    if (bind->save && bind->save->GetInstanceId() == map->GetInstanceId())
+                        bind->homebindPending = !_player->m_InstanceValid && !_player->IsGameMaster();
 
         ///- empty buyback items and save the player in the database
         // some save parts only correctly work in case player present in map/player_lists (pets, etc)

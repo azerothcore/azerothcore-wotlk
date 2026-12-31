@@ -6783,6 +6783,10 @@ void Player::BindToInstance()
     if (!mapSave) //it seems sometimes mapSave is nullptr, but I did not check why
         return;
 
+    InstancePlayerBind const* bind = sInstanceSaveMgr->PlayerGetBoundInstance(GetGUID(), mapSave->GetMapId(), mapSave->GetDifficulty());
+    if (bind && bind->perm)
+        return;
+
     WorldPacket data(SMSG_INSTANCE_SAVE_CREATED, 4);
     data << uint32(0);
     SendDirectMessage(&data);

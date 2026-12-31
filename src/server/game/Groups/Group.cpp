@@ -92,6 +92,17 @@ void NotifyRolledItemRemoved(Roll const& roll, Loot& loot)
         loot.NotifyItemRemoved(roll.itemSlot);
 }
 
+bool CanMemberLootObject(Player const* player, WorldObject const* lootSource)
+{
+    if (player->HasPendingBind())
+        return false;
+
+    if (player->IsAtLootRewardDistance(lootSource))
+        return true;
+
+    return !lootSource->GetAllowedLooters().empty() && lootSource->HasAllowedLooter(player->GetGUID());
+}
+
 std::vector<Player*> CollectMasterLootCandidates(Group const* group, WorldObject const* lootedObject)
 {
     std::vector<Player*> looters;
@@ -1337,11 +1348,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
                 if (!member || !member->GetSession())
                     continue;
 
-                bool canLoot = member->IsAtLootRewardDistance(pLootedObject);
-                if (!canLoot && !pLootedObject->GetAllowedLooters().empty())
-                    canLoot = pLootedObject->HasAllowedLooter(member->GetGUID());
-
-                if (canLoot)
+                if (CanMemberLootObject(member, pLootedObject))
                 {
                     r->totalPlayersRolling++;
 
@@ -1395,11 +1402,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
             if (!member || !member->GetSession())
                 continue;
 
-            bool canLoot = member->IsAtLootRewardDistance(pLootedObject);
-            if (!canLoot && !pLootedObject->GetAllowedLooters().empty())
-                canLoot = pLootedObject->HasAllowedLooter(member->GetGUID());
-
-            if (canLoot)
+            if (CanMemberLootObject(member, pLootedObject))
             {
                 r->totalPlayersRolling++;
 
@@ -1448,11 +1451,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
                 if (!playerToRoll || !playerToRoll->GetSession())
                     continue;
 
-                bool canLoot = playerToRoll->IsAtLootRewardDistance(lootedObject);
-                if (!canLoot && !lootedObject->GetAllowedLooters().empty())
-                    canLoot = lootedObject->HasAllowedLooter(playerToRoll->GetGUID());
-
-                if (canLoot)
+                if (CanMemberLootObject(playerToRoll, lootedObject))
                 {
                     r->totalPlayersRolling++;
 
@@ -1504,11 +1503,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
             if (!playerToRoll || !playerToRoll->GetSession())
                 continue;
 
-            bool canLoot = playerToRoll->IsAtLootRewardDistance(lootedObject);
-            if (!canLoot && !lootedObject->GetAllowedLooters().empty())
-                canLoot = lootedObject->HasAllowedLooter(playerToRoll->GetGUID());
-
-            if (canLoot)
+            if (CanMemberLootObject(playerToRoll, lootedObject))
             {
                 r->totalPlayersRolling++;
 
@@ -1542,10 +1537,7 @@ bool Group::IsMasterLootCandidate(Player const* player, WorldObject const* lootS
     if (!player || !lootSource || !player->IsInWorld() || player->GetGroup() != this)
         return false;
 
-    if (player->IsAtLootRewardDistance(lootSource))
-        return true;
-
-    return !lootSource->GetAllowedLooters().empty() && lootSource->HasAllowedLooter(player->GetGUID());
+    return CanMemberLootObject(player, lootSource);
 }
 
 void Group::SendMasterLootList(Player* player, WorldObject const* lootedObject) const

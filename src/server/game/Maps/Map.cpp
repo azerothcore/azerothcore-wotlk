@@ -20,6 +20,8 @@
 #include "CellImpl.h"
 #include "Chat.h"
 #include "Containers.h"
+#include "DBCEnums.h"
+#include "DBCStores.h"
 #include "DisableMgr.h"
 #include "DynamicTree.h"
 #include "GameTime.h"
@@ -27,6 +29,7 @@
 #include "GridNotifiers.h"
 #include "GridTerrainLoader.h"
 #include "Group.h"
+#include "InstanceSaveMgr.h"
 #include "InstanceScript.h"
 #include "IVMapMgr.h"
 #include "LFGMgr.h"
@@ -38,6 +41,7 @@
 #include "Object.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Opcodes.h"
 #include "Pet.h"
 #include "Player.h"
 #include "PlayerMovementMgr.h"
@@ -52,6 +56,7 @@
 #include "Weather.h"
 #include "WeatherMgr.h"
 #include "WorldConfig.h"
+#include "WorldPacket.h"
 #include <mutex>
 #include <shared_mutex>
 #include <vector>
@@ -2506,7 +2511,7 @@ std::string const& InstanceMap::GetScriptName() const
     return sObjectMgr->GetScriptName(i_script_id);
 }
 
-void InstanceMap::PermBindAllPlayers()
+void InstanceMap::PermBindAllPlayers(GuidUnorderedSet const* extraPlayers)
 {
     if (!IsDungeon())
         return;
@@ -2518,29 +2523,64 @@ void InstanceMap::PermBindAllPlayers()
         return;
     }
 
-    Player* player;
-    Group* group;
-    // group members outside the instance group don't get bound
-    for (MapRefMgr::iterator itr = m_mapRefMgr.begin(); itr != m_mapRefMgr.end(); ++itr)
+    auto bindPlayer = [save](ObjectGuid guid, Player* player)
     {
-        player = itr->GetSource();
-        group = player->GetGroup();
-
-        // players inside an instance cannot be bound to other instances
-        // some players may already be permanently bound, in this case nothing happens
-        InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(player->GetGUID(), save->GetMapId(), save->GetDifficulty());
-
-        if (!bind || !bind->perm)
+        sInstanceSaveMgr->PlayerCreateBoundInstancesMaps(guid);
+        if (player)
         {
             WorldPacket data(SMSG_INSTANCE_SAVE_CREATED, 4);
             data << uint32(0);
             player->SendDirectMessage(&data);
-            sInstanceSaveMgr->PlayerBindToInstance(player->GetGUID(), save, true, player);
         }
 
+        sInstanceSaveMgr->PlayerBindToInstance(guid, save, true, player);
+    };
+
+    // group members who never entered the instance don't get bound
+    for (MapRefMgr::iterator itr = m_mapRefMgr.begin(); itr != m_mapRefMgr.end(); ++itr)
+    {
+        Player* player = itr->GetSource();
+
+        // players inside an instance cannot be bound to other instances
+        // some players may already be permanently bound, in this case nothing happens
+        InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(player->GetGUID(), save->GetMapId(), save->GetDifficulty());
+        if (!bind || !bind->perm)
+            bindPlayer(player->GetGUID(), player);
+
         // Xinef: Difficulty change prevention
-        if (group)
+        if (Group* group = player->GetGroup())
             group->SetDifficultyChangePrevention(DIFFICULTY_PREVENTION_CHANGE_BOSS_KILLED);
+    }
+
+    if (!extraPlayers)
+        return;
+
+    // Bind participants who left or disconnected mid-encounter (e.g. released spirit or logged out)
+    for (ObjectGuid const& guid : *extraPlayers)
+    {
+        if (!guid)
+            continue;
+
+        InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(guid, save->GetMapId(), save->GetDifficulty());
+        if (bind && bind->perm)
+            continue;
+
+        Player* extraPlayer = ObjectAccessor::FindConnectedPlayer(guid);
+        bindPlayer(guid, extraPlayer);
+
+        if (extraPlayer && !extraPlayer->IsGameMaster())
+        {
+            Map const* extraMap = extraPlayer->FindMap();
+            if (extraMap && extraMap->IsDungeon() && extraMap->GetId() == save->GetMapId() &&
+                extraMap->GetInstanceId() != save->GetInstanceId())
+            {
+                Difficulty const extraDiff = IsSharedDifficultyMap(extraMap->GetId())
+                    ? Difficulty(extraMap->GetDifficulty() % 2)
+                    : extraMap->GetDifficulty();
+                if (extraDiff == save->GetDifficulty())
+                    extraPlayer->m_InstanceValid = false;
+            }
+        }
     }
 }
 

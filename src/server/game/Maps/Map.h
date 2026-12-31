@@ -804,7 +804,9 @@ public:
     [[nodiscard]] std::string const& GetScriptName() const;
     [[nodiscard]] InstanceScript* GetInstanceScript() { return instance_data; }
     [[nodiscard]] InstanceScript const* GetInstanceScript() const { return instance_data; }
-    void PermBindAllPlayers();
+    // Permanently binds players currently in the instance, plus any extra participant GUIDs
+    // (such as players who left or disconnected mid-encounter) not already permanently bound.
+    void PermBindAllPlayers(GuidUnorderedSet const* extraPlayers = nullptr);
     void UnloadAll() override;
     EnterState CannotEnter(Player* player, bool loginCheck = false) override;
     void SendResetWarnings(uint32 timeLeft) const;
