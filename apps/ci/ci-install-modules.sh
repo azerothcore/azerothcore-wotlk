@@ -117,5 +117,6 @@ git clone --depth=1 --branch=master https://github.com/azerothcore/mod-transmog 
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-weapon-visual modules/mod-weapon-visual
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-weekend-xp modules/mod-weekend-xp
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-who-logged modules/mod-who-logged
-git clone --depth=1 --branch=master https://github.com/azerothcore/mod-world-chat modules/mod-world-chat
+# NOTE: disabled because it registers the same .chat command as mod-global-chat
+# git clone --depth=1 --branch=master https://github.com/azerothcore/mod-world-chat modules/mod-world-chat
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-zone-difficulty modules/mod-zone-difficulty
