@@ -18,6 +18,7 @@
 #include "ScriptSystem.h"
 #include "DatabaseEnv.h"
 #include "ObjectMgr.h"
+#include "QueryResult.h"
 
 ScriptPointVector const SystemMgr::_empty;
 
