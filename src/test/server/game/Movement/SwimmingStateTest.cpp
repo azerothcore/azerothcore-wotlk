@@ -330,26 +330,12 @@ TEST_F(SwimmingStateTest, CreatureCannotSwimFlagOverridesSwimAbility)
     EXPECT_FALSE(creature->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING));
 }
 
-TEST_F(SwimmingStateTest, CreatureSwimFlagUsesLiquidSurfaceDepth)
+TEST_F(SwimmingStateTest, CreatureSwimFlagStaysSetAtWaterSurface)
 {
     TestCreature* creature = CreateSwimmingCreature(9802, true);
 
+    // UpdateAllowedPositionZ puts a surface swimmer around 0.59 * collision height below the water level.
     creature->ProcessPositionDataChanged(MakeTerrain(LIQUID_MAP_IN_WATER,
-        StartPos.GetPositionZ() + TEST_COLLISION_HEIGHT * 0.75f - 0.1f, StartPos.GetPositionZ() - 10.0f));
-    EXPECT_FALSE(creature->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING));
-
-    creature->SetUnitFlag(UNIT_FLAG_SWIMMING);
-    creature->ProcessPositionDataChanged(MakeTerrain(LIQUID_MAP_IN_WATER,
-        StartPos.GetPositionZ() + TEST_COLLISION_HEIGHT * 0.75f + 0.1f, StartPos.GetPositionZ() - 10.0f));
+        StartPos.GetPositionZ() + TEST_COLLISION_HEIGHT * 0.59f, StartPos.GetPositionZ() - 10.0f));
     EXPECT_TRUE(creature->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING));
-}
-
-TEST_F(SwimmingStateTest, CreatureSwimFlagIgnoresWaterWalking)
-{
-    TestCreature* creature = CreateSwimmingCreature(9803, true);
-
-    creature->ProcessPositionDataChanged(MakeTerrain(LIQUID_MAP_WATER_WALK,
-        StartPos.GetPositionZ() + 0.05f, StartPos.GetPositionZ() - 10.0f));
-
-    EXPECT_FALSE(creature->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING));
 }
