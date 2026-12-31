@@ -1192,10 +1192,10 @@ class spell_charge_shield_bomber_aura : public AuraScript
         uint32 const absorbPct = charges > 75 ? (charges + 4) / 5 * 5 : 50 + (charges - 1) / 25 * 10;
         absorbAmount = CalculatePct(dmgInfo.GetDamage(), absorbPct);
 
-        // Fitted to the sniffs: 2 charges for hits of 6,800 to 9,200, 3 for hits of 10,500 to 13,500
-        int32 lostCharges = 1 + int32(dmgInfo.GetDamage() / 5000);
+        // Fitted to the sniffs: 2 charges for hits of 6,800 to 11,600, 3 for hits from 12,450
+        int32 lostCharges = 1 + int32(dmgInfo.GetDamage() / 6000);
 
-        // Sniffed: one more when the hit visual is shown. When retail shows it is a guess: if it is not active yet
+        // Sniffed: one more when the hit visual is shown, which is on the first hit after the previous one ran out
         Unit* bomber = GetUnitOwner();
         if (!bomber->HasAura(SPELL_SHIELD_RECENTLY_HIT))
         {
