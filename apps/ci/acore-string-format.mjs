@@ -34,33 +34,38 @@ function matchPercentages(candidates, missing, source, target) {
     return false;
   }
 
+  const replacements = new Set();
   const conflicts = new Set();
+  let extra = 0;
   for (const [field, matches] of candidates) {
     const surplus = target[field] - (source[field] ?? 0);
-    const eligible = matches.filter(match => chosen.has(match.number)).length;
-    for (let i = 0; i < Math.min(surplus, eligible); ++i) {
+    const eligible = matches.filter(match => chosen.has(match.number));
+    const needed = Math.min(surplus, eligible.length);
+    for (let i = 0; i < needed; ++i) {
       const visited = new Set();
       if (!assign(field, visited)) {
-        // Keep the competing fields visible without undoing unrelated matches.
-        for (const number of visited)
-          conflicts.add(number);
+        // Count only the unmatched occurrences. Any of the fields along
+        // this path could be the extra one, so report them as a group.
+        extra += needed - i;
+        conflicts.add(field);
+        for (const number of visited) {
+          for (const match of chosen.get(number))
+            conflicts.add(match.field);
+        }
         break;
       }
     }
+    // Wraith compares counts. Exclude the occurrences already accounted
+    // for here, including conflicts, so it cannot report them a second time.
+    for (let i = 0; i < needed; ++i)
+      replacements.add(eligible[i].index);
   }
-  const replacements = new Set();
-  for (const [number, slots] of chosen) {
-    if (conflicts.has(number))
-      continue;
-    for (const match of slots)
-      replacements.add(match.index);
-  }
-  return replacements;
+  return { replacements, extra, conflicts };
 }
 
 function normalizePercentSpacing(english, localized) {
   if (!/\d\p{Zs}+%\p{Script=Latin}{2}/u.test(localized))
-    return localized;
+    return { text: localized };
 
   // A field may move next to a number in translation. Count literal
   // percentages separately from printf fields, using Wraith for both sides.
@@ -85,9 +90,14 @@ function normalizePercentSpacing(english, localized) {
 
   const source = extractPlaceholders(english, syntax).counts;
   const target = extractPlaceholders(localized, syntax).counts;
-  const replacements = matchPercentages(candidates, missing, source, target);
-  return localized.replace(tokens, (match, number, space, word, index) =>
+  const { replacements, extra, conflicts } = matchPercentages(candidates, missing, source, target);
+  const text = localized.replace(tokens, (match, number, space, word, index) =>
     replacements.has(index) ? `${number}% ` : match);
+  if (!extra)
+    return { text };
+  const fields = new Intl.ListFormat('en', { type: 'disjunction' }).format([...conflicts].sort());
+  const noun = extra === 1 ? 'placeholder' : 'placeholders';
+  return { text, issue: `${extra} extra printf ${noun} after accounting for percentages. Check ${fields}.` };
 }
 
 function normalize(text) {
@@ -108,7 +118,9 @@ function normalize(text) {
 
 export function* mismatches(english, localized, locale) {
   const source = normalize(english);
-  const target = normalizePercentSpacing(source, normalize(localized));
+  const { text: target, issue: conflict } = normalizePercentSpacing(source, normalize(localized));
+  if (conflict)
+    yield conflict;
   for (const text of [source, target]) {
     // fmt rejects both "{} {1}" and "{0} {}", even if the counts match.
     if (text.includes('{}') && /\{\d+\}/.test(text)) {

@@ -33,7 +33,14 @@ test('allows reordering, escaped braces and literal percentages', () => {
   const shared = '100% sure, 50% available, Quest 100 %dms, Quest 50 %sms';
   assert.deepEqual(check(shared, '100 %sûr, 50 %disponible, Quête 100 %dms, Quête 50 %sms'), []);
   assert.deepEqual(check(shared, 'Quête 50 %sms, Quête 100 %dms, 50 %disponible, 100 %sûr'), []);
-  assert.match(check(shared, '100 %sûr, 50 %disponible, 100 %dms, 50 %sms, 100 %dms')[0], /%d/);
+  const conflict = '1 extra printf placeholder after accounting for percentages. Check %d or %s.';
+  for (const text of ['100 %sûr, 50 %disponible, 100 %dms, 50 %sms, 100 %dms',
+    '100 %dms, 50 %sms, 100 %dms, 50 %disponible, 100 %sûr']) {
+    assert.deepEqual(check(shared, text), [conflict]);
+    assert.deepEqual(check(shared + ' {}', text), [conflict, 'Placeholder mismatch: missing {#1}.']);
+    assert.deepEqual(check(shared, text + ', 100 %dms'),
+      ['2 extra printf placeholders after accounting for percentages. Check %d or %s.']);
+  }
   assert.deepEqual(check('100% sure', '100%su\u0302r'), []);
   assert.deepEqual(check('100% free', '100%libre'), []);
   assert.deepEqual(check('100% sure', '100%ig sicher'), []);
