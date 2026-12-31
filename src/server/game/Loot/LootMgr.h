@@ -185,6 +185,7 @@ struct LootItem
     // Basic checks for player/item compatibility - if false no chance to see the item in the loot
     bool AllowedForPlayer(Player const* player, ObjectGuid source) const;
     void AddAllowedLooter(Player const* player);
+    void AddAllowedLooter(ObjectGuid guid);
     [[nodiscard]] AllowedLooterSet const& GetAllowedLooters() const { return allowedGUIDs; }
 };
 
@@ -239,6 +240,7 @@ public:
     [[nodiscard]] char const* GetEntryName() const { return m_entryName; }
     [[nodiscard]] bool IsRatesAllowed() const { return m_ratesAllowed; }
 
+    friend class EncounterParticipantBindTest;
     friend class LootTemplateCollectItemIdsTest;
     friend class LootQuestReferenceTest;
     friend class LootItemStorageTest;

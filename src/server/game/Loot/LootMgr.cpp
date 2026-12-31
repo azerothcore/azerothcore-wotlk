@@ -16,6 +16,7 @@
  */
 
 #include "LootMgr.h"
+#include "CharacterCache.h"
 #include "ConditionMgr.h"
 #include "Containers.h"
 #include "Creature.h"
@@ -24,6 +25,7 @@
 #include "Group.h"
 #include "ItemEnchantmentMgr.h"
 #include "Log.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -498,8 +500,52 @@ bool LootItem::AllowedForPlayer(Player const* player, ObjectGuid source) const
 
 void LootItem::AddAllowedLooter(Player const* player)
 {
-    allowedGUIDs.insert(player->GetGUID());
+    AddAllowedLooter(player->GetGUID());
 }
+
+void LootItem::AddAllowedLooter(ObjectGuid guid)
+{
+    allowedGUIDs.insert(guid);
+}
+
+namespace
+{
+bool IsLootItemAllowedForGuid(LootItem const& item, ObjectGuid playerGuid)
+{
+    if (item.is_looted || item.freeforall || item.needs_quest || !item.conditions.empty())
+        return false;
+
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item.itemid);
+    if (!proto)
+        return false;
+
+    if (sDisableMgr->IsDisabledFor(DISABLE_TYPE_LOOT, item.itemid, nullptr))
+        return false;
+
+    if (proto->HasFlag2(ITEM_FLAG2_FACTION_HORDE) || proto->HasFlag2(ITEM_FLAG2_FACTION_ALLIANCE))
+    {
+        CharacterCacheEntry const* cacheEntry = sCharacterCache->GetCharacterCacheByGuid(playerGuid);
+        if (!cacheEntry)
+            return false;
+
+        TeamId const teamId = Player::TeamIdForRace(cacheEntry->Race);
+        if ((proto->HasFlag2(ITEM_FLAG2_FACTION_HORDE) && teamId != TEAM_HORDE) ||
+            (proto->HasFlag2(ITEM_FLAG2_FACTION_ALLIANCE) && teamId != TEAM_ALLIANCE))
+            return false;
+    }
+
+    if (proto->HasFlag(ITEM_FLAG_HIDE_UNUSABLE_RECIPE))
+        return false;
+
+    if (proto->Class == ITEM_CLASS_RECIPE && proto->Bonding == BIND_WHEN_PICKED_UP && proto->Spells[1].SpellId != 0)
+        return false;
+
+    if (proto->StartQuest && !proto->HasFlagCu(ITEM_FLAGS_CU_IGNORE_QUEST_STATUS))
+        return false;
+
+    return true;
+}
+} // namespace
 
 uint32 CalculateDropAmount(uint32 rolled, float rate, double draw)
 {
@@ -731,13 +777,37 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
     {
         roundRobinPlayer = lootOwner->GetGUID();
 
+        WorldObject const* rewardSource = lootSource ? lootSource : lootOwner;
+        AllowedLooterSet handledPlayers;
         for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
         {
             if (Player* player = itr->GetSource()) // should actually be looted object instead of lootOwner but looter has to be really close so doesnt really matter
             {
-                if (player->IsAtLootRewardDistance(lootSource ? lootSource : lootOwner))
+                if (player->IsAtLootRewardDistance(rewardSource))
                 {
                     FillNotNormalLootFor(player, lootSource);
+                    handledPlayers.insert(player->GetGUID());
+                }
+                else if (player->FindMap() == rewardSource->FindMap() && player->HasPendingBind())
+                {
+                    handledPlayers.insert(player->GetGUID());
+                }
+            }
+        }
+
+        // Keep offline and out-of-instance encounter participants eligible for 2-hour BoP item trading
+        // without touching Player state across map threads.
+        if (lootSource && !lootSource->GetAllowedLooters().empty())
+        {
+            for (ObjectGuid const& allowedGuid : lootSource->GetAllowedLooters())
+            {
+                if (handledPlayers.contains(allowedGuid) || !group->IsMember(allowedGuid))
+                    continue;
+
+                for (LootItem& item : items)
+                {
+                    if (IsLootItemAllowedForGuid(item, allowedGuid))
+                        item.AddAllowedLooter(allowedGuid);
                 }
             }
         }

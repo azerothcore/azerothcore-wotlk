@@ -17,6 +17,7 @@
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "AreaDefines.h"
+#include "CharacterCache.h"
 #include "Common.h"
 #include "CreatureData.h"
 #include "DatabaseEnv.h"
@@ -28,17 +29,22 @@
 #include "Group.h"
 #include "GroupMgr.h"
 #include "InstanceSaveMgr.h"
+#include "Item.h"
+#include "ItemTemplate.h"
+#include "LootMgr.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
+#include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "SQLOperation.h"
 #include "Unit.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -47,9 +53,11 @@
 #include "TestMap.h"
 #include "TestPlayer.h"
 #include "gtest/gtest.h"
+#include <algorithm>
 #include <ctime>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -58,7 +66,17 @@ constexpr uint32 TEST_MAP_ID = MAP_UTGARDE_KEEP;
 constexpr uint32 TEST_INSTANCE_ID = 96201;
 constexpr uint32 OTHER_INSTANCE_ID = 96202;
 constexpr uint32 TEST_BOSS_ENTRY = 96211;
+constexpr uint32 TEST_BOSS_LOOT_ID = 96250;
+constexpr uint32 TEST_BOP_ITEM_ID = 96251;
+constexpr uint32 TEST_ALLIANCE_BOP_ITEM_ID = 96252;
+constexpr uint32 TEST_HORDE_BOP_ITEM_ID = 96253;
+constexpr uint32 TEST_QUEST_STARTER_ITEM_ID = 96254;
+constexpr uint32 TEST_BOP_RECIPE_ITEM_ID = 96255;
+constexpr uint32 TEST_HIDDEN_RECIPE_ITEM_ID = 96256;
+constexpr uint32 TEST_CURRENCY_TOKEN_ID = 96257;
+constexpr uint32 TEST_ITEM_ID_END = 96258;
 constexpr ObjectGuid::LowType UNSEEN_OFFLINE_GUID_LOW = 96299;
+constexpr ObjectGuid::LowType HORDE_OFFLINE_GUID_LOW = 96298;
 
 class ParticipantBindPacketCapture : public ServerScript
 {
@@ -110,6 +128,16 @@ public:
     }
 
     void SetTestLootMethod(LootMethod method) { m_lootMethod = method; }
+
+    void AddOfflineMemberSlot(ObjectGuid guid, std::string const& name)
+    {
+        m_memberSlots.push_back({ guid, name, 0, 0, 0 });
+    }
+
+    void RemoveMemberSlot(ObjectGuid guid)
+    {
+        std::erase_if(m_memberSlots, [guid](MemberSlot const& slot) { return slot.guid == guid; });
+    }
 };
 
 class TestParticipantBoss : public TestCreature
@@ -124,12 +152,35 @@ void DrainQueuedCharacterOperations()
         delete op;
 }
 
+ItemTemplate MakeTestBopTemplate(uint32 entry, ItemFlags2 flags2 = ItemFlags2(0))
+{
+    ItemTemplate tmpl{};
+    tmpl.ItemId = entry;
+    tmpl.Class = ITEM_CLASS_ARMOR;
+    tmpl.SubClass = ITEM_SUBCLASS_ARMOR_CLOTH;
+    tmpl.InventoryType = INVTYPE_CHEST;
+    tmpl.Quality = ITEM_QUALITY_EPIC;
+    tmpl.Bonding = BIND_WHEN_PICKED_UP;
+    tmpl.Stackable = 1;
+    tmpl.ItemLevel = 200;
+    tmpl.Flags2 = flags2;
+    return tmpl;
+}
+} // namespace
+
 class EncounterParticipantBindTest : public IntegrationTestFixture
 {
 protected:
     void SetUp() override
     {
         IntegrationTestFixture::SetUp();
+
+        ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_SET_BOP_ITEM_TRADEABLE)).WillByDefault(Return(true));
+        ON_CALL(*GetWorldMock(), getFloatConfig(RATE_DROP_ITEM_EPIC)).WillByDefault(Return(1.0f));
+        ON_CALL(*GetWorldMock(), getFloatConfig(RATE_DROP_ITEM_RARE)).WillByDefault(Return(1.0f));
+        ON_CALL(*GetWorldMock(), getFloatConfig(RATE_DROP_ITEM_NORMAL)).WillByDefault(Return(1.0f));
+        ON_CALL(*GetWorldMock(), getFloatConfig(RATE_DROP_MONEY)).WillByDefault(Return(1.0f));
+        ON_CALL(*GetWorldMock(), getFloatConfig(CONFIG_GROUP_XP_DISTANCE)).WillByDefault(Return(74.0f));
 
         ParticipantBindPacketCapture::EnsureRegistered();
         ParticipantBindPacketCapture::Clear();
@@ -219,6 +270,11 @@ protected:
             Boss->SetTestMap(GetTestMap());
             Boss.reset();
         }
+
+        RemoveBossLootTemplate();
+        RemoveRegisteredItemTemplates();
+        RemoveRegisteredCacheEntries();
+        RemoveRegisteredRaces();
 
         BossTemplate.reset();
 
@@ -339,12 +395,98 @@ protected:
 
     void DisconnectPlayer(TestPlayer* player)
     {
+        player->SetGroup(nullptr);
         ObjectAccessor::RemoveObject<Player>(player);
         if (player->IsInWorld())
             player->RemoveFromWorld();
 
         player->ResetMap();
         player->SetMap(GetTestMap());
+    }
+
+    void RegisterItemTemplate(ItemTemplate const& tmpl)
+    {
+        auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+        if (!_savedOldTemplateSize)
+        {
+            _oldTemplateSize = templates->size();
+            _savedOldTemplateSize = true;
+        }
+
+        if (templates->size() < TEST_ITEM_ID_END)
+            templates->resize(TEST_ITEM_ID_END, nullptr);
+
+        _registeredTemplates.push_back(std::make_unique<ItemTemplate>(tmpl));
+        (*templates)[tmpl.ItemId] = _registeredTemplates.back().get();
+    }
+
+    void RemoveRegisteredItemTemplates()
+    {
+        if (!_savedOldTemplateSize)
+            return;
+
+        auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+        for (std::unique_ptr<ItemTemplate> const& tmpl : _registeredTemplates)
+            (*templates)[tmpl->ItemId] = nullptr;
+
+        _registeredTemplates.clear();
+        templates->resize(_oldTemplateSize);
+        _savedOldTemplateSize = false;
+    }
+
+    void SetBossLootTemplate(std::vector<uint32> const& itemIds)
+    {
+        RemoveBossLootTemplate();
+        auto* lootTemplate = new LootTemplate();
+        for (uint32 itemId : itemIds)
+            lootTemplate->AddEntry(new LootStoreItem(itemId, 0, 100.0f, false, LOOT_MODE_DEFAULT, 0, 1, 1));
+
+        LootTemplates_Creature.m_LootTemplates[TEST_BOSS_LOOT_ID] = lootTemplate;
+        BossTemplate->lootid = TEST_BOSS_LOOT_ID;
+    }
+
+    void RemoveBossLootTemplate()
+    {
+        auto itr = LootTemplates_Creature.m_LootTemplates.find(TEST_BOSS_LOOT_ID);
+        if (itr == LootTemplates_Creature.m_LootTemplates.end())
+            return;
+
+        delete itr->second;
+        LootTemplates_Creature.m_LootTemplates.erase(itr);
+    }
+
+    void RegisterRace(uint8 raceId, uint32 teamId)
+    {
+        if (sChrRacesStore.LookupEntry(raceId))
+            return;
+
+        auto* entry = new ChrRacesEntry{};
+        entry->RaceID = raceId;
+        entry->TeamID = teamId;
+        sChrRacesStore.SetEntry(raceId, entry);
+        _addedRaces.push_back(raceId);
+    }
+
+    void RemoveRegisteredRaces()
+    {
+        for (uint8 raceId : _addedRaces)
+            sChrRacesStore.SetEntry(raceId, nullptr);
+
+        _addedRaces.clear();
+    }
+
+    void RegisterCharacterCache(ObjectGuid guid, std::string const& name, uint8 race)
+    {
+        sCharacterCache->AddCharacterCacheEntry(guid, 1, name, GENDER_MALE, race, CLASS_WARRIOR, 80);
+        _addedCacheEntries.emplace_back(guid, name);
+    }
+
+    void RemoveRegisteredCacheEntries()
+    {
+        for (auto const& [guid, name] : _addedCacheEntries)
+            sCharacterCache->DeleteCharacterCacheEntry(guid, name);
+
+        _addedCacheEntries.clear();
     }
 
     static uint32 SaveCreatedCount(Player const* player)
@@ -374,8 +516,12 @@ protected:
 private:
     std::vector<TestPlayer*> _managedPlayers;
     std::vector<uint32> _addedMapDifficulties;
+    std::vector<std::unique_ptr<ItemTemplate>> _registeredTemplates;
+    std::vector<uint8> _addedRaces;
+    std::vector<std::pair<ObjectGuid, std::string>> _addedCacheEntries;
+    std::size_t _oldTemplateSize = 0;
+    bool _savedOldTemplateSize = false;
 };
-} // namespace
 
 // cppcheck-suppress syntaxError
 TEST_F(EncounterParticipantBindTest, ParticipantsWhoLeftOrDisconnectedMidFightAreBoundOnBossKill)
@@ -561,6 +707,283 @@ TEST_F(EncounterParticipantBindTest, PendingBindBlocksMasterLootCandidateEvenWhe
     Leaver->SetPendingBind(TEST_INSTANCE_ID, 60000);
     EXPECT_FALSE(GroupObj->IsMasterLootCandidate(Leaver, Boss.get()));
 
+    // A pending bind on another map must not exclude an out-of-instance participant
+    MovePlayerToMap(Leaver, GetTestMap());
+    Leaver->SetPendingBind(OTHER_INSTANCE_ID, 60000);
+    EXPECT_TRUE(GroupObj->IsMasterLootCandidate(Leaver, Boss.get()));
+
     Leaver->SetPendingBind(0, 0);
     EXPECT_TRUE(GroupObj->IsMasterLootCandidate(Leaver, Boss.get()));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, BossLootIncludesOfflineAndOutOfInstanceParticipantsForBopTrade)
+{
+    RegisterItemTemplate(MakeTestBopTemplate(TEST_BOP_ITEM_ID));
+    SetBossLootTemplate({ TEST_BOP_ITEM_ID });
+
+    // Leaver released/zoned out before boss death; OfflineMember disconnected before boss death
+    MovePlayerToMap(Leaver, GetTestMap());
+    DisconnectPlayer(OfflineMember);
+
+    Unit::Kill(Killer, Boss.get());
+
+    ASSERT_EQ(Boss->loot.items.size(), 1u);
+    AllowedLooterSet looters = Boss->loot.items[0].GetAllowedLooters();
+    EXPECT_TRUE(looters.contains(Killer->GetGUID()));
+    EXPECT_TRUE(looters.contains(Leaver->GetGUID()));
+    EXPECT_TRUE(looters.contains(OfflineMember->GetGUID()));
+    EXPECT_FALSE(looters.contains(NeverEntered->GetGUID()));
+
+    // Simulate OfflineMember relogging, winning the BoP item, trading it to Killer, and Killer trading it back
+    MovePlayerToMap(OfflineMember, HeroicMap);
+    ObjectAccessor::AddObject<Player>(OfflineMember);
+    OfflineMember->SetGroup(GroupObj.get(), 0);
+
+    ItemPosCountVec dest;
+    ASSERT_EQ(OfflineMember->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, TEST_BOP_ITEM_ID, 1), EQUIP_ERR_OK);
+    Item* wonItem = OfflineMember->StoreNewItem(dest, TEST_BOP_ITEM_ID, true, 0, looters);
+    ASSERT_NE(wonItem, nullptr);
+    EXPECT_TRUE(wonItem->IsBOPTradable());
+    EXPECT_FALSE(wonItem->IsBindedNotWith(Killer));
+    EXPECT_FALSE(wonItem->IsBindedNotWith(Leaver));
+    EXPECT_TRUE(wonItem->IsBindedNotWith(NeverEntered));
+
+    // After trading to Killer, Killer must be able to trade the item back to OfflineMember
+    wonItem->SetOwnerGUID(Killer->GetGUID());
+    EXPECT_FALSE(wonItem->IsBindedNotWith(OfflineMember));
+    EXPECT_FALSE(wonItem->IsBindedNotWith(Leaver));
+    EXPECT_TRUE(wonItem->IsBindedNotWith(NeverEntered));
+    wonItem->SetOwnerGUID(OfflineMember->GetGUID());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, TwoPlayerGroupOfflineParticipantStillMakesBopItemTradeable)
+{
+    RegisterItemTemplate(MakeTestBopTemplate(TEST_BOP_ITEM_ID));
+    SetBossLootTemplate({ TEST_BOP_ITEM_ID });
+
+    // Reduce to a 2-player group of Killer and OfflineMember
+    GroupObj->RemoveMemberSlot(Leaver->GetGUID());
+    GroupObj->RemoveMemberSlot(NeverEntered->GetGUID());
+    Leaver->SetGroup(nullptr);
+    NeverEntered->SetGroup(nullptr);
+
+    Boss->SetLootRecipient(nullptr);
+    Boss->SetLootRecipient(Killer, true);
+    ASSERT_TRUE(Boss->HasAllowedLooter(Killer->GetGUID()));
+    ASSERT_TRUE(Boss->HasAllowedLooter(OfflineMember->GetGUID()));
+    ASSERT_FALSE(Boss->HasAllowedLooter(Leaver->GetGUID()));
+
+    DisconnectPlayer(OfflineMember);
+
+    Unit::Kill(Killer, Boss.get());
+
+    ASSERT_EQ(Boss->loot.items.size(), 1u);
+    AllowedLooterSet looters = Boss->loot.items[0].GetAllowedLooters();
+    EXPECT_EQ(looters.size(), 2u);
+    EXPECT_TRUE(looters.contains(Killer->GetGUID()));
+    EXPECT_TRUE(looters.contains(OfflineMember->GetGUID()));
+
+    ItemPosCountVec dest;
+    ASSERT_EQ(Killer->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, TEST_BOP_ITEM_ID, 1), EQUIP_ERR_OK);
+    Item* wonItem = Killer->StoreNewItem(dest, TEST_BOP_ITEM_ID, true, 0, looters);
+    ASSERT_NE(wonItem, nullptr);
+    EXPECT_TRUE(wonItem->IsBOPTradable());
+    EXPECT_FALSE(wonItem->IsBindedNotWith(OfflineMember));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, OfflineParticipantWhoLeftGroupIsExcludedFromLootAllowedLooters)
+{
+    RegisterItemTemplate(MakeTestBopTemplate(TEST_BOP_ITEM_ID));
+    SetBossLootTemplate({ TEST_BOP_ITEM_ID });
+
+    DisconnectPlayer(OfflineMember);
+    GroupObj->RemoveMemberSlot(OfflineMember->GetGUID());
+
+    Unit::Kill(Killer, Boss.get());
+
+    ASSERT_EQ(Boss->loot.items.size(), 1u);
+    AllowedLooterSet const& looters = Boss->loot.items[0].GetAllowedLooters();
+    EXPECT_TRUE(looters.contains(Killer->GetGUID()));
+    EXPECT_FALSE(looters.contains(OfflineMember->GetGUID()));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, OfflineParticipantFactionAndRestrictedItemsRespectEligibility)
+{
+    RegisterRace(RACE_HUMAN, 7);
+    RegisterRace(RACE_ORC, 1);
+
+    RegisterItemTemplate(MakeTestBopTemplate(TEST_BOP_ITEM_ID));
+    RegisterItemTemplate(MakeTestBopTemplate(TEST_ALLIANCE_BOP_ITEM_ID, ITEM_FLAG2_FACTION_ALLIANCE));
+    RegisterItemTemplate(MakeTestBopTemplate(TEST_HORDE_BOP_ITEM_ID, ITEM_FLAG2_FACTION_HORDE));
+
+    ItemTemplate questStarter = MakeTestBopTemplate(TEST_QUEST_STARTER_ITEM_ID);
+    questStarter.StartQuest = 1;
+    RegisterItemTemplate(questStarter);
+
+    ItemTemplate bopRecipe = MakeTestBopTemplate(TEST_BOP_RECIPE_ITEM_ID);
+    bopRecipe.Class = ITEM_CLASS_RECIPE;
+    bopRecipe.SubClass = ITEM_SUBCLASS_BOOK;
+    bopRecipe.InventoryType = INVTYPE_NON_EQUIP;
+    bopRecipe.Spells[1].SpellId = 12345;
+    RegisterItemTemplate(bopRecipe);
+
+    ItemTemplate hiddenRecipe = MakeTestBopTemplate(TEST_HIDDEN_RECIPE_ITEM_ID);
+    hiddenRecipe.Flags = ITEM_FLAG_HIDE_UNUSABLE_RECIPE;
+    RegisterItemTemplate(hiddenRecipe);
+
+    SetBossLootTemplate({ TEST_BOP_ITEM_ID, TEST_ALLIANCE_BOP_ITEM_ID, TEST_HORDE_BOP_ITEM_ID,
+                          TEST_QUEST_STARTER_ITEM_ID, TEST_BOP_RECIPE_ITEM_ID, TEST_HIDDEN_RECIPE_ITEM_ID });
+
+    ObjectGuid const hordeOfflineGuid = ObjectGuid::Create<HighGuid::Player>(HORDE_OFFLINE_GUID_LOW);
+    ObjectGuid const missingCacheGuid = ObjectGuid::Create<HighGuid::Player>(UNSEEN_OFFLINE_GUID_LOW);
+    ExtraBoundGuids.push_back(hordeOfflineGuid);
+    ExtraBoundGuids.push_back(missingCacheGuid);
+
+    RegisterCharacterCache(OfflineMember->GetGUID(), "OfflineAlliance", RACE_HUMAN);
+    RegisterCharacterCache(hordeOfflineGuid, "OfflineHorde", RACE_ORC);
+
+    GroupObj->AddOfflineMemberSlot(hordeOfflineGuid, "OfflineHorde");
+    GroupObj->AddOfflineMemberSlot(missingCacheGuid, "OfflineNoCache");
+    Boss->AddAllowedLooter(hordeOfflineGuid);
+    Boss->AddAllowedLooter(missingCacheGuid);
+
+    DisconnectPlayer(OfflineMember);
+
+    Unit::Kill(Killer, Boss.get());
+
+    auto findItem = [&](uint32 itemId) -> LootItem const*
+    {
+        auto itr = std::ranges::find_if(Boss->loot.items, [itemId](LootItem const& item) { return item.itemid == itemId; });
+        return itr != Boss->loot.items.end() ? &(*itr) : nullptr;
+    };
+
+    LootItem const* normalItem = findItem(TEST_BOP_ITEM_ID);
+    ASSERT_NE(normalItem, nullptr);
+    EXPECT_TRUE(normalItem->GetAllowedLooters().contains(OfflineMember->GetGUID()));
+    EXPECT_TRUE(normalItem->GetAllowedLooters().contains(hordeOfflineGuid));
+    EXPECT_TRUE(normalItem->GetAllowedLooters().contains(missingCacheGuid));
+
+    LootItem const* allianceItem = findItem(TEST_ALLIANCE_BOP_ITEM_ID);
+    ASSERT_NE(allianceItem, nullptr);
+    EXPECT_TRUE(allianceItem->GetAllowedLooters().contains(OfflineMember->GetGUID()));
+    EXPECT_FALSE(allianceItem->GetAllowedLooters().contains(hordeOfflineGuid));
+    EXPECT_FALSE(allianceItem->GetAllowedLooters().contains(missingCacheGuid));
+
+    LootItem const* hordeItem = findItem(TEST_HORDE_BOP_ITEM_ID);
+    ASSERT_NE(hordeItem, nullptr);
+    EXPECT_FALSE(hordeItem->GetAllowedLooters().contains(OfflineMember->GetGUID()));
+    EXPECT_TRUE(hordeItem->GetAllowedLooters().contains(hordeOfflineGuid));
+    EXPECT_FALSE(hordeItem->GetAllowedLooters().contains(missingCacheGuid));
+
+    for (uint32 restrictedId : { TEST_QUEST_STARTER_ITEM_ID, TEST_BOP_RECIPE_ITEM_ID, TEST_HIDDEN_RECIPE_ITEM_ID })
+    {
+        LootItem const* restricted = findItem(restrictedId);
+        ASSERT_NE(restricted, nullptr);
+        EXPECT_FALSE(restricted->GetAllowedLooters().contains(OfflineMember->GetGUID()));
+        EXPECT_FALSE(restricted->GetAllowedLooters().contains(hordeOfflineGuid));
+        EXPECT_FALSE(restricted->GetAllowedLooters().contains(missingCacheGuid));
+    }
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, OnlinePendingBindParticipantIsExcludedFromFillLootEvenWhenAllowedLooter)
+{
+    RegisterItemTemplate(MakeTestBopTemplate(TEST_BOP_ITEM_ID));
+    SetBossLootTemplate({ TEST_BOP_ITEM_ID });
+
+    // Same-map pending bind excludes Leaver even if already listed in allowedLooters
+    Leaver->SetPendingBind(TEST_INSTANCE_ID, 60000);
+    ASSERT_TRUE(Boss->HasAllowedLooter(Leaver->GetGUID()));
+
+    Boss->loot.clear();
+    ASSERT_TRUE(Boss->loot.FillLoot(TEST_BOSS_LOOT_ID, LootTemplates_Creature, Killer, false, false, LOOT_MODE_DEFAULT, Boss.get()));
+
+    ASSERT_EQ(Boss->loot.items.size(), 1u);
+    AllowedLooterSet const& sameMapLooters = Boss->loot.items[0].GetAllowedLooters();
+    EXPECT_TRUE(sameMapLooters.contains(Killer->GetGUID()));
+    EXPECT_FALSE(sameMapLooters.contains(Leaver->GetGUID()));
+
+    // A pending bind on a different map/instance must not exclude an out-of-instance participant
+    MovePlayerToMap(Leaver, GetTestMap());
+    Leaver->SetPendingBind(OTHER_INSTANCE_ID, 60000);
+
+    Boss->loot.clear();
+    ASSERT_TRUE(Boss->loot.FillLoot(TEST_BOSS_LOOT_ID, LootTemplates_Creature, Killer, false, false, LOOT_MODE_DEFAULT, Boss.get()));
+
+    ASSERT_EQ(Boss->loot.items.size(), 1u);
+    AllowedLooterSet const& otherMapLooters = Boss->loot.items[0].GetAllowedLooters();
+    EXPECT_TRUE(otherMapLooters.contains(Killer->GetGUID()));
+    EXPECT_TRUE(otherMapLooters.contains(Leaver->GetGUID()));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, NonBossCreatureWithoutAllowedLootersDoesNotAddOutOfMapMember)
+{
+    RegisterItemTemplate(MakeTestBopTemplate(TEST_BOP_ITEM_ID));
+    SetBossLootTemplate({ TEST_BOP_ITEM_ID });
+
+    Boss->ResetAllowedLooters();
+    MovePlayerToMap(Leaver, GetTestMap());
+
+    Boss->loot.clear();
+    ASSERT_TRUE(Boss->loot.FillLoot(TEST_BOSS_LOOT_ID, LootTemplates_Creature, Killer, false, false, LOOT_MODE_DEFAULT, Boss.get()));
+
+    ASSERT_EQ(Boss->loot.items.size(), 1u);
+    AllowedLooterSet const& looters = Boss->loot.items[0].GetAllowedLooters();
+    EXPECT_TRUE(looters.contains(Killer->GetGUID()));
+    EXPECT_FALSE(looters.contains(Leaver->GetGUID()));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, OutOfInstanceParticipantGetsBopTradeWithoutCrossMapCurrencyAutoLoot)
+{
+    RegisterItemTemplate(MakeTestBopTemplate(TEST_BOP_ITEM_ID));
+
+    ItemTemplate token{};
+    token.ItemId = TEST_CURRENCY_TOKEN_ID;
+    token.Class = ITEM_CLASS_MISC;
+    token.SubClass = ITEM_SUBCLASS_JUNK;
+    token.InventoryType = INVTYPE_NON_EQUIP;
+    token.Quality = ITEM_QUALITY_EPIC;
+    token.Bonding = BIND_WHEN_PICKED_UP;
+    token.Stackable = 200;
+    token.Flags = ITEM_FLAG_MULTI_DROP;
+    token.BagFamily = BAG_FAMILY_MASK_CURRENCY_TOKENS;
+    RegisterItemTemplate(token);
+
+    SetBossLootTemplate({ TEST_BOP_ITEM_ID, TEST_CURRENCY_TOKEN_ID });
+    MovePlayerToMap(Leaver, GetTestMap());
+
+    Unit::Kill(Killer, Boss.get());
+
+    auto bopIt = std::ranges::find_if(Boss->loot.items, [](LootItem const& item) { return item.itemid == TEST_BOP_ITEM_ID; });
+    ASSERT_NE(bopIt, Boss->loot.items.end());
+    EXPECT_TRUE(bopIt->GetAllowedLooters().contains(Killer->GetGUID()));
+    EXPECT_TRUE(bopIt->GetAllowedLooters().contains(Leaver->GetGUID()));
+
+    EXPECT_EQ(Killer->GetItemCount(TEST_CURRENCY_TOKEN_ID), 1u);
+    EXPECT_EQ(Leaver->GetItemCount(TEST_CURRENCY_TOKEN_ID), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, OnlineParticipantUnlinkedFromActiveGroupStillGetsBopTradeEligibility)
+{
+    RegisterItemTemplate(MakeTestBopTemplate(TEST_BOP_ITEM_ID));
+    SetBossLootTemplate({ TEST_BOP_ITEM_ID });
+
+    // Simulate a raid member temporarily in a BG/WG raid: still in GroupObj->IsMember(), unlinked from m_memberMgr
+    MovePlayerToMap(Leaver, GetTestMap());
+    Leaver->SetGroup(nullptr);
+    ASSERT_TRUE(GroupObj->IsMember(Leaver->GetGUID()));
+
+    Unit::Kill(Killer, Boss.get());
+
+    ASSERT_EQ(Boss->loot.items.size(), 1u);
+    AllowedLooterSet const& looters = Boss->loot.items[0].GetAllowedLooters();
+    EXPECT_TRUE(looters.contains(Killer->GetGUID()));
+    EXPECT_TRUE(looters.contains(Leaver->GetGUID()));
 }

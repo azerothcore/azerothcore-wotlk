@@ -94,7 +94,7 @@ void NotifyRolledItemRemoved(Roll const& roll, Loot& loot)
 
 bool CanMemberLootObject(Player const* player, WorldObject const* lootSource)
 {
-    if (player->HasPendingBind())
+    if (player->FindMap() == lootSource->FindMap() && player->HasPendingBind())
         return false;
 
     if (player->IsAtLootRewardDistance(lootSource))
