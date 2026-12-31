@@ -314,7 +314,7 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
     {
         Item* item = items[i];
 
-        uint32 auctionTime = uint32(etime * sWorld->getRate(RATE_AUCTION_TIME));
+        uint32 auctionTime = uint32(etime * sWorld->getFloatConfig(RATE_AUCTION_TIME));
         AuctionHouseObject* auctionHouse = sAuctionMgr->GetAuctionsMap(creature->GetFaction());
 
         uint32 deposit = sAuctionMgr->GetAuctionDeposit(auctionHouseEntry, etime, item, finalCount);

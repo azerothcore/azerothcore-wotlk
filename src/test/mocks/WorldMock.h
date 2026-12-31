@@ -21,12 +21,20 @@
 #include "ArenaSpectator.h"
 #include "Duration.h"
 #include "IWorld.h"
+#include "WorldConfig.h"
 #include "gmock/gmock.h"
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 
 inline void AddScripts() {}
+
+/// Matches every RATE_* option; they form one contiguous block in ServerConfigs.
+/// ON_CALL uses the last match, so set it after a getFloatConfig(_) default.
+inline auto AnyRate()
+{
+    return ::testing::AllOf(::testing::Ge(RATE_HEALTH), ::testing::Le(RATE_MISS_CHANCE_MULTIPLIER_TARGET_PLAYER));
+}
 
 class WorldMock: public IWorld
 {
@@ -56,8 +64,6 @@ public:
     MOCK_METHOD(Optional<PreviousSessionInfo> const&, GetPreviousSessionInfo, (), (const));
     MOCK_METHOD(uint32, GetLifetimeMaxPlayerCount, (), (const));
     MOCK_METHOD(void, Update, (uint32 diff), ());
-    MOCK_METHOD(void, setRate, (ServerConfigs index, float value), ());
-    MOCK_METHOD(float, getRate, (ServerConfigs index), (const));
     MOCK_METHOD(void, setBoolConfig, (ServerConfigs index, bool value), ());
     MOCK_METHOD(bool, getBoolConfig, (ServerConfigs index), (const));
     MOCK_METHOD(void, setFloatConfig, (ServerConfigs index, float value), ());

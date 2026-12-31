@@ -1540,7 +1540,7 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
         else                                                // victim is a player
         {
             // random durability for items (HIT TAKEN)
-            if (roll_chance_f(sWorld->getRate(RATE_DURABILITY_LOSS_DAMAGE)))
+            if (roll_chance_f(sWorld->getFloatConfig(RATE_DURABILITY_LOSS_DAMAGE)))
             {
                 EquipmentSlots slot = EquipmentSlots(urand(0, EQUIPMENT_SLOT_END - 1));
                 victim->ToPlayer()->DurabilityPointLossForEquipSlot(slot);
@@ -1557,7 +1557,7 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
         if (attacker && attacker->IsPlayer())
         {
             // random durability for items (HIT DONE)
-            if (roll_chance_f(sWorld->getRate(RATE_DURABILITY_LOSS_DAMAGE)))
+            if (roll_chance_f(sWorld->getFloatConfig(RATE_DURABILITY_LOSS_DAMAGE)))
             {
                 EquipmentSlots slot = EquipmentSlots(urand(0, EQUIPMENT_SLOT_END - 1));
                 attacker->ToPlayer()->DurabilityPointLossForEquipSlot(slot);
@@ -15077,8 +15077,8 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         // only if not player and not controlled by player pet. And not at BG
         if ((durabilityLoss && !player && !plrVictim->InBattleground()) || (player && sWorld->getBoolConfig(CONFIG_DURABILITY_LOSS_IN_PVP)))
         {
-            LOG_DEBUG("entities.unit", "We are dead, losing {} percent durability", sWorld->getRate(RATE_DURABILITY_LOSS_ON_DEATH) / 100.0f);
-            plrVictim->DurabilityLossAll(sWorld->getRate(RATE_DURABILITY_LOSS_ON_DEATH) / 100.0f, false);
+            LOG_DEBUG("entities.unit", "We are dead, losing {} percent durability", sWorld->getFloatConfig(RATE_DURABILITY_LOSS_ON_DEATH) / 100.0f);
+            plrVictim->DurabilityLossAll(sWorld->getFloatConfig(RATE_DURABILITY_LOSS_ON_DEATH) / 100.0f, false);
             // durability lost message
             plrVictim->SendDurabilityLoss();
         }
@@ -15320,7 +15320,8 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
             SetStunned(true);
         else
         {
-            if (HasUnitState(UNIT_STATE_ROOT) || HasRootAura())
+            bool const hasRoot = HasUnitState(UNIT_STATE_ROOT) || HasRootAura();
+            if (hasRoot)
                 SetRooted(true);
 
             if (HasUnitState(UNIT_STATE_CONFUSED) || HasConfuseAura())
@@ -15341,6 +15342,9 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
 
                 SetFeared(true, source, isFear);
             }
+            else if (!hasRoot && (state == UNIT_STATE_CONFUSED || state == UNIT_STATE_FLEEING)
+                     && HasUnitState(UNIT_STATE_LOGOUT_TIMER))
+                SetRooted(true, true, true); // the client has the control back and needs its own root
         }
 
         UpdateFearAndConfuseFlags();
@@ -15865,6 +15869,10 @@ void Unit::RemoveCharmedBy(Unit* charmer)
                 RemoveUnitFlag(UNIT_FLAG_POSSESSED);
                 ClearUnitState(UNIT_STATE_POSSESSED);
                 ClearUnitState(UNIT_STATE_NO_ENVIRONMENT_UPD);
+                // A root or stun applied during possess used spline root; re-send it now that the charmer has control
+                if (playerCharmer->IsImmobilizedState() && playerCharmer->GetClientControlling() == playerCharmer)
+                    playerCharmer->SendMoveRoot(true);
+
                 break;
             case CHARM_TYPE_CHARM:
                 if (IsCreature() && charmer->IsClass(CLASS_WARLOCK, CLASS_CONTEXT_PET_CHARM))
@@ -15918,6 +15926,10 @@ void Unit::RemoveCharmedBy(Unit* charmer)
     {
         Player* targetPlayer = ToPlayer();
         targetPlayer->SetClientControl(this, true); // verified
+
+        // A root or stun applied during the charm was not sent to this player as controller; re-send it now
+        if (targetPlayer->IsImmobilizedState() && targetPlayer->GetClientControlling() == targetPlayer)
+            targetPlayer->SendMoveRoot(true);
 
         // Re-sync only the speed types that changed during the charm.
         for (uint8 i = MOVE_WALK; i < MAX_MOVE_TYPE; ++i)
@@ -17123,7 +17135,7 @@ uint32 Unit::CalcRageReward(uint32 damage, float weaponSpeedHitFactor, bool atta
             addRage *= 3.0f;
     }
 
-    addRage *= sWorld->getRate(RATE_POWER_RAGE_INCOME);
+    addRage *= sWorld->getFloatConfig(RATE_POWER_RAGE_INCOME);
 
     return uint32(addRage * 10);
 }

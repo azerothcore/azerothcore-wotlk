@@ -213,9 +213,6 @@ public:
 
     void Update(uint32 diff) override;
 
-    void setRate(ServerConfigs index, float value) override;
-    float getRate(ServerConfigs index) const override;
-
     void setBoolConfig(ServerConfigs index, bool value) override;
     bool getBoolConfig(ServerConfigs index) const override;
 

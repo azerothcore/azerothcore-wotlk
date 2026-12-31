@@ -485,6 +485,20 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
     LOG_DEBUG("network", "WORLD: Send SMSG_WHO Message");
 }
 
+void WorldSession::ReleaseLogoutHold()
+{
+    if (!GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER))
+        return;
+
+    GetPlayer()->SetRooted(false, true, true);
+
+    if (GetPlayer()->getStandState() == UNIT_STAND_STATE_SIT)
+        GetPlayer()->SetStandState(UNIT_STAND_STATE_STAND);
+
+    if (!GetPlayer()->HasUnitState(UNIT_STATE_STUNNED))
+        GetPlayer()->RemoveUnitFlag(UNIT_FLAG_STUNNED);
+}
+
 void WorldSession::HandleLogoutRequestOpcode(WorldPackets::Character::LogoutRequest& /*logoutRequest*/)
 {
     LOG_DEBUG("network", "WORLD: Recvd CMSG_LOGOUT_REQUEST Message, security - {}", GetSecurity());
@@ -495,8 +509,9 @@ void WorldSession::HandleLogoutRequestOpcode(WorldPackets::Character::LogoutRequ
     bool instantLogout = (HasPermission(rbac::RBAC_PERM_INSTANT_LOGOUT)
                           || (GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_RESTING) && !GetPlayer()->IsInCombat())) || GetPlayer()->IsInFlight();
 
+    AreaTableEntry const* area = sAreaTableStore.LookupEntry(GetPlayer()->GetAreaId());
     bool preventAfkSanctuaryLogout = sWorld->getIntConfig(CONFIG_AFK_PREVENT_LOGOUT) == 1
-                                     && GetPlayer()->isAFK() && sAreaTableStore.LookupEntry(GetPlayer()->GetAreaId())->IsSanctuary();
+                                     && GetPlayer()->isAFK() && area && area->IsSanctuary();
 
     bool preventAfkLogout = ((sWorld->getIntConfig(CONFIG_AFK_PREVENT_LOGOUT) == 2) || HasAccountFlag(ACCOUNT_FLAG_NOKICK))
                             && GetPlayer()->isAFK();
@@ -520,6 +535,7 @@ void WorldSession::HandleLogoutRequestOpcode(WorldPackets::Character::LogoutRequ
     if (reason)
     {
         SetLogoutStartTime(0);
+        ReleaseLogoutHold();
         return;
     }
 
@@ -530,13 +546,11 @@ void WorldSession::HandleLogoutRequestOpcode(WorldPackets::Character::LogoutRequ
         return;
     }
 
-    // not set flags if player can't free move to prevent lost state at logout cancel
-    if (GetPlayer()->CanFreeMove())
+    // Hold the player for the whole countdown. A root or stun of now can end before it
+    if (!GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER))
     {
-        if (GetPlayer()->getStandState() == UNIT_STAND_STATE_STAND)
-        {
+        if (GetPlayer()->CanFreeMove() && GetPlayer()->getStandState() == UNIT_STAND_STATE_STAND)
             GetPlayer()->SetStandState(UNIT_STAND_STATE_SIT);
-        }
 
         GetPlayer()->SetRooted(true, true, true);
         GetPlayer()->SetUnitFlag(UNIT_FLAG_STUNNED);
@@ -559,16 +573,7 @@ void WorldSession::HandleLogoutCancelOpcode(WorldPackets::Character::LogoutCance
 
     SendPacket(WorldPackets::Character::LogoutCancelAck().Write());
 
-    if (GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER))
-    {
-        GetPlayer()->SetRooted(false, true, true);
-
-        if (GetPlayer()->getStandState() == UNIT_STAND_STATE_SIT)
-            GetPlayer()->SetStandState(UNIT_STAND_STATE_STAND);
-
-        if (!GetPlayer()->HasUnitState(UNIT_STATE_STUNNED))
-            GetPlayer()->RemoveUnitFlag(UNIT_FLAG_STUNNED);
-    }
+    ReleaseLogoutHold();
 }
 
 void WorldSession::HandleTogglePvP(WorldPacket& recv_data)
