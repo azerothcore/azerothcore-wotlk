@@ -29,8 +29,8 @@ script checks this.
 4. On `NOT FINISHED`, `FAILED to re-run` or a killed script: `<script> requeue <dir>`, with the folder
    printed as "Record of this run"; safe to repeat. Done when every cancelled run is re-run or listed
    with the reason it was not; never leave runs cancelled without telling the user which.
-5. Report the counts per group, what was not re-run and why, and that merging to master before its
-   builds finish cancels them again.
+5. Report the counts per group, the runs the script lists as not re-run and why, and that merging to
+   master before its builds finish cancels them again.
 
 Never cancel or re-run anything by hand: the script re-runs only what it recorded, and leaves alone
 what others cancelled or restarted.
