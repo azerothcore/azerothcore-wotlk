@@ -4,11 +4,14 @@ set -e
 
 echo "install modules"
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-1v1-arena modules/mod-1v1-arena
+git clone --depth=1 --branch=master https://github.com/azerothcore/mod-account-achievements modules/mod-account-achievements
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-account-mounts modules/mod-account-mounts
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-ah-bot modules/mod-ah-bot
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-anticheat modules/mod-anticheat
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-antifarming modules/mod-antifarming
+git clone --depth=1 --branch=master https://github.com/azerothcore/mod-aoe-loot modules/mod-aoe-loot
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-arena-3v3-solo-queue modules/mod-arena-3v3-solo-queue
+git clone --depth=1 --branch=main   https://github.com/azerothcore/mod-arena-ready-marker modules/mod-arena-ready-marker
 git clone --depth=1 --branch=main   https://github.com/azerothcore/mod-arena-replay modules/mod-arena-replay
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-auto-revive modules/mod-auto-revive
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-autobalance modules/mod-autobalance
@@ -38,6 +41,7 @@ git clone --depth=1 --branch=master https://github.com/azerothcore/mod-dynamic-x
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-ale modules/mod-ale
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-emblem-transfer modules/mod-emblem-transfer
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-fireworks-on-level modules/mod-fireworks-on-level
+git clone --depth=1 --branch=master https://github.com/azerothcore/mod-gain-honor-guard modules/mod-gain-honor-guard
 git clone --depth=1 --branch=main   https://github.com/azerothcore/mod-global-chat modules/mod-global-chat
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-guild-zone-system modules/mod-guild-zone-system
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-guildhouse modules/mod-guildhouse
@@ -52,6 +56,7 @@ git clone --depth=1 --branch=master https://github.com/azerothcore/mod-learn-spe
 git clone --depth=1 --branch=main   https://github.com/azerothcore/mod-low-level-arena modules/mod-low-level-arena
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-low-level-rbg modules/mod-low-level-rbg
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-mall-teleport modules/mod-mall-teleport
+git clone --depth=1 --branch=master https://github.com/azerothcore/mod-money-for-kills modules/mod-money-for-kills
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-morph-all-players modules/mod-morph-all-players
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-morphsummon modules/mod-morphsummon
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-multi-client-check modules/mod-multi-client-check
@@ -91,6 +96,7 @@ git clone --depth=1 --branch=master https://github.com/azerothcore/mod-resurrect
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-reward-played-time modules/mod-reward-played-time
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-reward-shop modules/mod-reward-shop
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-server-auto-shutdown.git modules/mod-server-auto-shutdown
+git clone --depth=1 --branch=master https://github.com/azerothcore/mod-solo-lfg modules/mod-solo-lfg
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-solocraft modules/mod-solocraft
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-skip-dk-starting-area modules/mod-skip-dk-starting-area
 # has core patch file
@@ -102,6 +108,9 @@ git clone --depth=1 --branch=master https://github.com/azerothcore/mod-top-arena
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-transmog modules/mod-transmog
 # archived / outdated
 #git clone --depth=1 --branch=master https://github.com/azerothcore/mod-war-effort modules/mod-war-effort
+git clone --depth=1 --branch=master https://github.com/azerothcore/mod-weapon-visual modules/mod-weapon-visual
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-weekend-xp modules/mod-weekend-xp
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-who-logged modules/mod-who-logged
+# NOTE: disabled because it does not compile (missing includes of Player.h and Log.h)
+# git clone --depth=1 --branch=master https://github.com/azerothcore/mod-world-chat modules/mod-world-chat
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-zone-difficulty modules/mod-zone-difficulty
