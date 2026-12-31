@@ -16,7 +16,6 @@
 #include "CharacterPackets.h"
 #include "DBCStores.h"
 #include "Define.h"
-#include "IntegrationTestFixture.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "MovementGenerator.h"
@@ -31,6 +30,7 @@
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <cstddef>
 #include <gmock/gmock.h>

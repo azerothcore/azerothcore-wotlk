@@ -16,15 +16,16 @@
  */
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
+#include "DBCStores.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "ScriptDefines/MovementHandlerScript.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "SpellInfoTestHelper.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
-#include "SpellInfoTestHelper.h"
 #include "gtest/gtest.h"
 #include <memory>
 #include <vector>

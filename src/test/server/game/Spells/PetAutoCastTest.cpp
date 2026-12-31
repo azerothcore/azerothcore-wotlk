@@ -17,6 +17,7 @@
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "CharmInfo.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"

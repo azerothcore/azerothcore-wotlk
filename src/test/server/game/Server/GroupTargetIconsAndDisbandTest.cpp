@@ -17,13 +17,13 @@
 
 #include "DatabaseEnv.h"
 #include "Group.h"
-#include "IntegrationTestFixture.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <set>
 #include <string>
 #include <utility>

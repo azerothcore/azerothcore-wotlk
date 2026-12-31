@@ -16,7 +16,6 @@
  */
 
 #include "DBCStores.h"
-#include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "ItemPackets.h"
 #include "ItemTemplate.h"
@@ -26,6 +25,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <cstring>
 #include <vector>
 

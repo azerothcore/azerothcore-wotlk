@@ -15,7 +15,6 @@
  */
 
 #include "DatabaseEnv.h"
-#include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "Pet.h"
 #include "PetPackets.h"
@@ -25,6 +24,7 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <variant>
 #include <vector>
