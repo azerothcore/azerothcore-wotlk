@@ -20,18 +20,21 @@
 
 #include "Corpse.h"
 #include "CreatureAI.h"
+#include "Define.h"
 #include "DynamicObject.h"
 #include "GameObject.h"
 #include "GridObjectLoader.h"
 #include "Group.h"
 #include "Object.h"
+#include "ObjectGuid.h"
 #include "Optional.h"
 #include "Player.h"
+#include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellMgr.h"
 #include "Unit.h"
 #include "UpdateData.h"
-#include "WorldSession.h"
+#include "WorldPacket.h"
 #include <algorithm>
 #include <boost/version.hpp>
 #if BOOST_VERSION >= 108100
@@ -41,6 +44,8 @@
 #endif
 #include <cstddef>
 #include <iostream>
+#include <list>
+#include <utility>
 #include <vector>
 
 class Player;

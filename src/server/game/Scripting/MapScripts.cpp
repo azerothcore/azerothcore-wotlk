@@ -17,6 +17,7 @@
 
 #include "CellImpl.h"
 #include "GameTime.h"
+#include "GossipDef.h"
 #include "GridNotifiers.h"
 #include "Map.h"
 #include "MapMgr.h"
