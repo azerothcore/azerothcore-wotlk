@@ -28,6 +28,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
 #include "SpellInfoTestHelper.h"
+#include "SpellMgr.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"

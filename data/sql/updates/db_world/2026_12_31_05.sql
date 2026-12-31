@@ -1,3 +1,4 @@
+-- DB update 2026_12_31_04 -> 2026_12_31_05
 --
 -- Hellfire Peninsula and Shadowmoon Valley casters stood still when a cast failed, for example while silenced.
 -- SMARTCAST_COMBAT_MOVE (64) on their main spell makes them close to melee when that spell is silenced, interrupted or

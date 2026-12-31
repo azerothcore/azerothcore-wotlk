@@ -18,6 +18,7 @@
 #include "SmartAI.h"
 #include "AreaTriggerScript.h"
 #include "CellImpl.h"
+#include "ConditionMgr.h"
 #include "EventScript.h"
 #include "GridDefines.h"
 #include "GridNotifiers.h"

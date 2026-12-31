@@ -18,6 +18,7 @@
 #include "CellImpl.h"
 #include "CreatureTextMgr.h"
 #include "GridNotifiers.h"
+#include "Group.h"
 #include "MapMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"

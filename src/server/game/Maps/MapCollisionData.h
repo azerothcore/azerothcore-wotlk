@@ -18,15 +18,18 @@
 #ifndef MAP_COLLISION_DATA_H
 #define MAP_COLLISION_DATA_H
 
+#include "Define.h"
 #include "DynamicTree.h"
-#include "MapTree.h"
-#include "MMapMgr.h"
 #include "IVMapMgr.h"
+#include "MMapMgr.h"
+#include "Optional.h"
+#include <memory>
 
 class Map;
 
 namespace VMAP
 {
+    class StaticMapTree;
     enum class ModelIgnoreFlags : uint32;
 }
 
