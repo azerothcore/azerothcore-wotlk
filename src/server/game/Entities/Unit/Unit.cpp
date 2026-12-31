@@ -15869,6 +15869,10 @@ void Unit::RemoveCharmedBy(Unit* charmer)
                 RemoveUnitFlag(UNIT_FLAG_POSSESSED);
                 ClearUnitState(UNIT_STATE_POSSESSED);
                 ClearUnitState(UNIT_STATE_NO_ENVIRONMENT_UPD);
+                // A root or stun applied during possess used spline root; re-send it now that the charmer has control
+                if (playerCharmer->IsImmobilizedState() && playerCharmer->GetClientControlling() == playerCharmer)
+                    playerCharmer->SendMoveRoot(true);
+
                 break;
             case CHARM_TYPE_CHARM:
                 if (IsCreature() && charmer->IsClass(CLASS_WARLOCK, CLASS_CONTEXT_PET_CHARM))
@@ -15922,6 +15926,10 @@ void Unit::RemoveCharmedBy(Unit* charmer)
     {
         Player* targetPlayer = ToPlayer();
         targetPlayer->SetClientControl(this, true); // verified
+
+        // A root or stun applied during the charm was not sent to this player as controller; re-send it now
+        if (targetPlayer->IsImmobilizedState() && targetPlayer->GetClientControlling() == targetPlayer)
+            targetPlayer->SendMoveRoot(true);
 
         // Re-sync only the speed types that changed during the charm.
         for (uint8 i = MOVE_WALK; i < MAX_MOVE_TYPE; ++i)
