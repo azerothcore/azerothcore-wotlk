@@ -17,6 +17,7 @@
 
 #include "ChatCommandHelpers.h"
 #include "Chat.h"
+#include "Language.h"
 
 void Acore::Impl::ChatCommands::SendErrorMessageToHandler(ChatHandler* handler, std::string_view str)
 {
@@ -27,4 +28,36 @@ void Acore::Impl::ChatCommands::SendErrorMessageToHandler(ChatHandler* handler, 
 std::string Acore::Impl::ChatCommands::GetAcoreString(ChatHandler const* handler, AcoreStrings which)
 {
     return handler->GetAcoreString(which);
+}
+
+std::string Acore::Impl::ChatCommands::GetEitherText(ChatHandler const* handler)
+{
+    return GetAcoreString(handler, LANG_CMDPARSER_EITHER);
+}
+
+std::string Acore::Impl::ChatCommands::GetOrText(ChatHandler const* handler)
+{
+    return GetAcoreString(handler, LANG_CMDPARSER_OR);
+}
+
+std::string Acore::Impl::ChatCommands::GetInvalidUtf8Error(ChatHandler const* handler)
+{
+    return GetAcoreString(handler, LANG_CMDPARSER_INVALID_UTF8);
+}
+
+std::string Acore::Impl::ChatCommands::GetInvalidLinkDataError(ChatHandler const* handler)
+{
+    return GetAcoreString(handler, LANG_CMDPARSER_LINKDATA_INVALID);
+}
+
+std::string Acore::Impl::ChatCommands::GetInvalidValueError(ChatHandler const* handler, std::string_view value,
+    std::string_view typeName)
+{
+    return FormatAcoreString(handler, LANG_CMDPARSER_STRING_VALUE_INVALID, value, typeName);
+}
+
+std::string Acore::Impl::ChatCommands::GetExactSequenceError(ChatHandler const* handler, std::string_view expected,
+    std::string_view actual)
+{
+    return FormatAcoreString(handler, LANG_CMDPARSER_EXACT_SEQ_MISMATCH, expected, actual);
 }

@@ -17,6 +17,7 @@
 
 #include "ChatCommandArgs.h"
 #include "AchievementMgr.h"
+#include "Language.h"
 #include "ObjectMgr.h"
 #include "SpellMgr.h"
 #include "Util.h"

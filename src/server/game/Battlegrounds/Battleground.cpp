@@ -30,6 +30,7 @@
 #include "GameObjectData.h"
 #include "GridNotifiersImpl.h"
 #include "GroupMgr.h"
+#include "Language.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
 #include "Object.h"
