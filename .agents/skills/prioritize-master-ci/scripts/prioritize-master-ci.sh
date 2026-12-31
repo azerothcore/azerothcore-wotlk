@@ -60,6 +60,8 @@ each() {
 # Re-runs are refused 30 days after a run was created, so older runs are left out.
 RUN_COLUMNS='[.repository.full_name, .id, .status, .event, (.head_branch // "-"), .head_sha,
     (.head_repository.owner.login // "-"), (.actor.login // "-"), .created_at, .run_attempt, .name] | @tsv'
+# A jq filter, always passed quoted: the quotes inside it are meant literally
+# shellcheck disable=SC2089
 ACTIVE_RUNS=".workflow_runs[] | select(.status != \"completed\")
     | select((.created_at | fromdateiso8601) > now - 2505600) | $RUN_COLUMNS"
 
@@ -328,6 +330,7 @@ while [ $# -gt 0 ]; do
 done
 
 mkdir -p "$DIR" || die "cannot create $DIR"
+# shellcheck disable=SC2090
 export DIR MAIN ACTIVE_RUNS RUN_COLUMNS_ARRAY
 export -f get list_repo job_states cancel_one running_jobs settled open_prs rerun_one
 preflight
