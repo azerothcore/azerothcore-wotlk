@@ -1142,7 +1142,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (723179301, 9, 1, 0, 0, 0, 100, 0, 19000, 19000, 0, 0, 0, 0, 17, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0.0, 'Sailor Phillips - Script 3179301 - reset emote');
 
 -- SmartAI waypoint events for crew members
-UPDATE `creature_template` SET `AIName` = 'SmartAI' WHERE `entry` IN (24837,24839,24840,24841,24842,24927,24929,24930,24931,24996,24997,25007,25009,25012,25016,25018,25021,25022,25024,25025,25050,25054,25055,25056,25070,25077,25078,25079,25089,25093,25094,25095,25097,25100,25101,25104,25105,31715,31727,31759,31760,31761,31791,31792,31793);
+UPDATE `creature_template` SET `AIName` = 'SmartAI' WHERE `entry` IN (24837,24839,24840,24841,24842,24926,24927,24929,24930,24931,24996,24997,25007,25009,25012,25016,25018,25021,25022,25024,25025,25050,25054,25055,25056,25070,25077,25078,25079,25089,25093,25094,25095,25097,25100,25101,25104,25105,31715,31727,31759,31760,31761,31791,31792,31793);
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (24833,24835,24837,24838,24839,24840,24841,24842,24926,24927,24929,24930,24931,24996,24997,25007,25009,25012,25016,25018,25021,25022,25024,25025,25050,25054,25055,25056,25070,25077,25078,25079,25089,25093,25094,25095,25097,25100,25101,25104,25105,31715,31727,31759,31760,31761,31791,31792,31793) AND `source_type` = 0 AND `id` >= 1000;
 DELETE FROM `smart_scripts` WHERE `source_type` = 0 AND `entryorguid` IN (24833,24835,24838) AND `id` < 1000;
 DELETE FROM `smart_scripts` WHERE `source_type` = 9 AND `entryorguid` IN (2483300,2483500);
@@ -1168,6 +1168,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (25077, 0, 1000, 0, 108, 0, 100, 0, 2, 1427870, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sky-Captain Cloudkicker - On Point 2 of Path 1427870 Reached - Run Script 3'),
 (24930, 0, 1000, 0, 108, 0, 100, 0, 3, 1427520, 0, 0, 0, 0, 87, 722493001, 722493011, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crewman Gazzlegear - On Point 3 of Path 1427520 Reached - Run Script 2493001'),
 (24930, 0, 1001, 0, 108, 0, 100, 0, 5, 1427520, 0, 0, 0, 0, 80, 722493002, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crewman Gazzlegear - On Point 5 of Path 1427520 Reached - Run Script 2493002'),
+(24930, 0, 1002, 0, 108, 0, 100, 0, 8, 1427520, 0, 0, 0, 0, 87, 722493003, 722493013, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crewman Gazzlegear - On Point 8 of Path 1427520 Reached - Run Script 2493003'),
 (24931, 0, 1000, 0, 108, 0, 100, 0, 1, 1427530, 0, 0, 0, 0, 87, 722493001, 722493011, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crewman Fastwrench - On Point 1 of Path 1427530 Reached - Run Script 2493001'),
 (24931, 0, 1001, 0, 108, 0, 100, 0, 3, 1427530, 0, 0, 0, 0, 87, 722493001, 722493011, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crewman Fastwrench - On Point 3 of Path 1427530 Reached - Run Script 2493001'),
 (24931, 0, 1002, 0, 108, 0, 100, 0, 5, 1427530, 0, 0, 0, 0, 87, 722493001, 722493011, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crewman Fastwrench - On Point 5 of Path 1427530 Reached - Run Script 2493001'),
@@ -1175,8 +1176,10 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24927, 0, 1000, 0, 108, 0, 100, 0, 2, 1427500, 0, 0, 0, 0, 80, 722492702, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Navigator Sparksizzle - On Point 2 of Path 1427500 Reached - Run Script 2492702'),
 (24927, 0, 1001, 0, 108, 0, 100, 0, 5, 1427500, 0, 0, 0, 0, 80, 722492701, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Navigator Sparksizzle - On Point 5 of Path 1427500 Reached - Run Script 2492701'),
 (24927, 0, 1002, 0, 108, 0, 100, 0, 8, 1427500, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Navigator Sparksizzle - On Point 8 of Path 1427500 Reached - Run Script 3'),
+(24926, 0, 1000, 0, 108, 0, 100, 0, 16, 1427490, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Chief Officer Brassbolt - On Point 16 of Path 1427490 Reached - Run Script 3'),
 (24929, 0, 1000, 0, 108, 0, 100, 0, 4, 1427510, 0, 0, 0, 0, 80, 722492901, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crewman Crosswire - On Point 4 of Path 1427510 Reached - Run Script 2492901'),
 (24929, 0, 1001, 0, 108, 0, 100, 0, 7, 1427510, 0, 0, 0, 0, 87, 722493001, 722493011, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crewman Crosswire - On Point 7 of Path 1427510 Reached - Run Script 2493001'),
+(24929, 0, 1002, 0, 108, 0, 100, 0, 8, 1427510, 0, 0, 0, 0, 87, 722493003, 722493013, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crewman Crosswire - On Point 8 of Path 1427510 Reached - Run Script 2493003'),
 (31715, 0, 1000, 0, 108, 0, 100, 0, 1, 1428280, 0, 0, 0, 0, 80, 720000009, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Deathguard Hicks - On Point 1 of Path 1428280 Reached - Run Script 9'),
 (31715, 0, 1001, 0, 108, 0, 100, 0, 2, 1428280, 0, 0, 0, 0, 80, 723171501, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Deathguard Hicks - On Point 2 of Path 1428280 Reached - Run Script 3171501'),
 (31727, 0, 1000, 0, 108, 0, 100, 0, 2, 1428420, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Grunt Grikee - On Point 2 of Path 1428420 Reached - Run Script 3'),
@@ -1203,6 +1206,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (25050, 0, 1001, 0, 108, 0, 100, 0, 8, 1427232, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Captain Galind Windsword - On Point 8 of Path 1427232 Reached - Run Script 3'),
 (25056, 0, 1000, 0, 108, 0, 100, 0, 4, 1427280, 0, 0, 0, 0, 80, 722505601, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Mariner Stillglider - On Point 4 of Path 1427280 Reached - Run Script 2505601'),
 (25056, 0, 1001, 0, 108, 0, 100, 0, 8, 1427280, 0, 0, 0, 0, 80, 722505601, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Mariner Stillglider - On Point 8 of Path 1427280 Reached - Run Script 2505601'),
+(25056, 0, 1002, 0, 108, 0, 100, 0, 14, 1427280, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Mariner Stillglider - On Point 14 of Path 1427280 Reached - Run Script 3'),
 (25055, 0, 1000, 0, 108, 0, 100, 0, 10, 1427271, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Mariner Frostnight - On Point 10 of Path 1427271 Reached - Run Script 3'),
 (25055, 0, 1001, 0, 108, 0, 100, 0, 10, 1427272, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Mariner Frostnight - On Point 10 of Path 1427272 Reached - Run Script 3'),
 (25054, 0, 1000, 0, 108, 0, 100, 0, 9, 1427261, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Mariner Keenstar - On Point 9 of Path 1427261 Reached - Run Script 3'),
@@ -1219,8 +1223,10 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (25007, 0, 1005, 0, 108, 0, 100, 0, 14, 1427222, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Mariner Evenmist - On Point 14 of Path 1427222 Reached - Run Script 3'),
 (24841, 0, 1000, 0, 108, 0, 100, 0, 1, 520190, 0, 0, 0, 0, 80, 722484101, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Marine Halters - On Point 1 of Path 520190 Reached - Run Script 2484101'),
 (24841, 0, 1001, 0, 108, 0, 100, 0, 6, 520190, 0, 0, 0, 0, 80, 722484102, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Marine Halters - On Point 6 of Path 520190 Reached - Run Script 2484102'),
+(24841, 0, 1002, 0, 108, 0, 100, 0, 15, 520190, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Marine Halters - On Point 15 of Path 520190 Reached - Run Script 3'),
 (24842, 0, 1000, 0, 108, 0, 100, 0, 1, 520200, 0, 0, 0, 0, 80, 722484201, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Marine Anderson - On Point 1 of Path 520200 Reached - Run Script 2484201'),
 (24842, 0, 1001, 0, 108, 0, 100, 0, 17, 520200, 0, 0, 0, 0, 80, 722484202, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Marine Anderson - On Point 17 of Path 520200 Reached - Run Script 2484202'),
+(24842, 0, 1002, 0, 108, 0, 100, 0, 32, 520200, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Marine Anderson - On Point 32 of Path 520200 Reached - Run Script 3'),
 (24840, 0, 1000, 0, 108, 0, 100, 0, 1, 520180, 0, 0, 0, 0, 80, 722484001, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sailor Vines - On Point 1 of Path 520180 Reached - Run Script 2484001'),
 (24840, 0, 1001, 0, 108, 0, 100, 0, 5, 520180, 0, 0, 0, 0, 80, 722484001, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sailor Vines - On Point 5 of Path 520180 Reached - Run Script 2484001'),
 (24840, 0, 1002, 0, 108, 0, 100, 0, 15, 520180, 0, 0, 0, 0, 80, 722484001, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sailor Vines - On Point 15 of Path 520180 Reached - Run Script 2484001'),
@@ -1234,11 +1240,14 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24839, 0, 1005, 0, 108, 0, 100, 0, 7, 520172, 0, 0, 0, 0, 80, 722483902, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sailor Wicks - On Point 7 of Path 520172 Reached - Run Script 2483902'),
 (24839, 0, 1006, 0, 108, 0, 100, 0, 16, 520172, 0, 0, 0, 0, 80, 722483901, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sailor Wicks - On Point 16 of Path 520172 Reached - Run Script 2483901'),
 (24838, 0, 1000, 0, 108, 0, 100, 0, 1, 520160, 0, 0, 0, 0, 80, 722483801, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sailor Henders - On Point 1 of Path 520160 Reached - Run Script 2483801'),
+(24838, 0, 1001, 0, 108, 0, 100, 0, 19, 520160, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sailor Henders - On Point 19 of Path 520160 Reached - Run Script 3'),
 (24835, 0, 1000, 0, 108, 0, 100, 0, 1, 520130, 0, 0, 0, 0, 80, 722483501, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'First Mate Kowalski - On Point 1 of Path 520130 Reached - Run Script 2483501'),
 (24835, 0, 1001, 0, 108, 0, 100, 0, 2, 520130, 0, 0, 0, 0, 80, 722483502, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'First Mate Kowalski - On Point 2 of Path 520130 Reached - Run Script 2483502'),
 (24835, 0, 1002, 0, 108, 0, 100, 0, 17, 520130, 0, 0, 0, 0, 80, 722483503, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'First Mate Kowalski - On Point 17 of Path 520130 Reached - Run Script 2483503'),
+(24835, 0, 1003, 0, 108, 0, 100, 0, 32, 520130, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'First Mate Kowalski - On Point 32 of Path 520130 Reached - Run Script 3'),
 (24837, 0, 1000, 0, 108, 0, 100, 0, 2, 520150, 0, 0, 0, 0, 80, 722483701, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Navigator Mehran - On Point 2 of Path 520150 Reached - Run Script 2483701'),
 (24837, 0, 1001, 0, 108, 0, 100, 0, 32, 520150, 0, 0, 0, 0, 80, 722483702, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Navigator Mehran - On Point 32 of Path 520150 Reached - Run Script 2483702'),
+(24837, 0, 1002, 0, 108, 0, 100, 0, 67, 520150, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Navigator Mehran - On Point 67 of Path 520150 Reached - Run Script 3'),
 (24833, 0, 1000, 0, 108, 0, 100, 0, 1, 520110, 0, 0, 0, 0, 80, 722483301, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Captain "Stash" Torgoley - On Point 1 of Path 520110 Reached - Run Script 2483301'),
 (24833, 0, 1001, 0, 108, 0, 100, 0, 27, 520110, 0, 0, 0, 0, 80, 722483302, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Captain "Stash" Torgoley - On Point 27 of Path 520110 Reached - Run Script 2483302'),
 (25024, 0, 1000, 0, 108, 0, 100, 0, 8, 1427361, 0, 0, 0, 0, 80, 720000003, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Mariner Softsong - On Point 8 of Path 1427361 Reached - Run Script 3'),
