@@ -9,23 +9,42 @@ function normalizePercentSpacing(english, localized) {
   if (!/\d\p{Zs}+%\p{Script=Latin}{2}/u.test(localized))
     return localized;
 
-  // Keep matching fields such as "%dms" intact even next to a repeated number.
-  const fields = new Set(Array.from(english.matchAll(/%(\p{Script=Latin}+)/gu), match => match[1]));
-  const isField = word => conversion.test(word) || fields.has(word);
+  // A number can also be a quest ID. Only allow a spaced percentage when
+  // that value appears more often as a literal percentage in English.
+  const literal = /(?<!\d)(\d+)\p{Zs}*%(?![\p{Script=Latin}\d])/gu;
+  const missing = new Map();
+  for (const [, number] of english.matchAll(literal))
+    missing.set(number, (missing.get(number) ?? 0) + 1);
+  for (const [, number] of localized.matchAll(literal))
+    missing.set(number, (missing.get(number) ?? 0) - 1);
 
-  // Count before replacing so word order cannot decide which % is literal.
-  // In "100% complete, Quest 100 %dms" only one 100% belongs to the source.
-  const balance = new Map();
-  for (const [, number] of english.matchAll(/(?<!\d)(\d+)\p{Zs}*%(?!\p{Script=Latin})/gu))
-    balance.set(number, (balance.get(number) ?? 0) + 1);
-  for (const [, number, word] of localized.matchAll(/(?<!\d)(\d+)\p{Zs}*%(\p{Script=Latin}*)/gu)) {
-    if (!isField(word))
-      balance.set(number, (balance.get(number) ?? 0) - 1);
+  for (const [number, count] of missing) {
+    if (count <= 0)
+      missing.delete(number);
   }
 
-  // Accept "100 %sûr" unless the translation has more 100% tokens than English.
-  return localized.replace(/(?<!\d)(\d+)\p{Zs}+%(\p{Script=Latin}{2,})/gu, (match, number, word) =>
-    balance.get(number) >= 0 && !isField(word) ? `${number}% ${word}` : match);
+  // Ask Wraith which conversions are extra. A translated unit can turn
+  // "%d seconds" into "%dsec" without changing the argument.
+  const source = extractPlaceholders(english, syntax).counts;
+  const target = extractPlaceholders(localized, syntax).counts;
+  const candidates = /(?<!\d)(\d+)\p{Zs}+%(\p{Script=Latin}{2,})/gu;
+  const replacements = new Set();
+  for (const match of localized.matchAll(candidates)) {
+    const [, number, word] = match;
+    if (!missing.has(number) || conversion.test(word))
+      continue;
+    const [field] = extractPlaceholders('%' + word, syntax).names;
+    if (!field || target[field] <= (source[field] ?? 0))
+      continue;
+    --target[field];
+    missing.set(number, missing.get(number) - 1);
+    replacements.add(match.index);
+  }
+
+  // If more conversions compete for a value than there are percentages,
+  // leave them visible instead of choosing one based on word order.
+  return localized.replace(candidates, (match, number, word, index) =>
+    replacements.has(index) && missing.get(number) >= 0 ? `${number}% ${word}` : match);
 }
 
 function normalize(text) {
