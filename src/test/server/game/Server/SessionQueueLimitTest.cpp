@@ -19,6 +19,7 @@
 #include "MessageBuffer.h"
 #include "Opcodes.h"
 #include "Socket.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"

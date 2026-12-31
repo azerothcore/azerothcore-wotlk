@@ -26,6 +26,7 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "World.h"
 #include "WorldConfig.h"
@@ -923,6 +924,7 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
         usablePlayerInfo.classMask = GetPlayer()->getClassMask();
         usablePlayerInfo.raceMask = GetPlayer()->getRaceMask();
         usablePlayerInfo.level = GetPlayer()->GetLevel();
+        usablePlayerInfo.teamId = GetPlayer()->GetTeamId(true);
 
         SkillStatusMap const& skillMap = GetPlayer()->GetSkillStatusMap();
         for (auto const& pair : skillMap)
@@ -934,6 +936,12 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
             if (pair.second->State != PLAYERSPELL_REMOVED && pair.second->IsInSpec(GetPlayer()->GetActiveSpec()))
                 usablePlayerInfo.spells.insert(pair.first);
         }
+
+        FactionStateList const& factionStates = GetPlayer()->GetReputationMgr().GetStateList();
+        usablePlayerInfo.reputations.reserve(factionStates.size());
+        for (auto const& pair : factionStates)
+            usablePlayerInfo.reputations.emplace(pair.second.ID, GetPlayer()->GetReputationRank(pair.second.ID));
+
         ahPlayerInfo.usablePlayerInfo = std::move(usablePlayerInfo);
     }
 

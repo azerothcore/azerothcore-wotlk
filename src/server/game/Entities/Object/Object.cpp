@@ -4014,29 +4014,11 @@ void WorldObject::SendTriggeredSpellMiss(Unit* target, uint32 spellID, SpellMiss
 
 void WorldObject::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 damage, SpellSchoolMask schoolMask, uint32 absorb, uint32 resist)
 {
-    // in cheat mode swap absorb with damage, this way damage stays visible while the hp bar will not drop
-    if (target->IsPlayer() && target->ToPlayer()->GetCommandStatus(CHEAT_GOD))
-    {
-        absorb = damage;
-        damage = 0;
-    }
-
-    WorldPacket data(SMSG_SPELLNONMELEEDAMAGELOG, (16 + 4 + 4 + 4 + 1 + 4 + 4 + 1 + 1 + 4 + 4 + 1));
-    data << target->GetPackGUID();
-    data << GetPackGUID();
-    data << uint32(spellInfo->Id);
-    data << uint32(damage);
-    int32 overkill = int32(damage) - int32(target->GetHealth());
-    data << uint32(overkill > 0 ? overkill : 0);
-    data << uint8(schoolMask);
-    data << uint32(absorb);
-    data << uint32(resist);
-    data << uint8(0);  // periodic
-    data << uint8(0);  // unused
-    data << uint32(0); // blocked
-    data << uint32(0); // HitInfo
-    data << uint8(0);  // debug flags
-    SendMessageToSet(&data, true);
+    SpellNonMeleeDamage log(ToUnit(), target, spellInfo, schoolMask);
+    log.damage = damage;
+    log.absorb = absorb;
+    log.resist = resist;
+    Unit::SendSpellNonMeleeDamageLog(&log, GetGUID());
 }
 
 FactionTemplateEntry const* WorldObject::GetFactionTemplateEntry() const

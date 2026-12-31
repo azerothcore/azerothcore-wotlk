@@ -16,8 +16,9 @@
  */
 
 #include "CreatureScript.h"
-#include "ScriptedCreature.h"
+#include "MoveSpline.h"
 #include "old_hillsbrad.h"
+#include "ScriptedCreature.h"
 
 enum Text
 {

@@ -11010,7 +11010,7 @@ inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 c
                           CanEquipNewItem(slot, uiDest, item, false);
     if (msg != EQUIP_ERR_OK)
     {
-        SendEquipError(msg, nullptr, nullptr, item);
+        SendEquipError(msg, nullptr, nullptr, item, 0, bStore ? bag : INVENTORY_SLOT_BAG_0);
         return false;
     }
 
@@ -14039,6 +14039,8 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
         {
             SendEquipError(EQUIP_ERR_ALREADY_LOOTED, nullptr, nullptr);
         }
+
+        msg = EQUIP_ERR_ALREADY_LOOTED;
         return nullptr;
     }
 
@@ -14046,10 +14048,7 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
     // Xinef: only quest, ffa and conditioned items
     if (!item->is_underthreshold && loot->roundRobinPlayer && !GetLootGUID().IsItem() && GetGroup() && GetGroup()->GetLootMethod() == MASTER_LOOT && GetGUID() != GetGroup()->GetMasterLooterGuid())
         if (!qitem && !ffaitem && !conditem)
-        {
-            SendLootRelease(GetLootGUID());
             return nullptr;
-        }
 
     // The loot window hides the items reserved for the member whose turn it is, see operator<< for LootView
     // The winner of a roll is checked below
@@ -14077,31 +14076,19 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
             lootMethod = group->GetLootMethod();
 
         if (lootMethod == ROUND_ROBIN || (lootMethod != FREE_FOR_ALL && item->is_underthreshold))
-        {
-            SendLootRelease(GetLootGUID());
             return nullptr;
-        }
     }
 
     if (!item->AllowedForPlayer(this, loot->sourceWorldObjectGUID))
-    {
-        SendLootRelease(GetLootGUID());
         return nullptr;
-    }
 
     // master loot never unblocks quest items, so for those only a running roll counts
     if (item->is_blocked && (!qitem || loot->IsRolledFor(loot->items.size() + qitem->index)))
-    {
-        SendLootRelease(GetLootGUID());
         return nullptr;
-    }
 
     // xinef: dont allow protected item to be looted by someone else
     if (item->rollWinnerGUID && item->rollWinnerGUID != GetGUID())
-    {
-        SendLootRelease(GetLootGUID());
         return nullptr;
-    }
 
     ItemPosCountVec dest;
     msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item->itemid, item->count);

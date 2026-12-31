@@ -106,7 +106,7 @@ void WorldSession::HandleLfgSetCommentOpcode(WorldPacket&  recvData)
     LOG_DEBUG("network", "CMSG_LFG_SET_COMMENT [{}] comment: {}", guid.ToString(), comment);
 
     sLFGMgr->SetComment(GetPlayer()->GetGUID(), comment);
-    sLFGMgr->LfrSetComment(GetPlayer(), comment);
+    sLFGMgr->LfrSetComment(GetPlayer(), sLFGMgr->GetComment(GetPlayer()->GetGUID()));
 }
 
 void WorldSession::HandleLfgSetBootVoteOpcode(WorldPacket& recvData)
@@ -205,23 +205,27 @@ void WorldSession::HandleLfgPartyLockInfoRequestOpcode(WorldPacket&  /*recvData*
     LOG_DEBUG("network", "CMSG_LFG_PARTY_LOCK_INFO_REQUEST [{}]", guid.ToString());
 
     Group* group = GetPlayer()->GetGroup();
-    if (!group)
-        return;
+    // In a battleground or battlefield raid, the player's own party is kept in GetOriginalGroup()
+    if (group && (group->isBGGroup() || group->isBFGroup()))
+        group = GetPlayer()->GetOriginalGroup();
 
-    // Get the locked dungeons of the other party members
+    // Get the locked dungeons of the other party members; send an empty list when solo so old locks clear
     lfg::LfgLockPartyMap lockMap;
-    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    if (group)
     {
-        Player* plrg = itr->GetSource();
-        if (!plrg)
-            continue;
+        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        {
+            Player* plrg = itr->GetSource();
+            if (!plrg)
+                continue;
 
-        ObjectGuid pguid = plrg->GetGUID();
-        if (pguid == guid)
-            continue;
+            ObjectGuid pguid = plrg->GetGUID();
+            if (pguid == guid)
+                continue;
 
-        sLFGMgr->InitializeLockedDungeons(plrg, group); // pussywizard
-        lockMap[pguid] = sLFGMgr->GetLockedDungeons(pguid);
+            sLFGMgr->InitializeLockedDungeons(plrg, group); // pussywizard
+            lockMap[pguid] = sLFGMgr->GetLockedDungeons(pguid);
+        }
     }
 
     uint32 size = 0;
