@@ -285,8 +285,9 @@ public:
     void DevoiceMember(ObjectGuid guid);
     void MuteVoiceMember(ObjectGuid guid);
     void UnmuteVoiceMember(ObjectGuid guid);
-    // both return false if guid is not on voice in this channel
+    // returns false if guid is not on voice in this channel
     bool ForceMuteVoiceMember(ObjectGuid guid);
+    // returns false if guid is neither on voice in this channel nor silenced
     bool ForceUnmuteVoiceMember(ObjectGuid guid);
     void SetVoiceMemberPriority(ObjectGuid guid, uint8 priority);
 

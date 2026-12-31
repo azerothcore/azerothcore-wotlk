@@ -28,6 +28,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -96,7 +97,7 @@ public:
 
     // enabled, the client may show the voice chat interface
     bool IsEnabled() const { return _enabled; }
-    // enabled and connected to the voiceserver
+    // enabled and connected to the voiceserver, which has answered
     bool CanUseVoiceChat() const;
 
     void Enable();
@@ -110,7 +111,7 @@ public:
 
     // called from the connector callback (network thread)
     void OfferVoiceServerSocket(std::shared_ptr<VoiceChatSocket> socket);
-    // called from the connector callbacks (network thread)
+    // called from the connector callbacks (network thread) and from Update()
     void OnConnectAttemptFailed() { ++_failedConnectAttempts; }
     // called from the socket read handler (network thread)
     void QueueIncomingVoiceServerPacket(std::unique_ptr<VoiceChatServerPacket> packet);
@@ -166,7 +167,7 @@ public:
     void RemoveFromGroupVoiceChatChannel(ObjectGuid guid, uint32 groupId);
     void RemoveFromRaidVoiceChatChannel(ObjectGuid guid, uint32 groupId);
 
-    // remove from all channels (on logout / voice disable)
+    // remove from all channels (on logout / voice disable / relog to a character still in the world)
     void RemoveFromVoiceChatChannels(ObjectGuid guid);
 
     // add player to all voice channels available to them (on login / voice enable)
@@ -254,6 +255,8 @@ private:
 
     std::shared_ptr<VoiceServerConnector> _voiceServerConnector;
     std::shared_ptr<VoiceChatSocket> _voiceServerSocket;
+    // the voiceserver answered on this connection, only then players are told about it
+    bool _voiceServerReady;
     bool _wasConnected;
 
     // socket handed over from the connector callback (network thread)

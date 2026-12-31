@@ -20,10 +20,12 @@
 
 #include "IoContext.h"
 #include "Log.h"
+#include "Optional.h"
 #include "Resolver.h"
 #include "TcpSocket.h"
 #include <atomic>
 #include <boost/asio.hpp>
+#include <chrono>
 #include <memory>
 #include <string>
 

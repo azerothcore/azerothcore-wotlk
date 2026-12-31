@@ -28,6 +28,7 @@
 #include "WorldSession.h"
 #include <algorithm>
 #include <limits>
+#include <vector>
 
 void Channel::ToggleVoice(Player* player)
 {
@@ -186,7 +187,11 @@ void Channel::SilenceAll(Player const* player, std::string const& name, bool sil
         return;
 
     if (silence)
+    {
+        // also for a victim that is not on voice now
+        _voiceSilencedPlayers.insert(victim->GetGUID());
         ForceMuteVoiceMember(victim->GetGUID());
+    }
     else
         ForceUnmuteVoiceMember(victim->GetGUID());
 }
@@ -497,11 +502,11 @@ bool Channel::ForceMuteVoiceMember(ObjectGuid guid)
 
 bool Channel::ForceUnmuteVoiceMember(ObjectGuid guid)
 {
-    _voiceSilencedPlayers.erase(guid);
+    bool const wasSilenced = _voiceSilencedPlayers.erase(guid) > 0;
 
     VoiceChatMember* member = GetVoiceChatMember(guid);
     if (!member)
-        return false;
+        return wasSilenced;
 
     if (!member->IsForceMuted())
         return true;

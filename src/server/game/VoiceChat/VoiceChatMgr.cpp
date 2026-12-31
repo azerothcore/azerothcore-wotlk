@@ -60,6 +60,7 @@ VoiceChatMgr::VoiceChatMgr() :
     _voicePort(0),
     _maxConnectAttempts(-1),
     _failedConnectAttempts(0),
+    _voiceServerReady(false),
     _wasConnected(false),
     _shuttingDown(false)
 {
@@ -156,7 +157,7 @@ void VoiceChatMgr::Stop()
 
 bool VoiceChatMgr::CanUseVoiceChat() const
 {
-    return _enabled && _voiceServerSocket && _voiceServerSocket->IsOpen();
+    return _enabled && _voiceServerReady && _voiceServerSocket && _voiceServerSocket->IsOpen();
 }
 
 void VoiceChatMgr::Enable()
@@ -195,7 +196,7 @@ void VoiceChatMgr::Disable()
     // "lost connection" only while connected: a lost connection already told the
     // clients, and without one (e.g. giving up on VoiceChat.MaxConnectAttempts)
     // they never had voice chat services
-    if (_voiceServerSocket)
+    if (_voiceServerReady)
         SendVoiceChatServiceDisconnect();
 
     SendVoiceChatStatus(false);
@@ -207,6 +208,11 @@ void VoiceChatMgr::Disable()
     {
         _voiceServerSocket->CloseSocket();
         _voiceServerSocket = nullptr;
+    }
+
+    if (_voiceServerReady)
+    {
+        _voiceServerReady = false;
         sScriptMgr->OnVoiceServerDisconnected();
     }
 
@@ -452,12 +458,20 @@ void VoiceChatMgr::UpdateVoiceServerConnection(uint32 const diff)
                 _voiceServerSocket->CloseSocket();
 
             _voiceServerSocket = std::move(newSocket);
+            _voiceServerReady = false;
             // ping right away, the answer tells that the voiceserver itself is reached
             _pingTimer.SetCurrent(_pingTimer.GetInterval());
-            OnVoiceServerConnected();
         }
         else if (newSocket)
             OnConnectAttemptFailed(); // already closed again
+    }
+
+    if (!_voiceServerReady && _voiceServerSocket && _voiceServerSocket->IsOpen() &&
+        _voiceServerSocket->HasReceivedPacket())
+    {
+        _voiceServerReady = true;
+        _failedConnectAttempts = 0;
+        OnVoiceServerConnected();
     }
 
     // give up if the voiceserver could not be reached too many times
@@ -470,9 +484,9 @@ void VoiceChatMgr::UpdateVoiceServerConnection(uint32 const diff)
         return;
     }
 
-    // process incoming packets
+    // process incoming packets, those of a new connection have to wait until it is ready
     std::unique_ptr<VoiceChatServerPacket> packet;
-    while (_voiceServerPacketQueue.next(packet))
+    while ((_voiceServerReady || !_voiceServerSocket) && _voiceServerPacketQueue.next(packet))
     {
         VoiceChatInternalOpcodeHandler<VoiceChatMgr> const* opHandle =
             internalVoiceChatOpcodeTable[packet->GetOpcode()];
@@ -513,18 +527,18 @@ void VoiceChatMgr::UpdateVoiceServerConnection(uint32 const diff)
             _voiceServerSocket->CloseSocket();
         }
 
-        // a connection closed without an answer (e.g. by a proxy whose voiceserver is
-        // down) is a failed attempt like a refused one
-        bool const isOpen = _voiceServerSocket->IsOpen();
-        if (_voiceServerSocket->HasReceivedPacket())
-            _failedConnectAttempts = 0;
-        else if (!isOpen)
-            OnConnectAttemptFailed();
-
-        if (!isOpen)
+        if (!_voiceServerSocket->IsOpen())
         {
             _voiceServerSocket = nullptr;
-            OnVoiceServerDisconnected();
+            if (_voiceServerReady)
+            {
+                _voiceServerReady = false;
+                OnVoiceServerDisconnected();
+            }
+            else
+                // closed without an answer, e.g. by a proxy whose voiceserver is down:
+                // a failed attempt like a refused one
+                OnConnectAttemptFailed();
         }
     }
     else if (_voiceServerConnector && !_voiceServerConnector->IsAttemptingConnection() && !HasPendingSocket())
