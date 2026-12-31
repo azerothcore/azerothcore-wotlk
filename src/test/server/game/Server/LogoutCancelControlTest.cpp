@@ -15,7 +15,6 @@
 
 #include "CharacterPackets.h"
 #include "Define.h"
-#include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "TestPlayer.h"
@@ -23,6 +22,7 @@
 #include "UnitDefines.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <utility>

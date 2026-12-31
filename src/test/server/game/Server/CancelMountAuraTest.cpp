@@ -17,7 +17,6 @@
 
 #include "Common.h"
 #include "Define.h"
-#include "IntegrationTestFixture.h"
 #include "Language.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -26,6 +25,7 @@
 #include "UnitDefines.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <gtest/gtest.h>
 #include <vector>
 

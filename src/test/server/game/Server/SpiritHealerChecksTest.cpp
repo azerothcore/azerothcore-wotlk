@@ -20,6 +20,7 @@
 #include "BattlegroundMgr.h"
 #include "Corpse.h"
 #include "CreatureAI.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"

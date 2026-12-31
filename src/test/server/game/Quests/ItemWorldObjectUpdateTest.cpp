@@ -29,6 +29,7 @@
 #include "UpdateFields.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <array>

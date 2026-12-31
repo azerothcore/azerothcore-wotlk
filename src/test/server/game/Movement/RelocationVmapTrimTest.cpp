@@ -35,6 +35,7 @@
 #include "VMapMgr2.h"
 #include "WorldModel.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <algorithm>

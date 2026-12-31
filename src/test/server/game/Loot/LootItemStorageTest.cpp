@@ -18,7 +18,6 @@
 #include "DatabaseEnv.h"
 #include "Field.h"
 #include "Group.h"
-#include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "LootItemStorage.h"
 #include "LootMgr.h"
@@ -29,6 +28,8 @@
 #include "QuestDef.h"
 #include "TestPlayer.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <cstddef>
 #include <vector>

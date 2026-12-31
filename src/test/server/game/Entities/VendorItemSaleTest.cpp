@@ -18,7 +18,6 @@
 #include "Bag.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
-#include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "ItemPackets.h"
 #include "ItemTemplate.h"
@@ -30,6 +29,7 @@
 #include "SpellInfoTestHelper.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <array>
 #include <memory>
 #include <utility>

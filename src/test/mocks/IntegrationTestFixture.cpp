@@ -15,17 +15,23 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-// Game headers before IntegrationTestFixture.h: its using namespace testing brings in names that clash with World.h.
+// Game headers before IntegrationTestFixture.h: its using namespace testing brings in names that clash with them.
 #include "Common.h"
 #include "CreatureData.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
 #include "IWorld.h"
+#include "ObjectGuid.h"
+#include "SharedDefines.h"
 #include "TestCreature.h"
 #include "TestMap.h"
 #include "TestPlayer.h"
 #include "World.h"
 #include "WorldMock.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gmock/gmock.h"
+#include <cstring>
 #include <string>
 
 void IntegrationTestFixture::SetUp()
@@ -82,4 +88,86 @@ void IntegrationTestFixture::TearDown()
     _originalWorld = nullptr;
 
     // Intentional leaks of session/player to avoid database access in destructors
+}
+
+TestPlayer* IntegrationTestFixture::CreateTestPlayer(ObjectGuid::LowType guidLow, std::string const& name,
+    AccountTypes security)
+{
+    auto* session = new WorldSession(guidLow, std::string(name), 0, nullptr, security,
+        EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0, false, false, 0);
+    // Pre-allocate RBAC data so Player's ctor (which calls
+    // GetSession()->HasPermission) doesn't try to load from DB.
+    session->InitRBACDataForTest();
+
+    auto* player = new TestPlayer(session);
+    player->ForceInitValues(guidLow);
+    session->SetPlayer(player);
+    player->SetSession(session);
+    player->SetMap(_testMap);
+    player->AddToWorld();
+    _trackedPlayers.push_back(player);
+
+    return player;
+}
+
+TestCreature* IntegrationTestFixture::CreateTestCreature(ObjectGuid::LowType guidLow, uint32 entry, uint32 factionId)
+{
+    // CreatureTemplate must be heap-allocated AFTER WorldMock is installed
+    // because CreatureMovementData() constructor calls sWorld->getIntConfig()
+    auto* tmpl = new CreatureTemplate();
+    tmpl->Entry = entry;
+    tmpl->faction = factionId;
+    tmpl->minlevel = 80;
+    tmpl->maxlevel = 80;
+    tmpl->unit_class = CLASS_WARRIOR;
+    tmpl->DamageModifier = 1.0f;
+    tmpl->BaseAttackTime = 2000;
+    tmpl->RangeAttackTime = 2000;
+    tmpl->BaseVariance = 1.0f;
+    tmpl->RangeVariance = 1.0f;
+    tmpl->ModHealth = 1.0f;
+    _ownedCreatureTemplates.push_back(tmpl);
+
+    auto* creature = new TestCreature();
+    creature->ForceInitValues(guidLow, entry);
+    creature->SetTestMap(_testMap);
+    creature->SetInWorld(true);
+    creature->SetAlive(true);
+    creature->SetPhase(1);
+    creature->SetFaction(factionId);
+    creature->SetLevel(80);
+    creature->SetMaxHealth(10000);
+    creature->SetHealth(10000);
+    creature->InitializeThreatManager();
+    _trackedCreatures.push_back(creature);
+
+    return creature;
+}
+
+/*static*/ void IntegrationTestFixture::EnsureFactionTemplates()
+{
+    static bool initialized = false;
+    if (initialized)
+        return;
+    initialized = true;
+
+    // Faction 90001: "player-like" — ourMask=1 (FACTION_MASK_PLAYER), hostile to monsters (hostileMask=8)
+    auto* f1 = new FactionTemplateEntry();
+    std::memset(f1, 0, sizeof(FactionTemplateEntry));
+    f1->ID = TEST_FACTION_HOSTILE_TO_MONSTERS;
+    f1->faction = TEST_FACTION_HOSTILE_TO_MONSTERS;
+    f1->ourMask = 0x1;       // FACTION_MASK_PLAYER
+    f1->friendlyMask = 0x1;  // friendly to players
+    f1->hostileMask = 0x8;   // hostile to monsters
+    sFactionTemplateStore.SetEntry(TEST_FACTION_HOSTILE_TO_MONSTERS, f1);
+
+    // Faction 90002: "monster" — ourMask=8 (FACTION_MASK_MONSTER), hostile to players (hostileMask=1)
+    auto* f2 = new FactionTemplateEntry();
+    std::memset(f2, 0, sizeof(FactionTemplateEntry));
+    f2->ID = TEST_FACTION_HOSTILE_TO_ALL;
+    f2->faction = TEST_FACTION_HOSTILE_TO_ALL;
+    f2->ourMask = 0x8;       // FACTION_MASK_MONSTER
+    f2->friendlyMask = 0x0;  // friendly to none
+    f2->hostileMask = 0x1;   // hostile to players
+    sFactionTemplateStore.SetEntry(TEST_FACTION_HOSTILE_TO_ALL, f2);
 }
