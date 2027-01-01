@@ -19,6 +19,7 @@
 #include "Field.h"
 #include "gtest/gtest.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "ObjectMgr.h"
 #include "QuestDef.h"
 #include "SharedDefines.h"

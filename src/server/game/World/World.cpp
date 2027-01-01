@@ -61,6 +61,7 @@
 #include "Log.h"
 #include "LootItemStorage.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "M2Stores.h"
 #include "MailMgr.h"
 #include "MapMgr.h"

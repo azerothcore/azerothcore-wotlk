@@ -44,6 +44,7 @@
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "MapMgr.h"
 #include "MovementGenerator.h"
 #include "MovementPackets.h"

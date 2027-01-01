@@ -17,6 +17,7 @@
 
 #include "GameObject.h"
 #include "InstanceMapScript.h"
+#include "LootStore.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "utgarde_keep.h"

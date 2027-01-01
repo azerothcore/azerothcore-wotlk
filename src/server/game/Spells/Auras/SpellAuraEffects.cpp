@@ -28,6 +28,7 @@
 #include "GridNotifiers.h"
 #include "Group.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"

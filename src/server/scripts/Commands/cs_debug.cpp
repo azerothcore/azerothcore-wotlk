@@ -33,6 +33,7 @@
 #include "Language.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "M2Stores.h"
 #include "MapMgr.h"
 #include "ObjectAccessor.h"

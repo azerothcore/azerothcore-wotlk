@@ -35,6 +35,7 @@
 #include "Item.h"
 #include "Language.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
 #include "ObjectAccessor.h"

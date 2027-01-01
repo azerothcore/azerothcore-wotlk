@@ -23,6 +23,7 @@
 #include "ItemTemplate.h"
 #include "LootItemStorage.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "Mail.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"

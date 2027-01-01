@@ -28,6 +28,7 @@
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "LootStore.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "PlayerMovementMgr.h"

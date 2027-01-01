@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "LootStore.h"
 #include "ScriptedCreature.h"
 #include "TaskScheduler.h"
 #include "gruuls_lair.h"

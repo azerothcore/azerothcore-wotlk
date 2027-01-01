@@ -24,6 +24,7 @@
 #include "Group.h"
 #include "ItemEnchantmentMgr.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"

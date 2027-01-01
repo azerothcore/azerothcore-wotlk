@@ -21,6 +21,7 @@
 #include "DBCStructure.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
