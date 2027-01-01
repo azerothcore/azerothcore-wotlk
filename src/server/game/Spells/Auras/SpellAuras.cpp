@@ -19,8 +19,10 @@
 #include "ArenaSpectator.h"
 #include "CellImpl.h"
 #include "Common.h"
+#include "ConditionMgr.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -30,6 +32,7 @@
 #include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
+#include "SpellBatching.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -38,12 +41,6 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 // update aura target map every 500 ms instead of every update - reduce amount of grid searcher calls
 static constexpr int32 UPDATE_TARGET_MAP_INTERVAL = 500;
@@ -864,6 +861,10 @@ void Aura::UpdateOwner(uint32 diff, WorldObject* owner)
     if (modSpell)
         modOwner->SetSpellModTakingSpell(modSpell, false);
 
+    // last, as it can remove the aura
+    if ((_pendingChargeDrops || _pendingStackDrops) && uint64(GameTime::GetGameTimeMS().count()) >= _pendingDropTime)
+        DropPendingCharges();
+
     if (HasRemovedApplications)
         _DeleteRemovedApplications();
 }
@@ -1038,13 +1039,23 @@ void Aura::SetCharges(uint8 charges)
 uint8 Aura::CalcMaxCharges(Unit* caster) const
 {
     uint32 maxProcCharges = m_spellInfo->ProcCharges;
-    if (SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(GetId()))
+    if (SpellProcEntry const* procEntry = m_spellInfo->GetProcEntry())
         maxProcCharges = procEntry->Charges;
 
     if (caster)
         if (Player* modOwner = caster->GetSpellModOwner())
             modOwner->ApplySpellMod(GetId(), SPELLMOD_CHARGES, maxProcCharges);
     return maxProcCharges;
+}
+
+void Aura::ResetCharges(uint8 charges)
+{
+    SetCharges(charges);
+
+    // charges used before the refresh, waiting for their spell batch, no longer drop
+    _pendingChargeDrops = 0;
+    if (!_pendingStackDrops)
+        _pendingDropTime = 0;
 }
 
 bool Aura::ModCharges(int32 num, AuraRemoveMode removeMode)
@@ -1106,7 +1117,13 @@ void Aura::SetStackAmount(uint8 stackAmount)
 
 bool Aura::ModStackAmount(int32 num, AuraRemoveMode removeMode, bool periodicReset /*= false*/)
 {
-    int32 stackAmount = m_stackAmount + num;
+    // a re-application after uses whose drop waits for the batch: the uses came first, as without batching
+    int32 const currentStacks = (num > 0 && _pendingStackDrops) ?
+        std::max<int32>(m_stackAmount - _pendingStackDrops, 0) : m_stackAmount;
+    if (num > 0)
+        _pendingStackDrops = 0;
+
+    int32 stackAmount = currentStacks + num;
 
     // limit the stack amount (only on stack increase, stack amount may be changed manually)
     if ((num > 0) && (stackAmount > int32(m_spellInfo->StackAmount)))
@@ -1124,7 +1141,8 @@ bool Aura::ModStackAmount(int32 num, AuraRemoveMode removeMode, bool periodicRes
         return true;
     }
 
-    bool refresh = stackAmount >= GetStackAmount() && (m_spellInfo->StackAmount || !m_spellInfo->HasAttribute(SPELL_ATTR1_AURA_UNIQUE));
+    bool refresh = stackAmount >= currentStacks &&
+        (m_spellInfo->StackAmount || !m_spellInfo->HasAttribute(SPELL_ATTR1_AURA_UNIQUE));
 
     // Update stack amount
     if (refresh)
@@ -1133,8 +1151,11 @@ bool Aura::ModStackAmount(int32 num, AuraRemoveMode removeMode, bool periodicRes
         RefreshTimers(periodicReset);
 
         // reset charges
-        SetCharges(CalcMaxCharges());
+        ResetCharges(CalcMaxCharges());
     }
+
+    if (!_pendingChargeDrops && !_pendingStackDrops)
+        _pendingDropTime = 0;
 
     SetStackAmount(stackAmount);
 
@@ -1511,7 +1532,7 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
                             if (Aura* aur = target->GetAura(74396))
                             {
                                 // Aura already there. Refresh duration and set original charges
-                                aur->SetCharges(2);
+                                aur->ResetCharges(2);
                                 aur->RefreshDuration();
                             }
                             else
@@ -2277,16 +2298,24 @@ void Aura::PrepareProcToTrigger(AuraApplication* aurApp, ProcEventInfo& eventInf
     if (!prepare)
         return;
 
+    SpellProcEntry const* procEntry = m_spellInfo->GetProcEntry();
+
+    ASSERT(procEntry);
+
     // take one charge, aura expiration will be handled in Aura::TriggerProcOnEvent (if needed)
     if (IsUsingCharges() && (!eventInfo.GetSpellInfo() || !eventInfo.GetSpellInfo()->HasAttribute(SPELL_ATTR6_DO_NOT_CONSUME_RESOURCES)))
     {
-        --m_procCharges;
-        SetNeedClientUpdateForTargets();
+        if (DelaysChargeDrop(procEntry))
+        {
+            ++_pendingChargeDrops;
+            SetPendingDropTime(eventInfo.GetProcSpell());
+        }
+        else
+        {
+            --m_procCharges;
+            SetNeedClientUpdateForTargets();
+        }
     }
-
-    SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(GetId());
-
-    ASSERT(procEntry);
 
     // cooldowns should be added to the whole aura (see 51698 area aura)
     AddProcCooldown(now + procEntry->Cooldown);
@@ -2294,7 +2323,7 @@ void Aura::PrepareProcToTrigger(AuraApplication* aurApp, ProcEventInfo& eventInf
 
 uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo, TimePoint now) const
 {
-    SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(GetId());
+    SpellProcEntry const* procEntry = m_spellInfo->GetProcEntry();
 
     // only auras with spell proc entry can trigger proc
     if (!procEntry)
@@ -2354,10 +2383,13 @@ uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo,
     }
 
     // do checks using conditions table
-    ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_SPELL_PROC, GetId());
-    ConditionSourceInfo condInfo = ConditionSourceInfo(eventInfo.GetActor(), eventInfo.GetActionTarget());
-    if (!sConditionMgr->IsObjectMeetToConditions(condInfo, conditions))
-        return 0;
+    ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_SPELL_PROC, GetId());
+    if (!conditions.empty())
+    {
+        ConditionSourceInfo condInfo = ConditionSourceInfo(eventInfo.GetActor(), eventInfo.GetActionTarget());
+        if (!sConditionMgr->IsObjectMeetToConditions(condInfo, conditions))
+            return 0;
+    }
 
     // AuraScript Hook
     if (!const_cast<Aura*>(this)->CallScriptCheckProcHandlers(aurApp, eventInfo))
@@ -2485,11 +2517,22 @@ void Aura::TriggerProcOnEvent(uint8 procEffectMask, AuraApplication* aurApp, Pro
         CallScriptAfterProcHandlers(aurApp, eventInfo);
     }
 
-    ConsumeProcCharges(sSpellMgr->GetSpellProcEntry(GetId()));
+    ConsumeProcCharges(m_spellInfo->GetProcEntry(), eventInfo.GetProcSpell());
 }
 
-void Aura::ConsumeProcCharges(SpellProcEntry const* procEntry)
+void Aura::ConsumeProcCharges(SpellProcEntry const* procEntry, Spell const* procSpell /*= nullptr*/)
 {
+    if (DelaysChargeDrop(procEntry))
+    {
+        if (procEntry->AttributesMask & PROC_ATTR_USE_STACKS_FOR_CHARGES)
+            ++_pendingStackDrops;
+
+        if (_pendingChargeDrops || _pendingStackDrops)
+            SetPendingDropTime(procSpell);
+
+        return;
+    }
+
     // Remove aura if we've used last charge to proc
     if (procEntry->AttributesMask & PROC_ATTR_USE_STACKS_FOR_CHARGES)
     {
@@ -2500,6 +2543,38 @@ void Aura::ConsumeProcCharges(SpellProcEntry const* procEntry)
         if (!GetCharges())
             Remove();
     }
+}
+
+void Aura::SetPendingDropTime(Spell const* consumingSpell)
+{
+    // every use in the consuming spell's batch drops together on its boundary; a batched spell hits on that boundary
+    // already, so its use drops at once
+    uint64 const dropTime = (consumingSpell && consumingSpell->IsBatched()) ? consumingSpell->GetBatchResolveTime() :
+        uint64(GameTime::GetGameTimeMS().count()) + SpellBatching::GetDelayToNextBatch();
+
+    if (!_pendingDropTime || dropTime < _pendingDropTime)
+        _pendingDropTime = dropTime;
+}
+
+bool Aura::DelaysChargeDrop(SpellProcEntry const* procEntry) const
+{
+    return (procEntry->AttributesMask & PROC_ATTR_DELAYED_CHARGE_DROP) && SpellBatching::IsEnabled();
+}
+
+void Aura::DropPendingCharges()
+{
+    uint8 const chargeDrops = _pendingChargeDrops;
+    uint8 const stackDrops = _pendingStackDrops;
+    _pendingChargeDrops = 0;
+    _pendingStackDrops = 0;
+    _pendingDropTime = 0;
+
+    // either call can remove the aura
+    if (stackDrops && ModStackAmount(-int32(stackDrops)))
+        return;
+
+    if (chargeDrops)
+        ModCharges(-int32(chargeDrops));
 }
 
 void Aura::_DeleteRemovedApplications()

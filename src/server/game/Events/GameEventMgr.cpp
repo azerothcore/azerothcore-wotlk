@@ -18,6 +18,7 @@
 #include "GameEventMgr.h"
 #include "BattlegroundMgr.h"
 #include "Chat.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"

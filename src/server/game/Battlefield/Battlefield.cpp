@@ -22,6 +22,7 @@
 #include "GameGraveyard.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "Map.h"
@@ -29,18 +30,13 @@
 #include "MiscPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "Transport.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSessionMgr.h"
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 Battlefield::Battlefield() :
     Timer(0),
@@ -340,7 +336,7 @@ void Battlefield::KickAfkPlayers()
     ForEachPlayerInWar([this](Player* player)
     {
         if (player->isAFK() && player->GetZoneId() == GetZoneId() && !player->IsGameMaster())
-            player->TeleportTo(KickPosition);
+            player->GetMovementMgr().TeleportTo(KickPosition);
     });
 }
 
@@ -354,7 +350,7 @@ void Battlefield::KickPlayerFromBattlefield(ObjectGuid guid)
                 player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_LOW_LEVEL);
 
             // After a refused teleport the player stays tracked, so the next sweep warns and kicks again
-            if (!player->TeleportTo(KickPosition))
+            if (!player->GetMovementMgr().TeleportTo(KickPosition))
                 return;
 
             // Eagerly drop zone tracking: the teleport's zone change does not
@@ -556,7 +552,7 @@ void Battlefield::AskToLeaveQueue(Player* player)
 void Battlefield::PlayerAskToLeave(Player* player)
 {
     // Player leaving Wintergrasp, teleport to homebind position.
-    player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
+    player->GetMovementMgr().TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
 }
 
 // Called in WorldSession::HandleBfEntryInviteResponse

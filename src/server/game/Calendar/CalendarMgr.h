@@ -19,10 +19,16 @@
 #define ACORE_CALENDARMGR_H
 
 #include "Common.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "ObjectGuid.h"
 #include "WorldPacket.h"
+#include <ctime>
+#include <deque>
+#include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 class Player;
 

@@ -20,9 +20,9 @@
 
 #include "AhoCorasick.h"
 #include "Bag.h"
-#include "ConditionMgr.h"
 #include "Creature.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "GameObject.h"
 #include "ItemTemplate.h"
 #include "Log.h"
@@ -37,14 +37,24 @@
 #include "Trainer.h"
 #include "VehicleDefines.h"
 #include <array>
+#include <cstddef>
 #include <functional>
 #include <limits>
+#include <list>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
+#include <string_view>
+#include <tuple>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 class Item;
+struct Condition;
 struct DungeonProgressionRequirements;
 struct PlayerClassInfo;
 struct PlayerClassLevelInfo;
@@ -625,7 +635,7 @@ struct GossipMenuItems
     bool            BoxCoded;
     uint32          BoxMoney;
     std::string     BoxText;
-    ConditionList   Conditions;
+    std::vector<Condition*> Conditions;
     uint32          BoxBroadcastTextID;
 };
 
@@ -633,7 +643,7 @@ struct GossipMenus
 {
     uint32          MenuID;
     uint32          TextID;
-    ConditionList   Conditions;
+    std::vector<Condition*> Conditions;
 };
 
 typedef std::multimap<uint32, GossipMenus> GossipMenusContainer;
@@ -760,6 +770,9 @@ public:
 
     typedef std::unordered_map<uint32, uint32> AreaTriggerScriptContainer;
 
+    typedef std::unordered_set<uint32> EventContainer;
+    typedef std::unordered_map<uint32, uint32> EventScriptContainer;
+
     typedef std::unordered_map<uint32, std::unordered_map<uint8, DungeonProgressionRequirements*>> DungeonProgressionRequirementsContainer;
 
     typedef std::unordered_map<uint32, RepRewardRate > RepRewardRateContainer;
@@ -879,6 +892,10 @@ public:
     }
 
     [[nodiscard]] GossipText const* GetGossipText(uint32 Text_ID) const;
+    [[nodiscard]] static std::array<QEmote, MAX_GOSSIP_TEXT_EMOTES> GetGossipTextEmotes(
+        GossipTextOption const& option, BroadcastText const* bct);
+    void AddGossipTextForTest(uint32 id, GossipText const& gossipText);
+    void RemoveGossipTextForTest(uint32 id);
 
     [[nodiscard]] AreaTrigger const* GetAreaTrigger(uint32 trigger) const
     {
@@ -896,6 +913,8 @@ public:
             return &itr->second;
         return nullptr;
     }
+    void AddAreaTriggerTeleportForTest(uint32 id, AreaTrigger const& trigger, AreaTriggerTeleport const& teleport);
+    void RemoveAreaTriggerTeleportForTest(uint32 id);
 
     [[nodiscard]] DungeonProgressionRequirements const* GetAccessRequirement(uint32 mapid, Difficulty difficulty) const
     {
@@ -917,6 +936,13 @@ public:
 
     [[nodiscard]] AreaTriggerScriptContainer const& GetAllAreaTriggerScriptData() const { return _areaTriggerScriptStore; }
     uint32 GetAreaTriggerScriptId(uint32 trigger_id);
+    // True if a gameobject, a spell effect or a taxi path node can fire the event
+    [[nodiscard]] bool IsValidEvent(uint32 eventId) const { return _eventStore.contains(eventId); }
+    [[nodiscard]] EventScriptContainer const& GetAllEventScriptData() const { return _eventScriptStore; }
+    [[nodiscard]] uint32 GetEventScriptId(uint32 eventId) const;
+    // For unit testing - allows binding event scripts without database
+    void AddEventScriptForTest(uint32 eventId, uint32 scriptId) { _eventScriptStore[eventId] = scriptId; }
+    void RemoveEventScriptForTest(uint32 eventId) { _eventScriptStore.erase(eventId); }
     SpellScriptsBounds GetSpellScriptsBounds(uint32 spell_id);
 
     [[nodiscard]] RepRewardRate const* GetRepRewardRate(uint32 factionId) const
@@ -1034,6 +1060,7 @@ public:
         return _creatureQuestInvolvedRelations.equal_range(creature_entry);
     }
 
+    void LoadEventSet();
     void LoadEventScripts();
     void LoadSpellScripts();
     void LoadWaypointScripts();
@@ -1251,6 +1278,8 @@ public:
             return &itr->second;
         return nullptr;
     }
+    void AddBroadcastTextForTest(uint32 id, BroadcastText const& broadcastText);
+    void RemoveBroadcastTextForTest(uint32 id);
     [[nodiscard]] CreatureDataContainer const& GetAllCreatureData() const { return _creatureDataStore; }
     [[nodiscard]] CreatureData const* GetCreatureData(ObjectGuid::LowType spawnId) const
     {
@@ -1625,6 +1654,8 @@ private:
     AreaTriggerContainer _areaTriggerStore;
     AreaTriggerTeleportContainer _areaTriggerTeleportStore;
     AreaTriggerScriptContainer _areaTriggerScriptStore;
+    EventContainer _eventStore;
+    EventScriptContainer _eventScriptStore;
     DungeonProgressionRequirementsContainer _accessRequirementStore;
     DungeonEncounterContainer _dungeonEncounterStore;
 

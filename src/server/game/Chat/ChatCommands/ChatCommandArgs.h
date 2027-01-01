@@ -61,12 +61,12 @@ namespace Acore::Impl::ChatCommands
             if (Optional<T> v = StringTo<T>(token, 0))
                 val = *v;
             else
-                return FormatAcoreString(handler, LANG_CMDPARSER_STRING_VALUE_INVALID, token, GetTypeName<T>());
+                return GetInvalidValueError(handler, token, GetTypeName<T>());
 
             if constexpr (std::is_floating_point_v<T>)
             {
                 if (!std::isfinite(val))
-                    return FormatAcoreString(handler, LANG_CMDPARSER_STRING_VALUE_INVALID, token, GetTypeName<T>());
+                    return GetInvalidValueError(handler, token, GetTypeName<T>());
             }
 
             return tail;
@@ -115,7 +115,7 @@ namespace Acore::Impl::ChatCommands
                 if (Utf8toWStr(utf8view, val))
                     return next;
                 else
-                    return GetAcoreString(handler, LANG_CMDPARSER_INVALID_UTF8);
+                    return GetInvalidUtf8Error(handler);
             }
             else
                 return std::nullopt;
@@ -199,7 +199,7 @@ namespace Acore::Impl::ChatCommands
             }
 
             if (next1)
-                return FormatAcoreString(handler, LANG_CMDPARSER_STRING_VALUE_INVALID, strVal, GetTypeName<T>());
+                return GetInvalidValueError(handler, strVal, GetTypeName<T>());
             else
                 return next1;
         }
@@ -272,9 +272,11 @@ namespace Acore::Impl::ChatCommands
                     if (!nestedResult.HasErrorMessage())
                         return thisResult;
                     if (StringStartsWith(nestedResult.GetErrorMessage(), "\""))
-                        return Acore::StringFormat("\"{}\"\n{} {}", thisResult.GetErrorMessage(), GetAcoreString(handler, LANG_CMDPARSER_OR), nestedResult.GetErrorMessage());
+                        return Acore::StringFormat("\"{}\"\n{} {}", thisResult.GetErrorMessage(),
+                            GetOrText(handler), nestedResult.GetErrorMessage());
                     else
-                        return Acore::StringFormat("\"{}\"\n{} \"{}\"", thisResult.GetErrorMessage(), GetAcoreString(handler, LANG_CMDPARSER_OR), nestedResult.GetErrorMessage());
+                        return Acore::StringFormat("\"{}\"\n{} \"{}\"", thisResult.GetErrorMessage(),
+                            GetOrText(handler), nestedResult.GetErrorMessage());
                 }
             }
             else
@@ -285,7 +287,7 @@ namespace Acore::Impl::ChatCommands
         {
             ChatCommandResult result = TryAtIndex<0>(val, handler, args);
             if (result.HasErrorMessage() && (result.GetErrorMessage().find('\n') != std::string::npos))
-                return Acore::StringFormat("{} {}", GetAcoreString(handler, LANG_CMDPARSER_EITHER), result.GetErrorMessage());
+                return Acore::StringFormat("{} {}", GetEitherText(handler), result.GetErrorMessage());
             return result;
         }
     };

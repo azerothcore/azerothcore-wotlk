@@ -23,7 +23,9 @@
 #include "Item.h"
 #include "LockedQueue.h"
 #include "MPSCQueue.h"
+#include "ObjectGuid.h"
 #include "PCQueue.h"
+#include "SharedDefines.h"
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -100,7 +102,8 @@ struct SearchableAuctionEntry
     void BuildAuctionInfo(WorldPacket& data) const;
     void SetItemNames();
 
-    int CompareAuctionEntry(uint32 column, SearchableAuctionEntry const& auc, int loc_idx) const;
+    int CompareAuctionEntry(uint32 column, SearchableAuctionEntry const& auc, int loc_idx,
+        ObjectGuid playerGuid = ObjectGuid::Empty) const;
 };
 
 typedef std::vector<AuctionSortInfo> AuctionSortOrderVector;
@@ -122,18 +125,22 @@ struct AuctionHouseSearchInfo
 
 typedef std::unordered_map<uint32, uint16> AuctionPlayerSkills;
 typedef std::unordered_set<uint32> AuctionPlayerSpells;
+typedef std::unordered_map<uint32, ReputationRank> AuctionPlayerReputations;
 
 struct AuctionHouseUsablePlayerInfo
 {
     uint32 classMask;
     uint32 raceMask;
     uint8 level;
+    TeamId teamId{ TEAM_NEUTRAL };
     AuctionPlayerSkills skills; // active skills only
     AuctionPlayerSpells spells; // active spells only
+    AuctionPlayerReputations reputations;
 
     bool PlayerCanUseItem(ItemTemplate const* proto) const;
     uint16 GetSkillValue(uint32 skill) const;
     bool HasSpell(uint32 spell) const;
+    ReputationRank GetReputationRank(uint32 faction) const;
 };
 
 struct AuctionHousePlayerInfo
@@ -246,12 +253,14 @@ typedef std::vector<SearchableAuctionEntry*> SortableAuctionEntriesList;
 class AuctionSorter
 {
 public:
-    AuctionSorter(AuctionSortOrderVector const* sort, int loc_idx) : _sort(sort), _loc_idx(loc_idx) {}
+    AuctionSorter(AuctionSortOrderVector const* sort, int loc_idx, ObjectGuid playerGuid = ObjectGuid::Empty)
+        : _sort(sort), _loc_idx(loc_idx), _playerGuid(playerGuid) {}
     bool operator()(SearchableAuctionEntry const* auc1, SearchableAuctionEntry const* auc2) const;
 
 private:
     AuctionSortOrderVector const* _sort;
     int _loc_idx;
+    ObjectGuid _playerGuid;
 };
 
 class AuctionHouseWorkerThread

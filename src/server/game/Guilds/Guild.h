@@ -18,12 +18,14 @@
 #ifndef AZEROTHCORE_GUILD_H
 #define AZEROTHCORE_GUILD_H
 
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "Item.h"
 #include "ObjectAccessor.h"
 #include "Optional.h"
 #include "PlayerDefines.h"
 #include <array>
+#include <ctime>
 #include <list>
 #include <set>
 #include <string>
@@ -315,7 +317,9 @@ public: // pussywizard: public class Member
             m_zoneId(0),
             m_level(0),
             m_class(0),
+            m_gender(0),
             m_flags(GUILDMEMBER_STATUS_NONE),
+            m_logoutTime(0),
             m_accountId(0),
             m_rankId(rankId),
             _syncedBankTabs(0)
@@ -323,7 +327,8 @@ public: // pussywizard: public class Member
         }
 
         void SetStats(Player* player);
-        void SetStats(std::string_view name, uint8 level, uint8 _class, uint8 gender, uint32 zoneId, uint32 accountId);
+        void SetStats(std::string_view name, uint8 level, uint8 _class, uint8 gender, uint32 zoneId, uint32 accountId,
+            uint64 logoutTime);
         bool CheckStats() const;
 
         void SetPublicNote(std::string_view publicNote);
@@ -843,12 +848,7 @@ private:
     inline BankTab* GetBankTab(uint8 tabId) { return tabId < m_bankTabs.size() ? &m_bankTabs[tabId] : nullptr; }
     inline BankTab const* GetBankTab(uint8 tabId) const { return tabId < m_bankTabs.size() ? &m_bankTabs[tabId] : nullptr; }
 
-    inline void _DeleteMemberFromDB(ObjectGuid::LowType lowguid) const
-    {
-        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_GUILD_MEMBER);
-        stmt->SetData(0, lowguid);
-        CharacterDatabase.Execute(stmt);
-    }
+    void _DeleteMemberFromDB(ObjectGuid::LowType lowguid) const;
 
     // Tries to create new bank tab
     void _CreateNewBankTab();

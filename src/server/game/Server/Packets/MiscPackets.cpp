@@ -204,3 +204,10 @@ WorldPacket const* WorldPackets::Misc::DefenseMessage::Write()
 
     return &_worldPacket;
 }
+
+WorldPacket const* WorldPackets::Misc::RemovedFromPvPQueue::Write()
+{
+    _worldPacket << uint32(Reason);
+
+    return &_worldPacket;
+}

@@ -19,7 +19,6 @@
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "GuildPackets.h"
-#include "IntegrationTestFixture.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "ScriptDefines/GuildScript.h"
@@ -31,6 +30,7 @@
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include "gmock/gmock.h"
 #include <string>
 #include <string_view>

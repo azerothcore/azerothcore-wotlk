@@ -121,7 +121,7 @@ Quest::Quest(Field* questRecord)
             ++_reqItemsCount;
     }
 
-    // int8 Unknown0 = questRecord[100].Get<uint8>();
+    RewardReputationMask = questRecord[99].Get<uint32>();
     // int32 VerifiedBuild = questRecord[105].Get<int32>();
 
     for (int i = 0; i < QUEST_EMOTE_COUNT; ++i)
@@ -255,7 +255,7 @@ int32 Quest::GetRewOrReqMoney(uint8 playerLevel) const
         }
     }
 
-    return static_cast<int32>(rewardedMoney * sWorld->getRate(RATE_REWARD_QUEST_MONEY));
+    return static_cast<int32>(rewardedMoney * sWorld->getFloatConfig(RATE_REWARD_QUEST_MONEY));
 }
 
 uint32 Quest::GetRewMoneyMaxLevel() const
@@ -267,7 +267,7 @@ uint32 Quest::GetRewMoneyMaxLevel() const
 
     rewMoney = (XPValue(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)) * (6 * COPPER));
     // https://wowpedia.fandom.com/wiki/Quest?oldid=1035002 Formula is XP gained * 6c
-    return static_cast<int32>(rewMoney * sWorld->getRate(RATE_REWARD_BONUS_MONEY));
+    return static_cast<int32>(rewMoney * sWorld->getFloatConfig(RATE_REWARD_BONUS_MONEY));
 }
 
 bool Quest::IsAutoAccept() const
@@ -371,7 +371,7 @@ void Quest::InitializeQueryData()
     queryData << uint32(GetPlayersSlain());               // players slain
     queryData << uint32(GetBonusTalents());               // bonus talents
     queryData << uint32(GetRewArenaPoints());             // bonus arena points
-    queryData << uint32(0);                                      // review rep show mask
+    queryData << uint32(GetRewardReputationMask());       // reward factions the client adds no allies of
 
     if (HasFlag(QUEST_FLAGS_HIDDEN_REWARDS))
     {

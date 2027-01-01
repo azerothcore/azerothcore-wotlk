@@ -17,7 +17,6 @@
 
 #include "Chat.h"
 #include "Group.h"
-#include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptDefines/ServerScript.h"
@@ -26,6 +25,7 @@
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include "gmock/gmock.h"
 #include <string>
 #include <vector>

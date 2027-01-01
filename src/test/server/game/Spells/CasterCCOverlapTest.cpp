@@ -16,15 +16,18 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "DBCStores.h"
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
 #include "Opcodes.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
 #include "SpellAuras.h"
-#include "WorldPacket.h"
-#include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <memory>
 #include <vector>
@@ -335,12 +338,12 @@ TEST_F(CasterCCOverlapTest, CanFlyChangedDuringStunAndFearIsReplayed)
     Apply(Fear);
 
     Victim->SetCanFly(false);
-    ASSERT_TRUE(Victim->GetPendingCanFlyResync().has_value());
+    ASSERT_TRUE(Victim->GetMovementMgr().GetPendingCanFlyResync().has_value());
 
     uint32 const counter = session->GetOrderCounter();
     Victim->RemoveAurasDueToSpell(FEAR_SPELL_ID);
-    EXPECT_FALSE(Victim->GetPendingCanFlyResync().has_value());
-    EXPECT_EQ(Victim->GetPendingFlightChange(), counter);
+    EXPECT_FALSE(Victim->GetMovementMgr().GetPendingCanFlyResync().has_value());
+    EXPECT_EQ(Victim->GetMovementMgr().GetPendingFlightChange(), counter);
 }
 
 TEST_F(CasterCCOverlapTest, SpellUsableWhileStunnedIsStillStoppedByFear)

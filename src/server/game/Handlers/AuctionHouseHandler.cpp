@@ -18,13 +18,16 @@
 #include "AuctionHouseMgr.h"
 #include "AuctionHouseSearcher.h"
 #include "Chat.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
+#include "Item.h"
 #include "Language.h"
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "World.h"
 #include "WorldConfig.h"
@@ -116,7 +119,8 @@ void WorldSession::SendAuctionCommandResult(AuctionEntry const* auction, uint32 
 }
 
 //this function sends notification, if bidder is online
-void WorldSession::SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff, uint32 item_template)
+void WorldSession::SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum,
+    uint32 diff, uint32 item_template, int32 randomPropertyId /*= 0*/)
 {
     WorldPacket data(SMSG_AUCTION_BIDDER_NOTIFICATION, (8 * 4));
     data << uint32(location);
@@ -125,21 +129,29 @@ void WorldSession::SendAuctionBidderNotification(uint32 location, uint32 auction
     data << uint32(bidSum);
     data << uint32(diff);
     data << uint32(item_template);
-    data << uint32(0);
+    data << int32(randomPropertyId);
     SendPacket(&data);
 }
 
-//this void causes on client to display: "Your auction sold"
-void WorldSession::SendAuctionOwnerNotification(AuctionEntry* auction)
+// Without a bidder the client says that the auction was sold or has expired, with one it updates the Auctions tab
+void WorldSession::SendAuctionOwnerNotification(AuctionEntry* auction, bool isLiveBid /*= false*/)
 {
+    Item const* item = sAuctionMgr->GetAItem(auction->item_guid);
+    int32 const randomPropertyId = item ? item->GetItemRandomPropertyId() : 0;
+    uint32 const minIncrement = isLiveBid ? auction->GetAuctionOutBid() : 0;
+    ObjectGuid const bidder = isLiveBid ? auction->bidder : ObjectGuid::Empty;
+    float const mailDelay = (!isLiveBid && auction->bid)
+        ? float(sWorld->getIntConfig(CONFIG_MAIL_DELIVERY_DELAY))
+        : 0.0f;
+
     WorldPacket data(SMSG_AUCTION_OWNER_NOTIFICATION, (8 * 4));
     data << uint32(auction->Id);
     data << uint32(auction->bid);
-    data << uint32(0);                                      //unk
-    data << uint64(0);                                      //unk (bidder guid?)
+    data << uint32(minIncrement);
+    data << bidder;
     data << uint32(auction->item_template);
-    data << uint32(0);                                      //unk
-    data << float(0);                                       //unk (time?)
+    data << int32(randomPropertyId);
+    data << float(mailDelay);
     SendPacket(&data);
 }
 
@@ -303,7 +315,7 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
     {
         Item* item = items[i];
 
-        uint32 auctionTime = uint32(etime * sWorld->getRate(RATE_AUCTION_TIME));
+        uint32 auctionTime = uint32(etime * sWorld->getFloatConfig(RATE_AUCTION_TIME));
         AuctionHouseObject* auctionHouse = sAuctionMgr->GetAuctionsMap(creature->GetFaction());
 
         uint32 deposit = sAuctionMgr->GetAuctionDeposit(auctionHouseEntry, etime, item, finalCount);
@@ -579,6 +591,9 @@ void WorldSession::HandleAuctionPlaceBid(WorldPacket& recvData)
         auction->bid = price;
 
         sAuctionMgr->GetAuctionHouseSearcher()->UpdateBid(auction);
+
+        if (auction_owner)
+            auction_owner->GetSession()->SendAuctionOwnerNotification(auction, true);
 
         GetPlayer()->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_AUCTION_BID, price);
 
@@ -910,6 +925,7 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
         usablePlayerInfo.classMask = GetPlayer()->getClassMask();
         usablePlayerInfo.raceMask = GetPlayer()->getRaceMask();
         usablePlayerInfo.level = GetPlayer()->GetLevel();
+        usablePlayerInfo.teamId = GetPlayer()->GetTeamId(true);
 
         SkillStatusMap const& skillMap = GetPlayer()->GetSkillStatusMap();
         for (auto const& pair : skillMap)
@@ -921,6 +937,12 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
             if (pair.second->State != PLAYERSPELL_REMOVED && pair.second->IsInSpec(GetPlayer()->GetActiveSpec()))
                 usablePlayerInfo.spells.insert(pair.first);
         }
+
+        FactionStateList const& factionStates = GetPlayer()->GetReputationMgr().GetStateList();
+        usablePlayerInfo.reputations.reserve(factionStates.size());
+        for (auto const& pair : factionStates)
+            usablePlayerInfo.reputations.emplace(pair.second.ID, GetPlayer()->GetReputationRank(pair.second.ID));
+
         ahPlayerInfo.usablePlayerInfo = std::move(usablePlayerInfo);
     }
 

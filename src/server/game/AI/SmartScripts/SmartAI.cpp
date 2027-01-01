@@ -18,17 +18,23 @@
 #include "SmartAI.h"
 #include "AreaTriggerScript.h"
 #include "CellImpl.h"
+#include "ConditionMgr.h"
+#include "EventScript.h"
 #include "GridDefines.h"
 #include "GridNotifiers.h"
 #include "Group.h"
+#include "Map.h"
+#include "MoveSpline.h"
+#include "ObjectAccessor.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
-#include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "ScriptMgr.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "Vehicle.h"
 #include "WaypointMgr.h"
+#include <set>
 
 SmartAI::SmartAI(Creature* c) : CreatureAI(c)
 {
@@ -167,7 +173,7 @@ WaypointNode const* SmartAI::GetNextWayPoint()
     WaypointNode const& node = mWayPoints->Nodes[mCurrentWPID - 1];
     mLastWP = &node;
     if (mLastWP->Id != mCurrentWPID)
-        LOG_ERROR("scripts.ai.sai", "SmartAI::GetNextWayPoint: Got not expected waypoint id {}, expected {}", mLastWP->Id, mCurrentWPID);
+        LOG_ERROR("scripts.ai.sai", "SmartAI::GetNextWayPoint: Creature entry {} uses path {} with unexpected point id {}, expected {}.", me->GetEntry(), mWayPoints->Id, mLastWP->Id, mCurrentWPID);
 
     return mLastWP;
 }
@@ -250,6 +256,9 @@ void SmartAI::StartPath(ForcedMovement forcedMovement, uint32 path, bool repeat,
 
     if (WaypointNode const* wp = GetNextWayPoint())
     {
+        // The path's own events and movement must not wait for the interaction that started it
+        me->ClearInteractionPause();
+
         AddEscortState(SMART_ESCORT_ESCORTING);
         mCanRepeatPath = repeat;
         mForcedMovement = forcedMovement;
@@ -309,7 +318,7 @@ void SmartAI::PausePath(uint32 delay, bool forced)
 
     if (HasEscortState(SMART_ESCORT_PAUSED))
     {
-        LOG_ERROR("scripts.ai.sai", "SmartAI::StartPath: Creature entry {} wanted to pause waypoint movement while already paused, ignoring.", me->GetEntry());
+        LOG_ERROR("scripts.ai.sai", "SmartAI::PausePath: Creature entry {} wanted to pause waypoint movement while already paused, ignoring.", me->GetEntry());
         return;
     }
 
@@ -478,6 +487,10 @@ void SmartAI::UpdatePath(const uint32 diff)
     }
     else
         mEscortInvokerCheckTimer -= diff;
+
+    // The interaction stopped the spline: wait here, or the path would be relaunched at once
+    if (me->IsPausedForInteraction())
+        return;
 
     // handle pause
     if (HasEscortState(SMART_ESCORT_PAUSED))
@@ -1627,7 +1640,69 @@ public:
     }
 };
 
+class SmartEventTrigger : public EventScript
+{
+public:
+    SmartEventTrigger() : EventScript("SmartEventTrigger") {}
+
+    void OnTrigger(WorldObject* object, WorldObject* invoker, uint32 eventId) override
+    {
+        std::set<uint32> delays;
+        for (SmartScriptHolder const& holder : sSmartScriptMgr->GetScript(int32(eventId), SMART_SCRIPT_TYPE_EVENT))
+            if (holder.GetEventType() == SMART_EVENT_SEND_EVENT_TRIGGER)
+                delays.insert(holder.event.sendEvent.delay);
+
+        Map* map = object ? object->GetMap() : invoker->GetMap();
+        ObjectGuid objectGuid = object ? object->GetGUID() : ObjectGuid::Empty;
+        ObjectGuid invokerGuid = invoker ? invoker->GetGUID() : ObjectGuid::Empty;
+
+        for (uint32 delay : delays)
+            if (delay)
+                map->Events.AddEventAtOffset([map, objectGuid, invokerGuid, eventId, delay]()
+                {
+                    WorldObject* foundObject = FindOnMap(map, objectGuid);
+                    RunRows(foundObject, FindOnMap(map, invokerGuid), eventId, delay, objectGuid && !foundObject);
+                }, Milliseconds(delay));
+
+        // Last, its actions can remove both objects
+        if (delays.contains(0))
+            RunRows(object, invoker, eventId, 0);
+    }
+
+private:
+    static WorldObject* FindOnMap(Map* map, ObjectGuid const& guid)
+    {
+        if (guid.IsPlayer())
+            return ObjectAccessor::GetPlayer(map, guid);
+
+        if (guid.IsAnyTypeCreature())
+            return map->GetCreature(guid);
+
+        if (guid.IsAnyTypeGameObject())
+            return map->GetGameObject(guid);
+
+        return nullptr;
+    }
+
+    static void RunRows(WorldObject* object, WorldObject* invoker, uint32 eventId, uint32 delay, bool objectGone = false)
+    {
+        WorldObject* baseObject = object ? object : invoker;
+        if (!baseObject)
+            return;
+
+        SmartScript script;
+        script.OnInitialize(baseObject, nullptr, eventId);
+
+        // The invoker only owns the script of an event that never had an object
+        if (objectGone)
+            script.ClearBaseObject(invoker);
+
+        script.ProcessEventsFor(SMART_EVENT_SEND_EVENT_TRIGGER, invoker ? invoker->ToUnit() : nullptr, delay, 0, false, nullptr, invoker ? invoker->ToGameObject() : nullptr);
+    }
+};
+
 void AddSC_SmartScripts()
 {
     new SmartTrigger();
+    new SmartEventTrigger();
 }

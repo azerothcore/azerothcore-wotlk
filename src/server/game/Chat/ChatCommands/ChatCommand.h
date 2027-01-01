@@ -22,7 +22,6 @@
 #include "ChatCommandTags.h"
 #include "Define.h"
 #include "Errors.h"
-#include "Language.h"
 #include "Optional.h"
 #include "StringFormat.h"
 #include "Util.h"
@@ -33,6 +32,8 @@
 #include <vector>
 
 class ChatHandler;
+
+enum AcoreStrings : uint32;
 
 namespace Acore::ChatCommands
 {
@@ -89,8 +90,8 @@ namespace Acore::Impl::ChatCommands
             if (result1.HasErrorMessage() && result2.HasErrorMessage())
             {
                 return Acore::StringFormat("{} \"{}\"\n{} \"{}\"",
-                    GetAcoreString(handler, LANG_CMDPARSER_EITHER), result2.GetErrorMessage(),
-                    GetAcoreString(handler, LANG_CMDPARSER_OR), result1.GetErrorMessage());
+                    GetEitherText(handler), result2.GetErrorMessage(),
+                    GetOrText(handler), result1.GetErrorMessage());
             }
             else if (result1.HasErrorMessage())
                 return result1;

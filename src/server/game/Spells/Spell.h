@@ -18,7 +18,8 @@
 #ifndef __SPELL_H
 #define __SPELL_H
 
-#include "ConditionMgr.h"
+#include "Define.h"
+#include "Duration.h"
 #include "GridDefines.h"
 #include "LootMgr.h"
 #include "PathGenerator.h"
@@ -27,6 +28,7 @@
 #include "Unit.h"
 #include <functional>
 #include <optional>
+#include <vector>
 
 class Unit;
 class Player;
@@ -39,6 +41,8 @@ class SpellScript;
 class SpellEvent;
 class ByteBuffer;
 class BasicEvent;
+struct Condition;
+struct ConditionSourceInfo;
 enum InventoryResult : uint8;
 
 namespace Acore
@@ -453,18 +457,19 @@ public:
 
     void SelectEffectTypeImplicitTargets(uint8 effIndex);
 
-    uint32 GetSearcherTypeMask(SpellTargetObjectTypes objType, ConditionList* condList);
+    uint32 GetSearcherTypeMask(SpellTargetObjectTypes objType, std::vector<Condition*>* condList);
     template<class SEARCHER> void SearchTargets(SEARCHER& searcher, uint32 containerMask, WorldObject* referer, Position const* pos, float radius);
 
-    WorldObject* SearchNearbyTarget(float range, SpellTargetObjectTypes objectType, SpellTargetCheckTypes selectionType, ConditionList* condList = nullptr);
-    void SearchAreaTargets(std::list<WorldObject*>& targets, float range, Position const* position, WorldObject* referer, SpellTargetObjectTypes objectType, SpellTargetCheckTypes selectionType, ConditionList* condList, Acore::WorldObjectSpellAreaTargetSearchReason searchReason = Acore::WorldObjectSpellAreaTargetSearchReason::Area, SpellTargetReferenceTypes referenceType = TARGET_REFERENCE_TYPE_CASTER);
-    void SearchChainTargets(std::list<WorldObject*>& targets, uint32 chainTargets, WorldObject* target, SpellTargetObjectTypes objectType, SpellTargetCheckTypes selectType, SpellTargetSelectionCategories selectCategory, ConditionList* condList, bool isChainHeal);
+    WorldObject* SearchNearbyTarget(float range, SpellTargetObjectTypes objectType, SpellTargetCheckTypes selectionType, std::vector<Condition*>* condList = nullptr);
+    void SearchAreaTargets(std::list<WorldObject*>& targets, float range, Position const* position, WorldObject* referer, SpellTargetObjectTypes objectType, SpellTargetCheckTypes selectionType, std::vector<Condition*>* condList, Acore::WorldObjectSpellAreaTargetSearchReason searchReason = Acore::WorldObjectSpellAreaTargetSearchReason::Area, SpellTargetReferenceTypes referenceType = TARGET_REFERENCE_TYPE_CASTER);
+    void SearchChainTargets(std::list<WorldObject*>& targets, uint32 chainTargets, WorldObject* target, SpellTargetObjectTypes objectType, SpellTargetCheckTypes selectType, SpellTargetSelectionCategories selectCategory, std::vector<Condition*>* condList, bool isChainHeal);
 
     SpellCastResult prepare(SpellCastTargets const* targets, AuraEffect const* triggeredByAura = nullptr);
     void cancel(bool bySelf = false);
     void update(uint32 difftime);
-    void cast(bool skipCheck = false);
-    void _cast(bool skipCheck);
+    // Returns false when the client was told that the cast failed
+    bool cast(bool skipCheck = false);
+    bool _cast(bool skipCheck);
     void finish(bool ok = true);
     void TakePower();
     void TakeAmmo();
@@ -500,6 +505,17 @@ public:
     void DelayedChannel();
     uint32 getState() const { return m_spellState; }
     void setState(uint32 state) { m_spellState = state; }
+    // hits wait for the next batch boundary (see SpellBatching.h)
+    bool IsBatched() const { return _batched; }
+    // game time (ms) of the boundary a batched spell's hits resolve on
+    uint64 GetBatchResolveTime() const { return _batchResolveTime; }
+    // the caster's own Sanctuary (Vanish) came before the boundary: the spell ends without its effects
+    void DropBatchedHits() { _batchedHitsDropped = true; }
+    // the hit on this target no longer lands, the others do
+    void DropBatchedHitOn(ObjectGuid targetGuid);
+    // hits resolve later than the cast: travel time or batch; state can change in between
+    bool HasDelayedHit() const { return m_spellInfo->Speed > 0.0f || _batched; }
+
     static constexpr uint32 MISSILE_TRAJECTORY_WAIT_TIMEOUT = 2500;
 
     bool HasUpdatedProjectilePosition() const { return _projectilePositionUpdated; }
@@ -524,7 +540,7 @@ public:
     static void SendCastResult(Player* caster, SpellInfo const* spellInfo, uint8 castCount, SpellCastResult result,
         SpellCustomErrors customError = SPELL_CUSTOM_ERROR_NONE, uint32* param1 = nullptr, uint32* param2 = nullptr);
     void SendCastResult(SpellCastResult result, uint32* param1 = nullptr, uint32* param2 = nullptr);
-    void SendPetCastResult(SpellCastResult result);
+    void SendPetCastResult(SpellCastResult result, uint32* param1 = nullptr, uint32* param2 = nullptr);
     void SendSpellStart();
     void SendSpellGo();
 
@@ -590,6 +606,7 @@ public:
     [[nodiscard]] bool IsFromPreDeathAura() const { return _fromPreDeathAura; }
     void SetFromClient(bool fromClient = true) { _fromClient = fromClient; }
     [[nodiscard]] bool IsFromClient() const { return _fromClient; }
+    void SetFromController(bool fromController = true) { _fromController = fromController; }
     bool IsChannelActive() const { return m_caster->GetUInt32Value(UNIT_CHANNEL_SPELL) != 0; }
     bool IsAutoActionResetSpell() const;
     bool IsIgnoringCooldowns() const;
@@ -609,6 +626,12 @@ public:
     void RecalculateDelayMomentForDst();
     static uint64 CalculateMissileFlightTime(float dist, float speed);
     static Spell* FindDelayedTrajectorySpell(Unit const* caster, uint32 spellId, uint8 castCount);
+    void PrepareBatchDelay();
+    // SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT: drops the caster's melee hits still waiting on the hit targets
+    void DropSwingsOnTargets(Unit* unitCaster) const;
+    // whether the target's Sanctuary (Vanish) absorbs this hostile hit
+    bool IsAbsorbedBySanctuary(Unit const* target, uint64 timeDelay) const;
+    bool AlignBatchDelay(); // true: the batch boundary has already passed
     bool IsNeedSendToClient(bool go) const;
 
     CurrentSpellTypes GetCurrentContainer() const;
@@ -841,6 +864,11 @@ public:
     bool _fromPreDeathAura{false};
     bool _fromClient{false};
     bool _projectilePositionUpdated{false};
+    bool _batched{false};
+    ObjectGuid _endedDuelOpponentGuid;                  // opponent in the duel that ended with the hit of this proc
+    bool _batchedHitsDropped{false};
+    uint64 _batchResolveTime{0};                        // game time (ms) of the boundary the hits resolve on
+    uint64 _batchCastTime{0};                           // game time (ms) the batched spell was cast
     bool _missileTrajectoryUpdated{false};
     uint32 _missileTrajectoryWaitTimer{0};
 
@@ -865,7 +893,12 @@ public:
     ByteBuffer* m_effectExecuteData[MAX_SPELL_EFFECTS];
 
  private:
+    // The client drops its global cooldown when it is told that a cast failed
+    [[nodiscard]] bool DropsGlobalCooldownOnFail() const;
+
     uint32 _castResultParam = 0;    // first extra value of a cast result that a script returns
+    bool _fromController = false;
+    SystemTimePoint _globalCooldownEnd; // of the global cooldown this spell started
 };
 
 namespace Acore
@@ -877,10 +910,10 @@ namespace Acore
         SpellInfo const* _spellInfo;
         SpellTargetCheckTypes _targetSelectionType;
         ConditionSourceInfo* _condSrcInfo;
-        ConditionList* _condList;
+        std::vector<Condition*>* _condList;
 
         WorldObjectSpellTargetCheck(WorldObject* caster, WorldObject* referer, SpellInfo const* spellInfo,
-                                    SpellTargetCheckTypes selectionType, ConditionList* condList);
+                                    SpellTargetCheckTypes selectionType, std::vector<Condition*>* condList);
         ~WorldObjectSpellTargetCheck();
         bool operator()(WorldObject* target);
     };
@@ -890,7 +923,7 @@ namespace Acore
         float _range;
         Position const* _position;
         WorldObjectSpellNearbyTargetCheck(float range, WorldObject* caster, SpellInfo const* spellInfo,
-                                          SpellTargetCheckTypes selectionType, ConditionList* condList);
+                                          SpellTargetCheckTypes selectionType, std::vector<Condition*>* condList);
         bool operator()(WorldObject* target);
     };
 
@@ -901,7 +934,7 @@ namespace Acore
         Acore::WorldObjectSpellAreaTargetSearchReason _searchReason;
         SpellTargetReferenceTypes _referenceType;
         WorldObjectSpellAreaTargetCheck(float range, Position const* position, WorldObject* caster,
-                                        WorldObject* referer, SpellInfo const* spellInfo, SpellTargetCheckTypes selectionType, ConditionList* condList, Acore::WorldObjectSpellAreaTargetSearchReason searchReason = Acore::WorldObjectSpellAreaTargetSearchReason::Area, SpellTargetReferenceTypes referenceType = TARGET_REFERENCE_TYPE_CASTER);
+                                        WorldObject* referer, SpellInfo const* spellInfo, SpellTargetCheckTypes selectionType, std::vector<Condition*>* condList, Acore::WorldObjectSpellAreaTargetSearchReason searchReason = Acore::WorldObjectSpellAreaTargetSearchReason::Area, SpellTargetReferenceTypes referenceType = TARGET_REFERENCE_TYPE_CASTER);
         bool operator()(WorldObject* target);
     };
 
@@ -909,14 +942,14 @@ namespace Acore
     {
         float _coneAngle;
         WorldObjectSpellConeTargetCheck(float coneAngle, float range, WorldObject* caster,
-                                        SpellInfo const* spellInfo, SpellTargetCheckTypes selectionType, ConditionList* condList);
+                                        SpellInfo const* spellInfo, SpellTargetCheckTypes selectionType, std::vector<Condition*>* condList);
         bool operator()(WorldObject* target);
     };
 
     struct WorldObjectSpellTrajTargetCheck : public WorldObjectSpellAreaTargetCheck
     {
         WorldObjectSpellTrajTargetCheck(float range, Position const* position, WorldObject* caster,
-                                        SpellInfo const* spellInfo, SpellTargetCheckTypes selectionType, ConditionList* condList);
+                                        SpellInfo const* spellInfo, SpellTargetCheckTypes selectionType, std::vector<Condition*>* condList);
         bool operator()(WorldObject* target);
     };
 }

@@ -17,9 +17,10 @@
 
 #include "CreatureScript.h"
 #include "GameObject.h"
+#include "halls_of_stone.h"
+#include "InstanceScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
-#include "halls_of_stone.h"
 
 enum Spells
 {
@@ -218,6 +219,9 @@ public:
         void JustEngagedWith(Unit* who) override
         {
             _JustEngagedWith(who);
+            if (me->IsInEvadeMode())
+                return;
+
             Talk(SAY_AGGRO);
 
             if (GameObject* doors = me->GetMap()->GetGameObject(instance->GetGuidData(GO_SJONNIR_DOOR)))

@@ -232,6 +232,8 @@ struct boss_twinemperorsAI : public BossAI
     void JustEngagedWith(Unit* who) override
     {
         BossAI::JustEngagedWith(who);
+        if (me->IsInEvadeMode())
+            return;
 
         if (!_introDone)
         {
@@ -293,6 +295,8 @@ struct boss_veknilash : public boss_twinemperorsAI
     void JustEngagedWith(Unit* who) override
     {
         boss_twinemperorsAI::JustEngagedWith(who);
+        if (me->IsInEvadeMode())
+            return;
 
         DoPlaySoundToSet(me, SOUND_VN_AGGRO);
 
@@ -323,6 +327,8 @@ struct boss_veklor : public boss_twinemperorsAI
     void JustEngagedWith(Unit* who) override
     {
         boss_twinemperorsAI::JustEngagedWith(who);
+        if (me->IsInEvadeMode())
+            return;
 
         DoPlaySoundToSet(me, SOUND_VK_AGGRO);
 

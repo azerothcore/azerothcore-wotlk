@@ -18,7 +18,6 @@
 #include "DatabaseEnv.h"
 #include "Field.h"
 #include "Guild.h"
-#include "IntegrationTestFixture.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
@@ -26,6 +25,7 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <array>
 #include <string>
 #include <string_view>

@@ -19,6 +19,7 @@
 #include "LFG.h"
 #include "LFGMgr.h"
 #include "LFGQueue.h"
+#include "World.h"
 #include "WorldConfig.h"
 #include "WorldMock.h"
 #include "gmock/gmock.h"

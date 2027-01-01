@@ -19,6 +19,7 @@
 #include "BattlegroundMgr.h"
 #include "CellImpl.h"
 #include "Common.h"
+#include "ConditionMgr.h"
 #include "CreatureAI.h"
 #include "CreatureAISelector.h"
 #include "CreatureGroups.h"
@@ -27,6 +28,7 @@
 #include "GameEventMgr.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "Log.h"
@@ -57,12 +59,6 @@
 #include <array>
 #include <mutex>
 #include <unordered_map>
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 // How far (yards, squared) a wandering creature may travel between refreshes of its swim / fly / hover
 // movement flags. Combat, evading, and player-charmed/owned creatures use a tighter 1-yard spline
@@ -367,11 +363,13 @@ void Creature::RemoveFromWorld()
 
 void Creature::DisappearAndDie()
 {
-    DestroyForVisiblePlayers();
-    //SetVisibility(VISIBILITY_OFF);
-    //ObjectAccessor::UpdateObjectVisibility(this);
+    bool const onDeath = IsRemovedAsDead();
     if (IsAlive())
         setDeathState(DeathState::JustDied, true);
+
+    DestroyForVisiblePlayers(onDeath);
+    //SetVisibility(VISIBILITY_OFF);
+    //ObjectAccessor::UpdateObjectVisibility(this);
     RemoveCorpse(false, true);
 }
 
@@ -433,7 +431,7 @@ void Creature::RemoveCorpse(bool setSpawnTime, bool skipVisibility)
         setDeathState(DeathState::Dead);
         RemoveAllAuras();
         if (!skipVisibility) // pussywizard
-            DestroyForVisiblePlayers(); // pussywizard: previous UpdateObjectVisibility()
+            DestroyForVisiblePlayers(IsRemovedAsDead()); // pussywizard: previous UpdateObjectVisibility()
         loot.clear();
         uint32 respawnDelay = m_respawnDelay;
         if (IsAIEnabled)
@@ -898,6 +896,9 @@ void Creature::Update(uint32 diff)
                 }
             }
 
+            if (_interactionPauseTimer)
+                _interactionPauseTimer -= std::min(_interactionPauseTimer, diff);
+
             if (!IsInEvadeMode() && IsAIEnabled)
             {
                 // do not allow the AI to be changed during update
@@ -1016,7 +1017,7 @@ void Creature::Regenerate(Powers power)
         case POWER_FOCUS:
             {
                 // For hunter pets (20 per 4 s tick = 5 focus/s).
-                addvalue = 20 * sWorld->getRate(RATE_POWER_FOCUS);
+                addvalue = 20 * sWorld->getFloatConfig(RATE_POWER_FOCUS);
                 break;
             }
         case POWER_ENERGY:
@@ -1036,7 +1037,7 @@ void Creature::Regenerate(Powers power)
                     }
                     else if (!IsUnderLastManaUseEffect())
                     {
-                        float ManaIncreaseRate = sWorld->getRate(RATE_POWER_MANA);
+                        float ManaIncreaseRate = sWorld->getFloatConfig(RATE_POWER_MANA);
                         float Spirit = GetStat(STAT_SPIRIT);
 
                         addvalue = uint32((Spirit / 5.0f + 17.0f) * ManaIncreaseRate);
@@ -1076,7 +1077,7 @@ void Creature::RegenerateHealth()
         addvalue = maxValue / 3;
     else
     {
-        float HealthIncreaseRate = sWorld->getRate(RATE_HEALTH);
+        float HealthIncreaseRate = sWorld->getFloatConfig(RATE_HEALTH);
 
         // Player pets use the spirit ratios of their class; taming makes hunter pets warriors
         if (IsPet())
@@ -1607,17 +1608,17 @@ float Creature::_GetHealthMod(int32 Rank)
     switch (Rank)                                           // define rates for each elite rank
     {
         case CREATURE_ELITE_NORMAL:
-            return sWorld->getRate(RATE_CREATURE_NORMAL_HP);
+            return sWorld->getFloatConfig(RATE_CREATURE_NORMAL_HP);
         case CREATURE_ELITE_ELITE:
-            return sWorld->getRate(RATE_CREATURE_ELITE_ELITE_HP);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_ELITE_HP);
         case CREATURE_ELITE_RAREELITE:
-            return sWorld->getRate(RATE_CREATURE_ELITE_RAREELITE_HP);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_RAREELITE_HP);
         case CREATURE_ELITE_WORLDBOSS:
-            return sWorld->getRate(RATE_CREATURE_ELITE_WORLDBOSS_HP);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_WORLDBOSS_HP);
         case CREATURE_ELITE_RARE:
-            return sWorld->getRate(RATE_CREATURE_ELITE_RARE_HP);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_RARE_HP);
         default:
-            return sWorld->getRate(RATE_CREATURE_ELITE_ELITE_HP);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_ELITE_HP);
     }
 }
 
@@ -1626,17 +1627,17 @@ float Creature::_GetDamageMod(int32 Rank)
     switch (Rank)                                           // define rates for each elite rank
     {
         case CREATURE_ELITE_NORMAL:
-            return sWorld->getRate(RATE_CREATURE_NORMAL_DAMAGE);
+            return sWorld->getFloatConfig(RATE_CREATURE_NORMAL_DAMAGE);
         case CREATURE_ELITE_ELITE:
-            return sWorld->getRate(RATE_CREATURE_ELITE_ELITE_DAMAGE);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_ELITE_DAMAGE);
         case CREATURE_ELITE_RAREELITE:
-            return sWorld->getRate(RATE_CREATURE_ELITE_RAREELITE_DAMAGE);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_RAREELITE_DAMAGE);
         case CREATURE_ELITE_WORLDBOSS:
-            return sWorld->getRate(RATE_CREATURE_ELITE_WORLDBOSS_DAMAGE);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_WORLDBOSS_DAMAGE);
         case CREATURE_ELITE_RARE:
-            return sWorld->getRate(RATE_CREATURE_ELITE_RARE_DAMAGE);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_RARE_DAMAGE);
         default:
-            return sWorld->getRate(RATE_CREATURE_ELITE_ELITE_DAMAGE);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_ELITE_DAMAGE);
     }
 }
 
@@ -1645,17 +1646,17 @@ float Creature::GetSpellDamageMod(int32 Rank)
     switch (Rank)                                           // define rates for each elite rank
     {
         case CREATURE_ELITE_NORMAL:
-            return sWorld->getRate(RATE_CREATURE_NORMAL_SPELLDAMAGE);
+            return sWorld->getFloatConfig(RATE_CREATURE_NORMAL_SPELLDAMAGE);
         case CREATURE_ELITE_ELITE:
-            return sWorld->getRate(RATE_CREATURE_ELITE_ELITE_SPELLDAMAGE);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_ELITE_SPELLDAMAGE);
         case CREATURE_ELITE_RAREELITE:
-            return sWorld->getRate(RATE_CREATURE_ELITE_RAREELITE_SPELLDAMAGE);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_RAREELITE_SPELLDAMAGE);
         case CREATURE_ELITE_WORLDBOSS:
-            return sWorld->getRate(RATE_CREATURE_ELITE_WORLDBOSS_SPELLDAMAGE);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_WORLDBOSS_SPELLDAMAGE);
         case CREATURE_ELITE_RARE:
-            return sWorld->getRate(RATE_CREATURE_ELITE_RARE_SPELLDAMAGE);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_RARE_SPELLDAMAGE);
         default:
-            return sWorld->getRate(RATE_CREATURE_ELITE_ELITE_SPELLDAMAGE);
+            return sWorld->getFloatConfig(RATE_CREATURE_ELITE_ELITE_SPELLDAMAGE);
     }
 }
 
@@ -2024,6 +2025,8 @@ void Creature::setDeathState(DeathState state, bool despawn)
 
     if (state == DeathState::JustDied)
     {
+        ClearInteractionPause();
+
         // While the charm AI's own UpdateAI is running it can't be deleted; Update restores after it returns
         _killedUnderPossessedAI = false;
         if (!m_AI_locked)
@@ -2115,6 +2118,7 @@ void Creature::Respawn(bool force)
         if (IsAlive())
         {
             setDeathState(DeathState::JustDied);
+            DestroyForVisiblePlayers(false);
         }
         else if (getDeathState() != DeathState::Corpse)
         {
@@ -2122,7 +2126,7 @@ void Creature::Respawn(bool force)
         }
     }
 
-    ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_CREATURE_RESPAWN, GetEntry());
+    ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_CREATURE_RESPAWN, GetEntry());
 
     if (!sConditionMgr->IsObjectMeetToConditions(this, conditions) && !force)
     {
@@ -2271,7 +2275,10 @@ void Creature::ForcedDespawn(Milliseconds timeMSToDespawn, Seconds forceRespawnT
     bool const wasAlive = IsAlive();
 
     if (wasAlive)
+    {
         setDeathState(DeathState::JustDied, true);
+        DestroyForVisiblePlayers(false);
+    }
 
     // Xinef: Set new respawn time, ignore corpse decay time...
     // setDeathState(JustDied) folds m_corpseDelay into m_respawnTime, but a creature
@@ -2292,7 +2299,13 @@ void Creature::ForcedDespawn(Milliseconds timeMSToDespawn, Seconds forceRespawnT
 void Creature::DespawnOrUnsummon(Milliseconds msTimeToDespawn /*= 0ms*/, Seconds forcedRespawnTimer /*= 0s*/)
 {
     if (TempSummon* summon = this->ToTempSummon())
+    {
+        // its hits that wait for the spell batch land first (see ForcedUnsummonDelayEvent)
+        if (HasBatchedSpells() && msTimeToDespawn == 0ms)
+            msTimeToDespawn = 1ms;
+
         summon->UnSummon(msTimeToDespawn);
+    }
     else
         ForcedDespawn(msTimeToDespawn, forcedRespawnTimer);
 }
@@ -3037,6 +3050,7 @@ void Creature::SetInCombatWithZone()
 void Creature::AtEngage(Unit* target)
 {
     _aggroReactionSent = false;
+    ClearInteractionPause();
 
     Unit::AtEngage(target);
 
@@ -3192,7 +3206,19 @@ void Creature::PauseMovementForInteraction()
             pauseSlot = MOTION_SLOT_CONTROLLED;
 
         PauseMovement(pause, pauseSlot);
+
+        // A creature in a fight must keep running its script
+        if (_scriptPausedByInteraction && !IsEngaged())
+            _interactionPauseTimer = pause;
     }
+}
+
+void Creature::SetScriptPausedByInteraction(bool enable)
+{
+    _scriptPausedByInteraction = enable;
+
+    if (!enable)
+        ClearInteractionPause();
 }
 
 void Creature::AllLootRemovedFromCorpse()
@@ -3212,7 +3238,7 @@ void Creature::AllLootRemovedFromCorpse()
     }
 
     // the corpse keeps decayRate of the time it had left
-    float decayRate = sWorld->getRate(RATE_CORPSE_DECAY_LOOTED);
+    float decayRate = sWorld->getFloatConfig(RATE_CORPSE_DECAY_LOOTED);
     time_t timeLeft = m_corpseRemoveTime - now;
     time_t diff = time_t(timeLeft * (1.0f - decayRate));
 
@@ -3466,6 +3492,9 @@ bool Creature::SetSwim(bool enable)
  */
 bool Creature::CanSwim() const
 {
+    if (HasUnitFlag(UNIT_FLAG_CANNOT_SWIM))
+        return false;
+
     if (Unit::CanSwim() || (!Unit::CanSwim() && !CanFly()))
         return true;
 
@@ -3499,7 +3528,7 @@ float Creature::GetAggroRange(Unit const* target) const
     // Determines the aggro range for creatures
     // Based on data from wowwiki due to lack of 3.3.5a data
 
-    float aggroRate = sWorld->getRate(RATE_CREATURE_AGGRO);
+    float aggroRate = sWorld->getFloatConfig(RATE_CREATURE_AGGRO);
     if (aggroRate == 0)
         return 0.0f;
 
@@ -3574,7 +3603,7 @@ void Creature::UpdateMovementFlags()
     }
     else
     {
-        if (m_movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY))
+        if (m_movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY) || IsFlightEnabled())
             SetCanFly(false);
 
         if (IsLevitating())
@@ -3689,7 +3718,7 @@ void Creature::ReleaseFocus(Spell const* focusSpell)
 
 float Creature::GetAttackDistance(Unit const* player) const
 {
-    float aggroRate = sWorld->getRate(RATE_CREATURE_AGGRO);
+    float aggroRate = sWorld->getFloatConfig(RATE_CREATURE_AGGRO);
 
     if (aggroRate == 0)
         return 0.0f;

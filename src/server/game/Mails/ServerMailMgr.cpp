@@ -16,6 +16,7 @@
  */
 
 #include "ServerMailMgr.h"
+#include "AccountFlags.h"
 #include "AccountMgr.h"
 #include "AchievementMgr.h"
 #include "Common.h"
@@ -28,6 +29,7 @@
 #include "RaceMgr.h"
 #include "SharedDefines.h"
 #include "Timer.h"
+#include "World.h"
 #include "WorldConfig.h"
 #include "WorldSession.h"
 

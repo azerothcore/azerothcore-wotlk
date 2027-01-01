@@ -20,6 +20,7 @@
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptDefines/ServerScript.h"
 #include "Unit.h"
 #include "WorldPacket.h"
@@ -367,7 +368,7 @@ TEST_F(BattlefieldQueueTest, HearthAndResurrectRevivesDeadPlayerInBattlefield)
     QueuedPlayer->GetSession()->HandleHearthAndResurrect(data);
     EXPECT_TRUE(QueuedPlayer->IsAlive());
     EXPECT_EQ(QueuedPlayer->GetHealth(), 1000u);
-    EXPECT_TRUE(QueuedPlayer->IsBeingTeleportedNear());
+    EXPECT_TRUE(QueuedPlayer->GetMovementMgr().IsBeingTeleportedNear());
 
     QueuedPlayer->SetHealth(500);
     QueuedPlayer->GetSession()->HandleHearthAndResurrect(data);
