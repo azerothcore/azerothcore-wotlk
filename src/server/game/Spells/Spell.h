@@ -556,7 +556,8 @@ public:
     void ExecuteLogEffectSummonObject(uint8 effIndex, WorldObject* obj);
     void ExecuteLogEffectUnsummonObject(uint8 effIndex, WorldObject* obj);
     void ExecuteLogEffectResurrect(uint8 effIndex, Unit* target);
-    void SendInterrupted(uint8 result);
+    // othersOnly: no SMSG_SPELL_FAILURE, and SMSG_SPELL_FAILED_OTHER not to the caster
+    void SendInterrupted(uint8 result, bool othersOnly = false);
     void SendChannelUpdate(uint32 time);
     void SendChannelStart(uint32 duration);
     // Shows the cast or channel in progress to a player the caster just became visible to
