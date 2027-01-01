@@ -26,24 +26,28 @@
 #include "AuthDefines.h"
 #include "CircularBuffer.h"
 #include "Common.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
 #include "Define.h"
 #include "Duration.h"
-#include "GossipDef.h"
 #include "LockedQueue.h"
 #include "ObjectGuid.h"
 #include "Optional.h"
 #include "Packet.h"
+#include "QueryCallback.h"
 #include "QueryHolder.h"
 #include "SharedDefines.h"
+#include "StringFormat.h"
+#include "Transaction.h"
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <ctime>
 #include <list>
 #include <map>
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -73,7 +77,9 @@ struct DeclinedName;
 struct ItemTemplate;
 struct MovementInfo;
 struct TradeStatusInfo;
+enum Difficulty : uint8;
 enum InventoryResult : uint8;
+enum Opcodes : uint16;
 
 namespace lfg
 {

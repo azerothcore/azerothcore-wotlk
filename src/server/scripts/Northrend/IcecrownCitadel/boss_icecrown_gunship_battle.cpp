@@ -21,6 +21,7 @@
 #include "CreatureScript.h"
 #include "CreatureTextMgr.h"
 #include "GameTime.h"
+#include "GossipDef.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "PassiveAI.h"

@@ -1,3 +1,22 @@
+## 18.0.0-dev.3 | Commit: [09cd582fc1b01f092fdb664c29082ec62cdebcf0](https://github.com/azerothcore/azerothcore-wotlk/commit/09cd582fc1b01f092fdb664c29082ec62cdebcf0)
+
+### Changed
+
+- These headers no longer include `DatabaseEnv.h`
+  ([#29670](https://github.com/azerothcore/azerothcore-wotlk/pull/29670)):
+  `AchievementMgr.h`, `AuctionHouseMgr.h`, `CalendarMgr.h`, `Corpse.h`, `CreatureData.h`, `Guild.h`,
+  `InstanceSaveMgr.h`, `Item.h`, `ObjectMgr.h`, `QuestDef.h`, `RaceMgr.h`, `SocialMgr.h` and `WorldSession.h`.
+  Headers that include them, such as `Player.h` and `ScriptMgr.h`, no longer bring it in either.
+
+### How to upgrade
+
+If a file uses `CharacterDatabase`, `LoginDatabase`, `WorldDatabase` or their prepared statement ids (`CHAR_*`,
+`LOGIN_*`, `WORLD_*`) and no longer compiles, add the include to it:
+
+```cpp
+#include "DatabaseEnv.h"
+```
+
 ## 18.0.0-dev.2 | Commit: [8e8c3209cdacca6de043133153b0b69eb301ee9b](https://github.com/azerothcore/azerothcore-wotlk/commit/8e8c3209cdacca6de043133153b0b69eb301ee9b)
 
 ### Changed

@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "QuestDef.h"
 #include "WorldState.h"
 
 class npc_suns_reach_reclamation : public CreatureScript

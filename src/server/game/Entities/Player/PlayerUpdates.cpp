@@ -22,6 +22,7 @@
 #include "ChannelMgr.h"
 #include "ConditionMgr.h"
 #include "DBCStores.h"
+#include "DatabaseEnv.h"
 #include "Formulas.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"

@@ -2580,6 +2580,13 @@ void Guild::SetBankTabText(uint8 tabId, std::string_view text)
 }
 
 // Private methods
+void Guild::_DeleteMemberFromDB(ObjectGuid::LowType lowguid) const
+{
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_GUILD_MEMBER);
+    stmt->SetData(0, lowguid);
+    CharacterDatabase.Execute(stmt);
+}
+
 void Guild::_CreateNewBankTab()
 {
     uint8 tabId = _GetPurchasedTabsSize();                      // Next free id

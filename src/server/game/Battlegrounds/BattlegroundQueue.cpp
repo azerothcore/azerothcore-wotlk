@@ -23,6 +23,7 @@
 #include "BattlegroundUtils.h"
 #include "Channel.h"
 #include "Chat.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "Language.h"

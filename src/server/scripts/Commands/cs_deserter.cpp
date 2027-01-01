@@ -25,6 +25,7 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DatabaseEnv.h"
 #include "GroupMgr.h"
 #include "Language.h"
 #include "ObjectMgr.h"

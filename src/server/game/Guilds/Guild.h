@@ -18,12 +18,14 @@
 #ifndef AZEROTHCORE_GUILD_H
 #define AZEROTHCORE_GUILD_H
 
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "Item.h"
 #include "ObjectAccessor.h"
 #include "Optional.h"
 #include "PlayerDefines.h"
 #include <array>
+#include <ctime>
 #include <list>
 #include <set>
 #include <string>
@@ -846,12 +848,7 @@ private:
     inline BankTab* GetBankTab(uint8 tabId) { return tabId < m_bankTabs.size() ? &m_bankTabs[tabId] : nullptr; }
     inline BankTab const* GetBankTab(uint8 tabId) const { return tabId < m_bankTabs.size() ? &m_bankTabs[tabId] : nullptr; }
 
-    inline void _DeleteMemberFromDB(ObjectGuid::LowType lowguid) const
-    {
-        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_GUILD_MEMBER);
-        stmt->SetData(0, lowguid);
-        CharacterDatabase.Execute(stmt);
-    }
+    void _DeleteMemberFromDB(ObjectGuid::LowType lowguid) const;
 
     // Tries to create new bank tab
     void _CreateNewBankTab();
