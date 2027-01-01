@@ -48,7 +48,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (16103, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 24500, 1, 300000, 0, 0, 2, 8, 0, 0, 0, 0, 2321.08, -5260.12, 221.109, 0.24883, 'Fresh Barbfish Bait - On Event 16103 - Summon Creature \'Frostfin\''),
 (18014, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 27476, 1, 600000, 0, 0, 2, 8, 0, 0, 0, 0, 3098.4, -1253.4, 11.44, 2.21, 'Orik\'s Song - On Event 18014 - Summon Creature \'Captain Luc Valonforth\''),
 (18940, 3, 0, 0, 87, 0, 100, 0, 6000, 0, 0, 0, 0, 0, 9, 0, 180000, 0, 0, 0, 0, 14, 57571, 190784, 0, 0, 0, 0, 0, 0, 'Tiki Dervish Ceremony - On Event 18940 (6s) - Activate Gameobject \'Zol\'Maz Gate\''),
-(19410, 3, 0, 0, 87, 0, 100, 512, 2000, 0, 0, 0, 0, 0, 12, 29775, 1, 600000, 0, 0, 2, 8, 0, 0, 0, 0, 7991.81, -827.6, 968.263, 2.897, 'Charged Disk - On Event 19410 (2s) - Summon Creature \'Archivist Mechaton\''),
+(19410, 3, 0, 0, 87, 0, 100, 0, 2000, 0, 0, 0, 0, 0, 12, 29775, 1, 600000, 0, 0, 2, 8, 0, 0, 0, 0, 7991.81, -827.6, 968.263, 2.897, 'Charged Disk - On Event 19410 (2s) - Summon Creature \'Archivist Mechaton\''),
 (20723, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 32588, 1, 180000, 0, 0, 2, 8, 0, 0, 0, 0, 6351.499, 2306.3413, 475.05063, 1.1115311, 'Arthas 2 - On Event 20723 - Summon Creature \'Illidan Stormrage\''),
 (21997, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 34965, 1, 180000, 0, 0, 2, 8, 0, 0, 0, 0, 10182, 1183.42, 76.2, 5.93, 'Summon the Mistcaller - On Event 21997 - Summon Creature \'Mistcaller Yngvar\'');
 
