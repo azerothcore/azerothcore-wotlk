@@ -173,7 +173,7 @@ WaypointNode const* SmartAI::GetNextWayPoint()
     WaypointNode const& node = mWayPoints->Nodes[mCurrentWPID - 1];
     mLastWP = &node;
     if (mLastWP->Id != mCurrentWPID)
-        LOG_ERROR("scripts.ai.sai", "SmartAI::GetNextWayPoint: Got not expected waypoint id {}, expected {}", mLastWP->Id, mCurrentWPID);
+        LOG_ERROR("scripts.ai.sai", "SmartAI::GetNextWayPoint: Creature entry {} uses path {} with unexpected point id {}, expected {}.", me->GetEntry(), mWayPoints->Id, mLastWP->Id, mCurrentWPID);
 
     return mLastWP;
 }
@@ -318,7 +318,7 @@ void SmartAI::PausePath(uint32 delay, bool forced)
 
     if (HasEscortState(SMART_ESCORT_PAUSED))
     {
-        LOG_ERROR("scripts.ai.sai", "SmartAI::StartPath: Creature entry {} wanted to pause waypoint movement while already paused, ignoring.", me->GetEntry());
+        LOG_ERROR("scripts.ai.sai", "SmartAI::PausePath: Creature entry {} wanted to pause waypoint movement while already paused, ignoring.", me->GetEntry());
         return;
     }
 
