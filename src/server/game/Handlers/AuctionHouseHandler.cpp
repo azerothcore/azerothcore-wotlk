@@ -155,6 +155,18 @@ void WorldSession::SendAuctionOwnerNotification(AuctionEntry* auction, bool isLi
     SendPacket(&data);
 }
 
+// Tells a bidder that the seller has cancelled the auction
+void WorldSession::SendAuctionRemovedNotification(AuctionEntry const* auction)
+{
+    Item const* item = sAuctionMgr->GetAItem(auction->item_guid);
+
+    WorldPacket data(SMSG_AUCTION_REMOVED_NOTIFICATION, (3 * 4));
+    data << uint32(auction->Id);
+    data << uint32(auction->item_template);
+    data << int32(item ? item->GetItemRandomPropertyId() : 0);
+    SendPacket(&data);
+}
+
 //this void creates new auction and adds auction to some auctionhouse
 void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
 {
@@ -704,7 +716,6 @@ void WorldSession::HandleAuctionRemoveItem(WorldPacket& recvData)
                 SendAuctionCommandResult(auction, AUCTION_CANCEL, ERR_AUCTION_NOT_ENOUGHT_MONEY);
                 return;
             }
-            //some auctionBidderNotification would be needed, but don't know that parts..
             sAuctionMgr->SendAuctionCancelledToBidderMail(auction, trans);
             player->ModifyMoney(-int32(auctionCut));
         }
