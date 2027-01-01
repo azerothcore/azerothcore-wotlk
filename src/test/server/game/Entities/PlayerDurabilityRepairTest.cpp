@@ -23,13 +23,16 @@
 #include "ItemTemplate.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/GuildScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "UpdateFields.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 // After game headers: IntegrationTestFixture.h pulls in using namespace testing (clashes with Field).
 #include "IntegrationTestFixture.h"
+#include "TestPlayer.h"
 #include <algorithm>
 #include <string>
 #include <string_view>
@@ -445,4 +448,18 @@ TEST_F(PlayerDurabilityRepairTest, BrokenArmorIsMarkedUntilRepaired)
 
     Tester->DurabilityRepair(chest->GetPos(), false, 1.0f, false);
     EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_5_ENTRYID), int32(TEST_REPAIR_ITEM_ENTRY));
+}
+
+// An item that is not stored yet reports the head slot, for example when a spell transforms a broken weapon.
+TEST_F(PlayerDurabilityRepairTest, BreakingUnstoredItemKeepsVisibleHelm)
+{
+    Tester->SetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID, 12345);
+    Item* item = Item::CreateItem(TEST_REPAIR_ITEM_ENTRY, 1, Tester);
+    ASSERT_NE(item, nullptr);
+
+    Tester->DurabilityLoss(item, 1.0);
+    EXPECT_TRUE(item->IsBroken());
+    EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID), 12345);
+
+    item->SetState(ITEM_REMOVED, Tester); // deletes the unsaved item
 }

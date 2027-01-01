@@ -73,6 +73,7 @@
 #include "Unit.h"
 #include "UnitDefines.h"
 #include "UpdateFieldFlags.h"
+#include "UpdateFields.h"
 #include "Util.h"
 #include "World.h"
 #include "WorldConfig.h"
