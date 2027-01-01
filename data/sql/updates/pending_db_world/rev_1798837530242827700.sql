@@ -3,7 +3,7 @@ DELETE FROM `acore_string` WHERE `entry` = 2026;
 INSERT INTO `acore_string` (`entry`, `content_default`) VALUES
 (2026, 'Showing list of escalated tickets.');
 
-DELETE FROM `acore_string_locale` WHERE `entry` = 2026;
+DELETE FROM `acore_string_locale` WHERE `entry` = 2026 AND `locale` IN ('koKR', 'frFR', 'deDE', 'zhCN', 'zhTW', 'esES', 'esMX', 'ruRU');
 INSERT INTO `acore_string_locale` (`entry`, `locale`, `content`) VALUES
 (2026, 'koKR', '상급자에게 이관된 문의 목록을 표시합니다.'),
 (2026, 'frFR', 'Affichage de la liste des tickets transmis à un niveau supérieur.'),
