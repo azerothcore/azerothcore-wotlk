@@ -2109,19 +2109,21 @@ void GameEventMgr::SetHolidayEventTime(GameEventData& event)
 }
 
 // A yearly event linked to a holiday without a stage starts on the month, day and time of its
-// start_time within the holiday and lasts until the holiday ends, so leap years can't shift it
+// start_time within the holiday and lasts until the holiday ends, so leap years can't shift it.
+// Without a holiday window it never starts, rather than running on its drifting start_time.
 void GameEventMgr::SetHolidayYearlyEventTime(GameEventData& event)
 {
     if (event.HolidayId == HOLIDAY_NONE || event.HolidayStage || !event.Start || event.Occurence != YEAR / MINUTE)
         return;
 
     uint32 const holidayEventId = GetHolidayEventId(event.HolidayId);
-    if (!holidayEventId)
+    if (!holidayEventId || !_gameEvent[holidayEventId].Start)
+    {
+        event.End = 0;
         return;
+    }
 
     GameEventData const& holidayEvent = _gameEvent[holidayEventId];
-    if (!holidayEvent.Start)
-        return;
 
     time_t const holidayEnd = holidayEvent.Start + holidayEvent.Length * MINUTE;
 
@@ -2140,6 +2142,7 @@ void GameEventMgr::SetHolidayYearlyEventTime(GameEventData& event)
     if (start < holidayEvent.Start || start >= holidayEnd)
     {
         LOG_ERROR("sql.sql", "`game_event` game event id ({}) has a start_time outside of holiday {}.", event.EventId, event.HolidayId);
+        event.End = 0;
         return;
     }
 
