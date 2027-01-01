@@ -24,6 +24,8 @@
 #include "VehicleDefines.h"
 #include "ZoneScript.h"
 
+class Player;
+class WorldPacket;
 struct CreatureData;
 
 class Transport : public GameObject, public TransportBase
@@ -77,6 +79,11 @@ public:
     KeyFrameVec const& GetKeyFrames() const { return _transportInfo->keyFrames; }
     void EnableMovement(bool enabled);
     TransportTemplate const* GetTransportTemplate() const { return _transportInfo; }
+
+    // Motion transports are never in a player's visibility map, so the players around them are searched instead
+    void SendMessageToSet(WorldPacket const* data, bool self) const override;
+    void SendMessageToSetInRange(WorldPacket const* data, float dist, bool self) const override;
+    void SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const override;
 
     uint32 GetPeriod() const { return GetUInt32Value(GAMEOBJECT_LEVEL); }
     void SetPeriod(uint32 period) { SetUInt32Value(GAMEOBJECT_LEVEL, period); }
