@@ -4720,18 +4720,20 @@ void Player::DurabilityPointsLoss(Item* item, int32 points)
 
     if (pOldDurability != pNewDurability)
     {
+        // A new item that is not stored yet also reports the head slot.
+        bool const equipped = item->IsEquipped() && m_items[item->GetSlot()] == item;
+
         // modify item stats _before_ Durability set to 0 to pass _ApplyItemMods internal check
-        if (pNewDurability == 0 && pOldDurability > 0 && item->IsEquipped())
+        if (pNewDurability == 0 && pOldDurability > 0 && equipped)
             _ApplyItemMods(item, item->GetSlot(), false);
 
         item->SetUInt32Value(ITEM_FIELD_DURABILITY, pNewDurability);
 
         // modify item stats _after_ restore durability to pass _ApplyItemMods internal check
-        if (pNewDurability > 0 && pOldDurability == 0 && item->IsEquipped())
+        if (pNewDurability > 0 && pOldDurability == 0 && equipped)
             _ApplyItemMods(item, item->GetSlot(), true);
 
-        // update the broken state of the visible item, a new item not stored yet also reports the head slot
-        if ((!pNewDurability || !pOldDurability) && item->IsEquipped() && m_items[item->GetSlot()] == item)
+        if ((!pNewDurability || !pOldDurability) && equipped)
             SetVisibleItemSlot(item->GetSlot(), item);
 
         item->SetState(ITEM_CHANGED, this);

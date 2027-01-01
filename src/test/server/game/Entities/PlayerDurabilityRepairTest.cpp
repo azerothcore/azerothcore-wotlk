@@ -27,12 +27,14 @@
 #include "ScriptDefines/GuildScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "Unit.h"
 #include "UpdateFields.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 // After game headers: IntegrationTestFixture.h pulls in using namespace testing (clashes with Field).
 #include "IntegrationTestFixture.h"
 #include "TestPlayer.h"
+#include "gtest/gtest.h"
 #include <algorithm>
 #include <string>
 #include <string_view>
@@ -453,6 +455,9 @@ TEST_F(PlayerDurabilityRepairTest, BrokenArmorIsMarkedUntilRepaired)
 // An item that is not stored yet reports the head slot, for example when a spell transforms a broken weapon.
 TEST_F(PlayerDurabilityRepairTest, BreakingUnstoredItemKeepsVisibleHelm)
 {
+    ChestTemplate.StatsCount = 1;
+    ChestTemplate.ItemStat[0] = { ITEM_MOD_STAMINA, 22 };
+    float const staminaBefore = Tester->GetFlatModifierValue(UNIT_MOD_STAT_STAMINA, BASE_VALUE);
     Tester->SetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID, 12345);
     Item* item = Item::CreateItem(TEST_REPAIR_ITEM_ENTRY, 1, Tester);
     ASSERT_NE(item, nullptr);
@@ -460,6 +465,7 @@ TEST_F(PlayerDurabilityRepairTest, BreakingUnstoredItemKeepsVisibleHelm)
     Tester->DurabilityLoss(item, 1.0);
     EXPECT_TRUE(item->IsBroken());
     EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID), 12345);
+    EXPECT_FLOAT_EQ(Tester->GetFlatModifierValue(UNIT_MOD_STAT_STAMINA, BASE_VALUE), staminaBefore);
 
     item->SetState(ITEM_REMOVED, Tester); // deletes the unsaved item
 }

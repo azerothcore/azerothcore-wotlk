@@ -18,6 +18,7 @@
 // Game headers before the fixture: its `using namespace testing` makes Field and Optional ambiguous in them
 #include "CharacterDatabase.h"
 #include "DatabaseEnv.h"
+#include "Define.h"
 #include "GameTime.h"
 #include "Mail.h"
 #include "Player.h"
