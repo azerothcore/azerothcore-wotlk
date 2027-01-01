@@ -203,7 +203,7 @@ enum AcoreStrings : uint32
 
     LANG_ACCOUNT_FLAGS_PINFO            = 179,
 
-    // Free 180-185
+    // Free 176-178, 180-186
 
     LANG_PROFANITY_NAME                 = 187,
     LANG_2FA_SECRET_TOO_LONG            = 188,
@@ -378,7 +378,7 @@ enum AcoreStrings : uint32
     LANG_COMMAND_AURASTACK_NO_STACK     = 374,
     LANG_COMMAND_AURASTACK_CANT_STACK   = 375,
 
-    // Room for more level 2              376-399 not used
+    // Room for more level 2              376-400 not used
 
     // level 3 chat
     LANG_YOU_CHANGE_SECURITY            = 401,
@@ -594,7 +594,7 @@ enum AcoreStrings : uint32
 
     LANG_NPC_DO_ACTION                  = 603,
 
-    // 603-704 - free
+    // 604-704 - free
 
     LANG_WAIT_BEFORE_SPEAKING           = 705,
     LANG_NOT_EQUIPPED_ITEM              = 706,
@@ -635,7 +635,7 @@ enum AcoreStrings : uint32
     LANG_BATTLEGROUND_PREMATURE_FINISH_WARNING_SECS = 751,  // "Not enough players. This game will close in %u seconds."
     //                                      = 752, see LANG_PINFO_ACC_IP
 
-    // Room for BG/ARENA                = 779-784, 788-799 not used
+    // Room for BG/ARENA                = 753-772, 779-786, 788-803 not used
     LANG_ARENA_QUEUE_ANNOUNCE_WORLD_JOIN_NAME = 773,
     LANG_ARENA_QUEUE_ANNOUNCE_WORLD_EXIT_NAME = 774,
     LANG_ARENA_QUEUE_ANNOUNCE_WORLD_JOIN_RATING = 775,
@@ -738,7 +738,7 @@ enum AcoreStrings : uint32
     LANG_EMAIL_TOO_LONG                 = 875,
     LANG_COMMAND_NOTCHANGEEMAIL         = 876,
     LANG_COMMAND_EMAIL_OUTPUT           = 878,
-    // Room for in-game strings           882-999 not used
+    // Room for in-game strings           892-999 not used
 
     //Access Requirements
     LANG_ACCESS_REQUIREMENT_COMPLETE_QUESTS = 882,
@@ -782,7 +782,7 @@ enum AcoreStrings : uint32
     LANG_CHARACTER_DELETED_SKIP_NAME    = 1025,
     LANG_CHARACTER_DELETED_LIST_LINE_CHAT = 1026,
     // 1029-1030 used in other client versions
-    // Room for more level 4              1031-1099 not used
+    // Room for more level 4              1032-1099 not used
     LANG_ACCOUNT_PASS_TOO_LONG            = 1031,
 
     // Level 3 (continue)
@@ -843,7 +843,7 @@ enum AcoreStrings : uint32
     LANG_GUILD_INFO_RANKS               = 1184,
     LANG_GUILD_INFO_RANKS_LIST          = 1185,
     LANG_COMMAND_BEASTMASTER_MODE       = 1186,
-    // Room for more level 3              1187-1198 not used
+    // Room for more level 3              1187-1199 not used
 
     // Debug commands
     LANG_CINEMATIC_NOT_EXIST            = 1200,
@@ -877,7 +877,7 @@ enum AcoreStrings : uint32
     LANG_CMDPARSER_SPELL_NO_EXIST         = 1514,
     LANG_CMDPARSER_EXACT_SEQ_MISMATCH     = 1515,
     LANG_CMDPARSER_QUEST_NO_EXIST         = 1516,
-    // FREE IDS                             1517-1499
+    // FREE IDS                             1517-1999
 
     // Ticket Strings 2000-2030
     LANG_COMMAND_TICKETNEW              = 2000,
@@ -930,7 +930,7 @@ enum AcoreStrings : uint32
     LANG_BATTLEGROUND                   = 5015,
     LANG_ARENA                          = 5016,
     LANG_RAID                           = 5017,
-    // unused                           = 5018,
+    // unused                           = 5018-5019,
     LANG_NPCINFO_PHASEMASK              = 5020,
     LANG_NPCINFO_ARMOR                  = 5021,
     LANG_GOINFO_ENTRY                   = 5024,
@@ -1069,7 +1069,7 @@ enum AcoreStrings : uint32
     LANG_CHATFILTER_SAY                 = 5145,
     LANG_CHATFILTER_YELL                = 5146,
 
-    // Room for more strings    5147-9999
+    // Room for more strings    5147-6603
 
     // Level requirement notifications
     LANG_SAY_REQ                        = 6604,
