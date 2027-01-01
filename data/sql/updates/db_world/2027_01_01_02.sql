@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_01 -> 2027_01_01_02
 -- Events with quest credit, hidden gameobjects, summons and spells
 DELETE FROM `event_scripts` WHERE `id` IN (3201, 3202, 3203, 3204, 3980, 4975, 9417, 11225, 11669, 12857, 13666, 14143, 15363, 15385, 15452, 17209, 17609, 18475, 18481, 18858, 20269);
 
