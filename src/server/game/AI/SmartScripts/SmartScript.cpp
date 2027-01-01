@@ -118,7 +118,7 @@ SmartScript::~SmartScript()
 {
 }
 
-bool SmartScript::IsSmart(SmartScriptHolder const& e, Creature* c, bool silent) const
+bool SmartScript::IsSmart(Creature* c, bool silent) const
 {
     if (!c)
         return false;
@@ -128,12 +128,12 @@ bool SmartScript::IsSmart(SmartScriptHolder const& e, Creature* c, bool silent) 
         smart = false;
 
     if (!smart && !silent)
-        LOG_ERROR("sql.sql", "SmartScript: Entry {} SourceType {} Event {} Action {} needs SmartAI on Creature entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), c->GetEntry());
+        LOG_ERROR("sql.sql", "SmartScript: Action target Creature(entry: {}) is not using SmartAI, action skipped to prevent crash.", c ? c->GetEntry() : (me ? me->GetEntry() : 0));
 
     return smart;
 }
 
-bool SmartScript::IsSmart(SmartScriptHolder const& e, GameObject* g, bool silent) const
+bool SmartScript::IsSmart(GameObject* g, bool silent) const
 {
     if (!g)
         return false;
@@ -143,9 +143,33 @@ bool SmartScript::IsSmart(SmartScriptHolder const& e, GameObject* g, bool silent
         smart = false;
 
     if (!smart && !silent)
-        LOG_ERROR("sql.sql", "SmartScript: Entry {} SourceType {} Event {} Action {} needs SmartGameObjectAI on GameObject entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), g->GetEntry());
+        LOG_ERROR("sql.sql", "SmartScript: Action target GameObject(entry: {}) is not using SmartGameObjectAI, action skipped to prevent crash.", g ? g->GetEntry() : (go ? go->GetEntry() : 0));
 
     return smart;
+}
+
+bool SmartScript::IsSmart(SmartScriptHolder const& e, Creature* c) const
+{
+    if (!c)
+        return false;
+
+    if (IsSmart(c, true))
+        return true;
+
+    LOG_ERROR("sql.sql", "SmartScript: Entry {} SourceType {} Event {} Action {} needs SmartAI on Creature entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), c->GetEntry());
+    return false;
+}
+
+bool SmartScript::IsSmart(SmartScriptHolder const& e, GameObject* g) const
+{
+    if (!g)
+        return false;
+
+    if (IsSmart(g, true))
+        return true;
+
+    LOG_ERROR("sql.sql", "SmartScript: Entry {} SourceType {} Event {} Action {} needs SmartGameObjectAI on GameObject entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), g->GetEntry());
+    return false;
 }
 
 void SmartScript::OnReset()
@@ -1518,7 +1542,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     CreatureAI* ai = cTarget->AI();
                     //                            Make sure we check that the sender is either a creature or gameobject
-                    if (IsSmart(e, cTarget, true) && (me || go))
+                    if (IsSmart(cTarget, true) && (me || go))
                     {
                         if (me)
                             ENSURE_AI(SmartAI, ai)->SetData(e.action.setData.field, e.action.setData.data, me);
@@ -1532,7 +1556,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     GameObjectAI* ai = oTarget->AI();
                     //                            Make sure we check that the sender is either a creature or gameobject
-                    if (IsSmart(e, oTarget, true) && (me || go))
+                    if (IsSmart(oTarget, true) && (me || go))
                     {
                         if (me)
                             ENSURE_AI(SmartGameObjectAI, ai)->SetData(e.action.setData.field, e.action.setData.data, me);
