@@ -4568,7 +4568,7 @@ Corpse* Player::CreateCorpse()
     uint32 _cfi;
     for (uint8 i = 0; i < EQUIPMENT_SLOT_END; i++)
     {
-        if (m_items[i])
+        if (m_items[i] && !m_items[i]->IsBroken())
         {
             iDisplayID = m_items[i]->GetTemplate()->DisplayInfoID;
             iIventoryType = m_items[i]->GetTemplate()->InventoryType;
@@ -4730,7 +4730,7 @@ void Player::DurabilityPointsLoss(Item* item, int32 points)
         if (pNewDurability > 0 && pOldDurability == 0 && item->IsEquipped())
             _ApplyItemMods(item, item->GetSlot(), true);
 
-        // show or hide the weapon model when the item breaks or is restored
+        // update the broken state of the visible item
         if ((!pNewDurability || !pOldDurability) && item->IsEquipped())
             SetVisibleItemSlot(item->GetSlot(), item);
 
@@ -15436,7 +15436,7 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
     auto formatEquipmentCache = [&]() -> std::string_view
     {
         buf.clear();
-        // cache equipment... (the entry of a broken weapon is negative, the character list needs the plain one)
+        // cache equipment... (the entry of a broken item is negative, the character list needs the plain one)
         for (uint32 i = 0; i < EQUIPMENT_SLOT_END; ++i)
         {
             appendUInt32(std::abs(GetInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + i * 2)));

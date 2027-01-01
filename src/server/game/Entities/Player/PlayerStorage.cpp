@@ -3007,9 +3007,9 @@ void Player::SetVisibleItemSlot(uint8 slot, Item* pItem)
 {
     if (pItem)
     {
-        // The client shows no model for a weapon with a negative entry and animates the hand as unarmed
+        // A negative entry marks the item as broken, the client then shows no weapon or shield model
         int32 entry = pItem->GetEntry();
-        if (pItem->IsBroken() && pItem->GetTemplate()->Class == ITEM_CLASS_WEAPON)
+        if (pItem->IsBroken())
             entry = -entry;
 
         SetInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + (slot * 2), entry);

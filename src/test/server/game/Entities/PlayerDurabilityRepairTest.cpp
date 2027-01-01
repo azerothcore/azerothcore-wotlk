@@ -434,12 +434,15 @@ TEST_F(PlayerDurabilityRepairTest, BrokenWeaponIsHiddenUntilRepaired)
     EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID), int32(TEST_REPAIR_ITEM_ENTRY));
 }
 
-TEST_F(PlayerDurabilityRepairTest, BrokenArmorStaysVisible)
+TEST_F(PlayerDurabilityRepairTest, BrokenArmorIsMarkedUntilRepaired)
 {
     Item* chest = EquipNearlyBroken(EQUIPMENT_SLOT_CHEST);
     ASSERT_NE(chest, nullptr);
 
     Tester->DurabilityPointsLoss(chest, 1);
     ASSERT_TRUE(chest->IsBroken());
+    EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_5_ENTRYID), -int32(TEST_REPAIR_ITEM_ENTRY));
+
+    Tester->DurabilityRepair(chest->GetPos(), false, 1.0f, false);
     EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_5_ENTRYID), int32(TEST_REPAIR_ITEM_ENTRY));
 }
