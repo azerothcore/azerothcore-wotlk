@@ -2117,7 +2117,7 @@ void GameEventMgr::SetHolidayYearlyEventTime(GameEventData& event)
         return;
 
     uint32 const holidayEventId = GetHolidayEventId(event.HolidayId);
-    // with no staged event for the holiday, the lookup matches this event itself
+    // with no staged event for the holiday, the lookup returns a stageless one, possibly this event
     if (!holidayEventId || !_gameEvent[holidayEventId].HolidayStage || !_gameEvent[holidayEventId].Start)
     {
         event.End = 0;
