@@ -1,3 +1,20 @@
+## 18.0.0-dev.8 | Commit: [26b36865a9342318d0d8b46dbc11d02119d1cf36](https://github.com/azerothcore/azerothcore-wotlk/commit/26b36865a9342318d0d8b46dbc11d02119d1cf36)
+
+### Changed
+
+- Removed 217 `acore_string` entries that the core does not use, with their `acore_string_locale` translations.
+- Removed the 182 `LANG_*` constants in `Language.h` that nothing in the core uses.
+
+### How to upgrade
+
+- If a module or custom code no longer compiles because a `LANG_*` constant is missing, give it its own text in
+  `module_string`, or its own constant and `acore_string` row with an id the core does not use.
+- Ids used as plain numbers still compile, but now show `No entry for acore_string (<id>) in DB.` Check custom code,
+  SmartAI action 220 (`SMART_ACTION_PLAYER_TALK`) and `DungeonAccessRequirements.OptionalStringID` in
+  `worldserver.conf`. The SQL update in this change lists the removed ids.
+- SQL that adds `acore_string_locale` rows for the removed ids, without adding the `acore_string` rows too, still runs,
+  but the server skips those rows and logs an error for each at startup. Remove them.
+
 ## 18.0.0-dev.7 | Commit: [e953c082b4e5ea02651c673673e5150d25daf64b](https://github.com/azerothcore/azerothcore-wotlk/commit/e953c082b4e5ea02651c673673e5150d25daf64b)
 
 ### Changed

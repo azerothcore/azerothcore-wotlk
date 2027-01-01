@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_21 -> 2027_01_01_22
 -- Remove acore_string entries that nothing in the core uses, with their translations.
 DELETE FROM `acore_string` WHERE `entry` IN (
     5, 12, 19, 24, 47, 51, 57, 58, 59, 60, 64, 80, 81, 106, 107,
