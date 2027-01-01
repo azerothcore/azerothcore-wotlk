@@ -2685,7 +2685,7 @@ void ObjectMgr::LoadCreatureSparring()
 
         if (!GetCreatureData(spawnId))
         {
-            LOG_ERROR("sql.sql", "Entry {} has a record in `creature_sparring` but doesn't exist in `creature` table", spawnId);
+            LOG_ERROR("sql.sql", "Creature (GUID: {}) has a record in `creature_sparring` but doesn't exist in `creature` table", spawnId);
             continue;
         }
 
