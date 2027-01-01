@@ -17,10 +17,11 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (16781, 0, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 1678100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Midsummer Celebrant - On Spellhit \'Reveler - Applause/Cheer\' - Run Script'),
 (16781, 0, 2, 0, 1, 0, 100, 0, 10000, 60000, 10000, 60000, 0, 0, 5, 396, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Midsummer Celebrant - Out of Combat - Play Emote 396'),
 (16781, 0, 3, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Midsummer Celebrant - On Reset - Set Event Phase 1'),
-(16781, 0, 4, 5, 60, 1, 100, 0, 500, 500, 5000, 5000, 0, 0, 88, 1678101, 1678105, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Midsummer Celebrant - On Update - Run Random Script (Alliance) (Phase 1)'),
-(16781, 0, 5, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Midsummer Celebrant - On Update - Set Event Phase 2 (Phase 1)'),
-(16781, 0, 6, 7, 60, 1, 100, 0, 500, 500, 5000, 5000, 0, 0, 88, 1678106, 1678110, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Midsummer Celebrant - On Update - Run Random Script (Horde) (Phase 1)'),
-(16781, 0, 7, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Midsummer Celebrant - On Update - Set Event Phase 2 (Phase 1)');
+(16781, 0, 4, 0, 60, 1, 100, 0, 240, 240, 240, 240, 0, 0, 223, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Midsummer Celebrant - On Update - Do Action ID 1 (Phase 1)'),
+(16781, 0, 5, 6, 72, 1, 100, 0, 1, 0, 0, 0, 0, 0, 88, 1678101, 1678105, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Midsummer Celebrant - On Action 1 Done - Run Random Script (Alliance) (Phase 1)'),
+(16781, 0, 6, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Midsummer Celebrant - On Action 1 Done - Set Event Phase 2 (Phase 1)'),
+(16781, 0, 7, 8, 72, 1, 100, 0, 1, 0, 0, 0, 0, 0, 88, 1678106, 1678110, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Midsummer Celebrant - On Action 1 Done - Run Random Script (Horde) (Phase 1)'),
+(16781, 0, 8, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Midsummer Celebrant - On Action 1 Done - Set Event Phase 2 (Phase 1)');
 
 DELETE FROM `smart_scripts` WHERE (`source_type` = 9) AND (`entryorguid` BETWEEN 1678101 AND 1678110);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
@@ -38,7 +39,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 -- Shattrath only has the Alliance bunny, its Horde celebrants stand next to the Festival Talespinner
 DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 22) AND (`SourceEntry` = 16781) AND (`SourceId` = 0);
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
-(22, 5, 16781, 0, 0, 29, 1, 26258, 50, 0, 0, 0, 0, '', 'Alliance race if near \'[DND] Midsummer Bonfire Faction Bunny - A\''),
-(22, 5, 16781, 0, 0, 29, 1, 16818, 25, 0, 1, 0, 0, '', 'Alliance race if not near \'Festival Talespinner\''),
-(22, 7, 16781, 0, 0, 29, 1, 26355, 50, 0, 0, 0, 0, '', 'Horde race if near \'[DND] Midsummer Bonfire Faction Bunny - H\''),
-(22, 7, 16781, 0, 1, 29, 1, 16818, 25, 0, 0, 0, 0, '', 'Horde race if near \'Festival Talespinner\'');
+(22, 6, 16781, 0, 0, 29, 1, 26258, 50, 0, 0, 0, 0, '', 'Alliance race if near \'[DND] Midsummer Bonfire Faction Bunny - A\''),
+(22, 6, 16781, 0, 0, 29, 1, 16818, 25, 0, 1, 0, 0, '', 'Alliance race if not near \'Festival Talespinner\''),
+(22, 8, 16781, 0, 0, 29, 1, 26355, 50, 0, 0, 0, 0, '', 'Horde race if near \'[DND] Midsummer Bonfire Faction Bunny - H\''),
+(22, 8, 16781, 0, 1, 29, 1, 16818, 25, 0, 0, 0, 0, '', 'Horde race if near \'Festival Talespinner\'');
