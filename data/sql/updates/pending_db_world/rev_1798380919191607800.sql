@@ -13,7 +13,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (22979, 0, 6, 0, 0, 0, 100, 0, 0, 0, 250, 250, 0, 0, 223, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - In Combat - Do Action ID 1'),
 (22979, 0, 7, 0, 72, 2, 100, 0, 1, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - On Action 1 Done - Evade (Phase 2)'),
 (22979, 0, 8, 0, 72, 2, 100, 0, 1, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - On Action 1 Done - Set Event Phase 1 (Phase 2)'),
-(22979, 0, 9, 0, 72, 1, 100, 0, 1, 0, 0, 0, 0, 0, 122, 12500, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - On Action 1 Done - Flee For 12.5 Seconds (Phase 1)'),
+(22979, 0, 9, 0, 72, 1, 100, 0, 1, 0, 0, 0, 0, 0, 122, 12500, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - On Action 1 Done - Flee For 12.5 Seconds (Phase 1)'),
 (22979, 0, 10, 11, 72, 1, 100, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - On Action 1 Done - Say Line 0 (Phase 1)'),
 (22979, 0, 11, 0, 61, 0, 100, 512, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - On Action 1 Done - Set Event Phase 2 (Phase 1)');
 

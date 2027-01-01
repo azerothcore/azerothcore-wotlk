@@ -903,7 +903,7 @@ bool SmartAIMgr::CheckUnusedActionParams(SmartScriptHolder const& e)
             // case SMART_ACTION_SET_CAN_FLY: return sizeof(SmartAction::setFly);
             // case SMART_ACTION_REMOVE_AURAS_BY_TYPE: return sizeof(SmartAction::auraType);
             case SMART_ACTION_SET_SIGHT_DIST: return sizeof(SmartAction::sightDistance);
-            case SMART_ACTION_FLEE: return sizeof(SmartAction::flee);
+            case SMART_ACTION_FLEE: return sizeof(SmartAction::timedFlee);
             case SMART_ACTION_ADD_THREAT: return sizeof(SmartAction::threat);
             case SMART_ACTION_LOAD_EQUIPMENT: return sizeof(SmartAction::loadEquipment);
             case SMART_ACTION_TRIGGER_RANDOM_TIMED_EVENT: return sizeof(SmartAction::randomTimedEvent);
@@ -2008,6 +2008,8 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
             return IsSAIBoolValid(e, e.action.combatMove.move);
         case SMART_ACTION_CALL_FOR_HELP:
             return IsSAIBoolValid(e, e.action.callHelp.withEmote);
+        case SMART_ACTION_FLEE:
+            return IsSAIBoolValid(e, e.action.timedFlee.clearTarget);
         case SMART_ACTION_SET_VISIBILITY:
             return IsSAIBoolValid(e, e.action.visibility.state);
         case SMART_ACTION_SET_RUN:
@@ -2104,7 +2106,6 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_SET_UNIT_MOVEMENT_FLAGS:
         case SMART_ACTION_SET_COMBAT_DISTANCE:
         case SMART_ACTION_SET_SIGHT_DIST:
-        case SMART_ACTION_FLEE:
         case SMART_ACTION_ADD_THREAT:
         case SMART_ACTION_TRIGGER_RANDOM_TIMED_EVENT:
         case SMART_ACTION_DISMOUNT:

@@ -661,7 +661,7 @@ enum SMART_ACTION
     SMART_ACTION_SET_CAN_FLY                        = 119,    /// @todo: NOT SUPPORTED YET
     SMART_ACTION_REMOVE_AURAS_BY_TYPE               = 120,    /// @todo: NOT SUPPORTED YET
     SMART_ACTION_SET_SIGHT_DIST                     = 121,    // sightDistance
-    SMART_ACTION_FLEE                               = 122,    // fleeTime
+    SMART_ACTION_FLEE                               = 122,    // fleeTime, clearTarget (0/1)
     SMART_ACTION_ADD_THREAT                         = 123,    // +threat, -threat
     SMART_ACTION_LOAD_EQUIPMENT                     = 124,    // id
     SMART_ACTION_TRIGGER_RANDOM_TIMED_EVENT         = 125,    // id min range, id max range
@@ -1191,6 +1191,12 @@ struct SmartAction
         {
             uint32 withEmote;
         } flee;
+
+        struct
+        {
+            uint32 fleeTime;
+            SAIBool clearTarget;
+        } timedFlee;
 
         struct
         {
