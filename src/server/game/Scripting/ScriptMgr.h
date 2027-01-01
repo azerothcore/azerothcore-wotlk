@@ -631,6 +631,7 @@ public: /* BattlefieldScript */
     void OnBattlefieldBeforeInvitePlayerToWar(Battlefield* bf, Player* player);
     void OnBattlefieldWarEnd(Battlefield* bf, bool endByTimer);
     void OnBattlefieldPlayerKill(Battlefield* bf, Player* killer, Player* victim);
+    void OnBattlefieldWarStart(Battlefield* bf);
 
 public: /* BGScript */
     void OnBattlegroundStart(Battleground* bg);
