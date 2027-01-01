@@ -16,6 +16,7 @@
  */
 
 #include "Config.h"
+#include "Log.h"
 #include "MapBuilder.h"
 #include "PathCommon.h"
 #include "Timer.h"
@@ -159,8 +160,19 @@ int finish(char const* message, int returnValue)
     return returnValue;
 }
 
+static void setupLogging()
+{
+    // APPENDER_CONSOLE (1), LOG_LEVEL_DEBUG (5), APPENDER_FLAGS_NONE (0)
+    sLog->CreateAppenderFromConfigLine("Appender.Console", "1,5,0");
+    // LOG_LEVEL_ERROR (2) for root, LOG_LEVEL_DEBUG (5) for tile generation
+    sLog->CreateLoggerFromConfigLine("Logger.root", "2,Console");
+    sLog->CreateLoggerFromConfigLine("Logger.maps.mmapgen", "5,Console");
+}
+
 int main(int argc, char** argv)
 {
+    setupLogging();
+
     unsigned int threads = std::thread::hardware_concurrency();
     int mapnum = -1;
     int tileX = -1, tileY = -1;

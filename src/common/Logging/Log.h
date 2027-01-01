@@ -79,6 +79,8 @@ public:
     void SetSynchronous();  // Not threadsafe - should only be called from main() after all threads are joined
     void LoadFromConfig();
     void LoadAdditionalFromConfig();
+    void CreateAppenderFromConfigLine(std::string const& name, std::string const& options);
+    void CreateLoggerFromConfigLine(std::string const& name, std::string const& options);
     void Close();
 
     [[nodiscard]] static LogLevel GetHighestLogLevel() { return _highestLogLevel.load(std::memory_order_relaxed); }
