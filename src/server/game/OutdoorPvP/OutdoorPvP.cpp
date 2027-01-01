@@ -19,6 +19,7 @@
 #include "CellImpl.h"
 #include "DBCStores.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"

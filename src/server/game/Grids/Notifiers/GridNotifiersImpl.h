@@ -15,6 +15,10 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Template definitions for GridNotifiers.h. Include this in every .cpp that uses a searcher, VisibleNotifier or
+// LocalizedPacketDo/LocalizedPacketListDo: without it the file compiles, but may fail to link.
+// IWYU pragma: always_keep
+
 #ifndef ACORE_GRIDNOTIFIERSIMPL_H
 #define ACORE_GRIDNOTIFIERSIMPL_H
 
