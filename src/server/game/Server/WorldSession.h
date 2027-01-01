@@ -30,7 +30,6 @@
 #include "DatabaseEnv.h"
 #include "Define.h"
 #include "Duration.h"
-#include "GossipDef.h"
 #include "LockedQueue.h"
 #include "ObjectGuid.h"
 #include "Optional.h"
