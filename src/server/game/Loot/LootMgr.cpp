@@ -27,6 +27,7 @@
 #include "ItemEnchantmentMgr.h"
 #include "Log.h"
 #include "LootStore.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -781,37 +782,57 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
         roundRobinPlayer = lootOwner->GetGUID();
 
         WorldObject const* rewardSource = lootSource ? lootSource : lootOwner;
+        Map const* sourceMap = rewardSource->FindMap();
+        bool const hasAllowedLooters = lootSource && !lootSource->GetAllowedLooters().empty();
         AllowedLooterSet handledPlayers;
+        AllowedLooterSet onlineOutsideMembers;
         for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
         {
-            if (Player* player = itr->GetSource()) // should actually be looted object instead of lootOwner but looter has to be really close so doesnt really matter
+            Player* player = itr->GetSource();
+            if (!player)
+                continue;
+
+            if (hasAllowedLooters && player->FindMap() != sourceMap)
             {
-                if (player->IsAtLootRewardDistance(rewardSource))
-                {
-                    FillNotNormalLootFor(player, lootSource);
+                onlineOutsideMembers.insert(player->GetGUID());
+                continue;
+            }
+
+            if (player->IsAtLootRewardDistance(rewardSource))
+            {
+                FillNotNormalLootFor(player, lootSource);
+                if (hasAllowedLooters)
                     handledPlayers.insert(player->GetGUID());
-                }
-                else if (player->FindMap() == rewardSource->FindMap() && player->HasPendingBind())
-                {
-                    handledPlayers.insert(player->GetGUID());
-                }
             }
         }
 
-        // Keep offline and out-of-instance encounter participants eligible for 2-hour BoP item trading
-        // without touching Player state across map threads.
-        if (lootSource && !lootSource->GetAllowedLooters().empty())
+        // Keep offline, out-of-instance and pending-bind encounter participants eligible for 2-hour BoP
+        // item trading and defer their FFA, quest and conditional loot until they open the object on this map.
+        if (hasAllowedLooters)
         {
+            bool const isChest = lootSource->IsGameObject();
             for (ObjectGuid const& allowedGuid : lootSource->GetAllowedLooters())
             {
                 if (handledPlayers.contains(allowedGuid) || !group->IsMember(allowedGuid))
                     continue;
+
+                Player* sameMapPlayer = sourceMap ? sourceMap->GetPlayer(allowedGuid) : nullptr;
+                if (sameMapPlayer && !sameMapPlayer->HasPendingBind())
+                {
+                    FillNotNormalLootFor(sameMapPlayer, lootSource);
+                    continue;
+                }
 
                 for (LootItem& item : items)
                 {
                     if (IsLootItemAllowedForGuid(item, allowedGuid))
                         item.AddAllowedLooter(allowedGuid);
                 }
+
+                LootingState& state = EnsureLootingState();
+                state.DeferredLooters.insert(allowedGuid);
+                if (sameMapPlayer || (isChest && onlineOutsideMembers.contains(allowedGuid)))
+                    state.HoldingDeferredLooters.insert(allowedGuid);
             }
         }
 
@@ -863,6 +884,40 @@ void Loot::FillNotNormalLootFor(Player* player, WorldObject const* lootSource)
     }
 }
 
+bool Loot::HasPendingDeferredLoot() const
+{
+    return _lootingState && !_lootingState->HoldingDeferredLooters.empty() &&
+        std::ranges::any_of(items, [](LootItem const& item) { return !item.is_looted && item.freeforall; });
+}
+
+bool Loot::RemoveAllowedLooter(ObjectGuid guid)
+{
+    for (LootItem& item : items)
+        item.RemoveAllowedLooter(guid);
+
+    for (LootItem& item : quest_items)
+        item.RemoveAllowedLooter(guid);
+
+    if (!_lootingState)
+        return false;
+
+    _lootingState->DeferredLooters.erase(guid);
+    return _lootingState->HoldingDeferredLooters.erase(guid) > 0;
+}
+
+void Loot::FillDeferredLootFor(Player* player, WorldObject const* lootSource)
+{
+    if (!player || !_lootingState)
+        return;
+
+    ObjectGuid const guid = player->GetGUID();
+    if (_lootingState->DeferredLooters.erase(guid) == 0)
+        return;
+
+    _lootingState->HoldingDeferredLooters.erase(guid);
+    FillNotNormalLootFor(player, lootSource);
+}
+
 QuestItemList* Loot::FillFFALoot(Player* player)
 {
     if (items.empty())
@@ -891,12 +946,15 @@ QuestItemList* Loot::FillFFALoot(Player* player)
 }
 
 static bool IsAllowedForMasterLootCandidate(LootItem const& item, Group const* group, WorldObject const* lootSource,
-                                            ObjectGuid source)
+                                            ObjectGuid source, bool withPendingBind = false)
 {
     for (GroupReference const* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
     {
         Player* member = itr->GetSource();
-        if (group->IsMasterLootCandidate(member, lootSource) && item.AllowedForPlayer(member, source))
+        bool const canBecomeCandidate = withPendingBind && member && member->IsInWorld() && member->HasPendingBind() &&
+            lootSource && member->FindMap() == lootSource->FindMap() && lootSource->HasAllowedLooter(member->GetGUID());
+        if ((canBecomeCandidate || group->IsMasterLootCandidate(member, lootSource)) &&
+            item.AllowedForPlayer(member, source))
             return true;
     }
 
@@ -1002,15 +1060,17 @@ QuestItemList* Loot::FillQuestLoot(Player* player, WorldObject const* lootSource
     for (uint8 i = 0; i < quest_items.size(); ++i)
     {
         LootItem& item = quest_items[i];
+        if (item.is_looted)
+            continue;
 
         sScriptMgr->OnPlayerBeforeFillQuestLootItem(player, item);
 
         bool allowed = item.AllowedForPlayer(player, sourceWorldObjectGUID);
 
-        // The master looter lists a quest item they cannot loot only to give it to a candidate who can;
-        // free-for-all items cannot be given.
+        // The master looter lists a quest item they cannot loot only to give it to a candidate who can, now or after
+        // the instance save question; free-for-all items cannot be given.
         if (!allowed && (item.freeforall || !isMasterLooter ||
-                         !IsAllowedForMasterLootCandidate(item, group, lootSource, sourceWorldObjectGUID)))
+                         !IsAllowedForMasterLootCandidate(item, group, lootSource, sourceWorldObjectGUID, true)))
             continue;
 
         if (!ql)
@@ -1020,18 +1080,14 @@ QuestItemList* Loot::FillQuestLoot(Player* player, WorldObject const* lootSource
 
         // Only add "allowed looter" if you are actually allowed to loot.
         if (allowed)
-        {
             item.AddAllowedLooter(player);
 
-            if (item.freeforall)
-            {
-                ++unlootedCount;
-            }
-            else if (!item.is_counted)
-            {
-                ++unlootedCount;
-                item.is_counted = true;
-            }
+        if (item.freeforall)
+            ++unlootedCount;
+        else if (!item.is_counted)
+        {
+            ++unlootedCount;
+            item.is_counted = true;
         }
 
         if (items.size() + ql->size() == MAX_NR_LOOT_ITEMS)
@@ -1365,6 +1421,21 @@ bool Loot::hasItemFor(Player* player) const
         }
     }
 
+    if (_lootingState->DeferredLooters.contains(player->GetGUID()))
+    {
+        auto const canLoot = [&](LootItem const& item)
+        {
+            return !item.is_looted && item.AllowedForPlayer(player, sourceWorldObjectGUID);
+        };
+        if (std::ranges::any_of(quest_items, canLoot))
+            return true;
+
+        return std::ranges::any_of(items, [&](LootItem const& item)
+        {
+            return (item.freeforall || !item.conditions.empty()) && canLoot(item);
+        });
+    }
+
     return false;
 }
 
@@ -1412,18 +1483,18 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
     QuestItemMap const& lootPlayerNonQuestNonFFAConditionalItems = l.GetPlayerNonQuestNonFFAConditionalItems();
     QuestItemMap::const_iterator nn_itr = lootPlayerNonQuestNonFFAConditionalItems.find(lv.viewer->GetGUID());
 
+    Group const* group = lv.viewer->GetGroup();
+    bool const isMasterLooter = group && group->GetMasterLooterGuid() == lv.viewer->GetGUID();
+    WorldObject const* lootSource = nullptr;
+    if (isMasterLooter && lv.permission == MASTER_PERMISSION)
+        lootSource = ObjectAccessor::GetWorldObject(*lv.viewer, l.sourceWorldObjectGUID);
+
     switch (lv.permission)
     {
         case GROUP_PERMISSION:
         case MASTER_PERMISSION:
         case RESTRICTED_PERMISSION:
             {
-                Group const* group = lv.viewer->GetGroup();
-                bool isMasterLooter = group && group->GetMasterLooterGuid() == lv.viewer->GetGUID();
-                WorldObject const* lootSource = nullptr;
-                if (isMasterLooter && lv.permission == MASTER_PERMISSION)
-                    lootSource = ObjectAccessor::GetWorldObject(*lv.viewer, l.sourceWorldObjectGUID);
-
                 // Conditional items the viewer has listed are added at the end
                 auto const isListed = [&](uint8 index)
                 {
@@ -1556,8 +1627,9 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
                     {
                         // Free for all items are counted once per player, the others once for everyone. A master
                         // looter who can't loot the item has it listed too, only to give it to someone else.
+                        // Players whose loot is filled later are not on the list yet.
                         bool const isNeededByOthers = !item.freeforall &&
-                            std::ranges::any_of(lootPlayerQuestItems, [&](auto const& playerItems)
+                            (std::ranges::any_of(lootPlayerQuestItems, [&](auto const& playerItems)
                             {
                                 return playerItems.first != lv.viewer->GetGUID() &&
                                     item.GetAllowedLooters().contains(playerItems.first) &&
@@ -1565,7 +1637,9 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
                                     {
                                         return listed.index == qi->index && !listed.is_looted;
                                     });
-                            });
+                            }) || (lootSource && l.HasDeferredLooters() &&
+                                IsAllowedForMasterLootCandidate(item, group, lootSource,
+                                    l.sourceWorldObjectGUID, true)));
 
                         // The player has all the items they need, counting the bank: hide it only from them.
                         // The master looter still sees it while someone who could loot it at the kill has it listed.
@@ -1577,11 +1651,15 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
                                 // Nobody who could loot it needs it now, so hide it from the master looter too
                                 l.LowerUnlootedCount(item);
                                 item.is_counted = false;
-                                item.is_looted = !item.freeforall;
+                                if (!l.HasDeferredLooters())
+                                    item.is_looted = !item.freeforall;
                             }
                             continue;
                         }
                     }
+
+                    if (lv.permission == MASTER_PERMISSION && !item.is_counted)
+                        continue;
 
                     b << uint8(l.items.size() + (qi - q_list->begin()));
                     b << item;

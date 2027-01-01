@@ -233,6 +233,8 @@ public:
     void ResetPickPocketLootTime() { lootPickPocketRestoreTime = 0; }
 
     void SetLootRecipient (Unit* unit, bool withGroup = true);
+    // Removes guid from allowed looters if listed; resets the tap if none remain, else clears matching m_lootRecipient
+    void ClearLootRecipient(ObjectGuid guid);
     void AllLootRemovedFromCorpse();
     // Finishes a corpse whose last item was settled by a roll after the loot window was closed
     void FinishLootAfterRoll();

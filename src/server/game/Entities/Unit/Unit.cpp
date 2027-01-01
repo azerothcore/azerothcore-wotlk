@@ -14963,7 +14963,7 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         {
             if (creature)
             {
-                // Refresh allowed looters before looter selection now that PermBindAllPlayers has cleared pending binds
+                // Refresh allowed looters before looter selection so players who entered mid-fight are included
                 creature->SetLootRecipient(looter);
                 group->UpdateLooterGuid(creature, true);
                 if (group->GetLooterGuid() && group->GetLootMethod() != FREE_FOR_ALL)

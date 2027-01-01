@@ -36,6 +36,7 @@
 #include "Hyperlinks.h"
 #include "InstanceSaveMgr.h"
 #include "Log.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "Metric.h"
 #include "MiscPackets.h"
@@ -985,6 +986,11 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         else if (_player->HasPendingBind())
         {
             _player->RepopAtGraveyard();
+            if (Map* map = _player->FindMap())
+                if (InstanceMap* instanceMap = map->ToInstanceMap())
+                    if (_player->GetPendingBind() == instanceMap->GetInstanceId())
+                        instanceMap->RemoveAllowedLooter(_player->GetGUID());
+
             _player->SetPendingBind(0, 0);
         }
 

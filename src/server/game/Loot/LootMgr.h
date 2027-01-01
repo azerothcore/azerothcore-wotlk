@@ -184,6 +184,7 @@ struct LootItem
     bool AllowedForPlayer(Player const* player, ObjectGuid source) const;
     void AddAllowedLooter(Player const* player);
     void AddAllowedLooter(ObjectGuid guid);
+    void RemoveAllowedLooter(ObjectGuid guid) { allowedGUIDs.erase(guid); }
     [[nodiscard]] AllowedLooterSet const& GetAllowedLooters() const { return allowedGUIDs; }
 };
 
@@ -320,7 +321,7 @@ struct Loot
     }
 
     [[nodiscard]] bool empty() const { return items.empty() && gold == 0; }
-    [[nodiscard]] bool isLooted() const { return gold == 0 && unlootedCount == 0; }
+    [[nodiscard]] bool isLooted() const { return gold == 0 && unlootedCount == 0 && !HasPendingDeferredLoot(); }
 
     void NotifyItemRemoved(uint8 lootIndex);
     void NotifyQuestItemRemoved(uint8 questIndex);
@@ -375,7 +376,16 @@ struct Loot
     // of lootSource can loot it.
     void FillNotNormalLootFor(Player* player, WorldObject const* lootSource = nullptr);
 
+    // Returns whether any deferred looter is still waiting for FFA, quest or conditional loot on this object
+    [[nodiscard]] bool HasDeferredLooters() const { return _lootingState && !_lootingState->DeferredLooters.empty(); }
+    // Removes a player who declined or left with a pending bind from deferred and BoP-trade looters.
+    // Returns true if the player was holding the object open for deferred FFA loot.
+    bool RemoveAllowedLooter(ObjectGuid guid);
+    // Fills FFA, quest and conditional loot once for a deferred looter now on the loot source's map
+    void FillDeferredLootFor(Player* player, WorldObject const* lootSource = nullptr);
+
 private:
+    [[nodiscard]] bool HasPendingDeferredLoot() const;
     QuestItemList* FillFFALoot(Player* player);
     QuestItemList* FillQuestLoot(Player* player, WorldObject const* lootSource);
     QuestItemList* FillNonQuestNonFFAConditionalLoot(Player* player);
@@ -391,6 +401,8 @@ private:
         QuestItemMap PlayerQuestItems;
         QuestItemMap PlayerFFAItems;
         QuestItemMap PlayerNonQuestNonFFAConditionalItems;
+        GuidUnorderedSet DeferredLooters;
+        GuidUnorderedSet HoldingDeferredLooters;
 
         // All rolls are registered here. They need to know, when the loot is not valid anymore
         LootValidatorRefMgr ValidatorRefMgr;

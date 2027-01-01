@@ -8287,6 +8287,10 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
 
         if (go->getLootState() == GO_ACTIVATED)
         {
+            if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules &&
+                go->IsLootAllowedFor(this))
+                loot->FillDeferredLootFor(this, go);
+
             if (Group* group = GetGroup())
             {
                 switch (group->GetLootMethod())
@@ -8462,6 +8466,11 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
             }
 
             masterLootSource = creature;
+
+            if (loot_type != LOOT_SKINNING && loot->loot_type != LOOT_SKINNING &&
+                (recipientGroup ? GetGroup() == recipientGroup : recipient == this) &&
+                creature->HasAllowedLooter(GetGUID()))
+                loot->FillDeferredLootFor(this, creature);
 
             if (loot->loot_type == LOOT_NONE)
             {

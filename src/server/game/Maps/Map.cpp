@@ -20,11 +20,13 @@
 #include "CellImpl.h"
 #include "Chat.h"
 #include "Containers.h"
+#include "Creature.h"
 #include "DBCEnums.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "DynamicTree.h"
+#include "GameObject.h"
 #include "GameTime.h"
 #include "Geometry.h"
 #include "GridNotifiers.h"
@@ -34,6 +36,7 @@
 #include "InstanceSaveMgr.h"
 #include "InstanceScript.h"
 #include "LFGMgr.h"
+#include "LootMgr.h"
 #include "MapGrid.h"
 #include "MapInstanced.h"
 #include "Metric.h"
@@ -50,6 +53,7 @@
 #include "ScriptMgr.h"
 #include "TC9Sidecar.h"
 #include "Transport.h"
+#include "TypeContainerVisitor.h"
 #include "UpdateData.h"
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
@@ -60,6 +64,7 @@
 #include "WorldPacket.h"
 #include <mutex>
 #include <shared_mutex>
+#include <unordered_map>
 #include <vector>
 
 #define MAP_INVALID_ZONE        0xFFFFFFFF
@@ -2443,6 +2448,9 @@ void InstanceMap::Update(const uint32 t_diff, const uint32 s_diff, bool /*thread
 
 void InstanceMap::RemovePlayerFromMap(Player* player, bool remove)
 {
+    if (player->HasPendingBind() && player->GetPendingBind() == GetInstanceId())
+        RemoveAllowedLooter(player->GetGUID());
+
     if (instance_data)
         instance_data->OnPlayerLeave(player);
     // pussywizard: moved m_unloadTimer to InstanceMap::AfterPlayerUnlinkFromMap(), in this function if 2 players run out at the same time the instance won't close
@@ -2628,6 +2636,65 @@ void InstanceMap::PermBindAllPlayers(GuidUnorderedSet const* extraPlayers)
             }
         }
     }
+}
+
+namespace
+{
+struct AllowedLooterRemover
+{
+    ObjectGuid Guid;
+    std::vector<ObjectGuid> EmptyChests;
+
+    void Visit(std::unordered_map<ObjectGuid, Creature*>& creatureMap) const
+    {
+        for (auto const& entry : creatureMap)
+        {
+            Creature* creature = entry.second;
+            if (!creature)
+                continue;
+
+            if (creature->loot.RemoveAllowedLooter(Guid) &&
+                creature->isDead() && creature->HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE) &&
+                creature->loot.isLooted())
+                creature->loot.FinishedByRoll = true;
+
+            creature->ClearLootRecipient(Guid);
+        }
+    }
+
+    void Visit(std::unordered_map<ObjectGuid, GameObject*>& gameObjectMap)
+    {
+        for (auto const& entry : gameObjectMap)
+        {
+            GameObject* go = entry.second;
+            if (!go)
+                continue;
+
+            go->ClearLootRecipient(Guid);
+            if (go->loot.RemoveAllowedLooter(Guid) && go->GetGoType() == GAMEOBJECT_TYPE_CHEST &&
+                go->getLootState() == GO_ACTIVATED && !go->loot.HasOpenWindow() && go->loot.isLooted())
+                EmptyChests.push_back(go->GetGUID());
+        }
+    }
+
+    template<class T>
+    void Visit(std::unordered_map<ObjectGuid, T*>&) const { }
+};
+} // namespace
+
+void InstanceMap::RemoveAllowedLooter(ObjectGuid guid)
+{
+    if (!guid)
+        return;
+
+    AllowedLooterRemover worker{ guid, {} };
+    TypeContainerVisitor<AllowedLooterRemover, MapStoredObjectTypesContainer> visitor(worker);
+    visitor.Visit(GetObjectsStore());
+
+    // Not during the visit: scripts can add or remove objects when the state changes
+    for (ObjectGuid const& chestGuid : worker.EmptyChests)
+        if (GameObject* chest = GetGameObject(chestGuid))
+            chest->SetLootState(GO_JUST_DEACTIVATED);
 }
 
 void InstanceMap::UnloadAll()

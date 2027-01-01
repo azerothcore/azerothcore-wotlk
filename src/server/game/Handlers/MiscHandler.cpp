@@ -1973,7 +1973,13 @@ void WorldSession::HandleInstanceLockResponse(WorldPackets::Instance::InstanceLo
     if (packet.Accept)
         _player->BindToInstance();
     else
+    {
         _player->RepopAtGraveyard();
+        if (Map* map = _player->FindMap())
+            if (InstanceMap* instanceMap = map->ToInstanceMap())
+                if (_player->GetPendingBind() == instanceMap->GetInstanceId())
+                    instanceMap->RemoveAllowedLooter(_player->GetGUID());
+    }
 
     _player->SetPendingBind(0, 0);
 }

@@ -812,6 +812,8 @@ public:
     // Permanently binds players currently in the instance, plus any extra participant GUIDs
     // (such as players who left or disconnected mid-encounter) not already permanently bound.
     void PermBindAllPlayers(GuidUnorderedSet const* extraPlayers = nullptr);
+    // Removes a player who declined or left with a pending bind from boss and chest allowed looters on this map
+    void RemoveAllowedLooter(ObjectGuid guid);
     void UnloadAll() override;
     EnterState CannotEnter(Player* player, bool loginCheck = false) override;
     void SendResetWarnings(uint32 timeLeft) const;
