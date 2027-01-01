@@ -3497,6 +3497,9 @@ bool Creature::SetSwim(bool enable)
  */
 bool Creature::CanSwim() const
 {
+    if (HasUnitFlag(UNIT_FLAG_CANNOT_SWIM))
+        return false;
+
     if (Unit::CanSwim() || (!Unit::CanSwim() && !CanFly()))
         return true;
 

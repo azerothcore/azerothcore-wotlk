@@ -559,8 +559,6 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
 
     Position const oldPos = mover->GetPosition();
 
-    mover->UpdatePosition(movementInfo.pos);
-
     if (movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
     {
         // if we boarded a transport, add us to it (generalized for both players and creatures)
@@ -616,6 +614,8 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
     }
 
     mover->m_movementInfo = movementInfo;
+
+    mover->UpdatePosition(movementInfo.pos);
 
     // Some vehicles allow the passenger to turn by himself
     if (Vehicle* vehicle = mover->GetVehicle())
@@ -920,11 +920,22 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
         }
     }
 
-    if (plrMover && ((movementInfo.flags & MOVEMENTFLAG_SWIMMING) != 0) != plrMover->IsInWater())
+    if (plrMover)
     {
-        // now client not include swimming flag in case jumping under water
-        plrMover->SetInWater(!plrMover->IsInWater() || plrMover->GetMap()->IsUnderWater(plrMover->GetPhaseMask(), movementInfo.pos.GetPositionX(),
-            movementInfo.pos.GetPositionY(), movementInfo.pos.GetPositionZ(), plrMover->GetCollisionHeight()));
+        bool const inWater = plrMover->IsInWater();
+        bool const onTransport = !movementInfo.transport.guid.IsEmpty();
+        bool swimming = movementInfo.HasMovementFlag(MOVEMENTFLAG_SWIMMING);
+        if (!swimming && !onTransport && (inWater || movementInfo.HasMovementFlag(MOVEMENTFLAG_FALLING)))
+        {
+            LiquidData const liquidData = plrMover->GetMap()->GetLiquidData(plrMover->GetPhaseMask(),
+                movementInfo.pos.GetPositionX(), movementInfo.pos.GetPositionY(), movementInfo.pos.GetPositionZ(),
+                plrMover->GetCollisionHeight(), {});
+            swimming = plrMover->IsSwimmingInClientState(movementInfo, liquidData, movementInfo.pos.GetPositionZ(),
+                onTransport, opcode != MSG_MOVE_STOP_SWIM);
+        }
+
+        if (swimming != inWater)
+            plrMover->SetInWater(swimming);
     }
 
     if (plrMover)//Hook for OnPlayerMove
