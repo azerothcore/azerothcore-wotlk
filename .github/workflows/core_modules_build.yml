@@ -65,3 +65,6 @@ jobs:
           pch: false
           maxerrors: 0
           keepgoing: true
+      - name: ccache stats
+        if: ${{ !cancelled() }}
+        run: bash apps/ci/ci-ccache-stats.sh

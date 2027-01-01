@@ -191,6 +191,10 @@ jobs:
           pch: false
           testing: false
 
+      - name: ccache stats
+        if: ${{ !cancelled() && inputs.artifact_run_id == '' }}
+        run: bash apps/ci/ci-ccache-stats.sh
+
       # linux-build only clones ac-data (DBC). Real worldserver needs maps/vmaps/mmaps.
       - name: Client-data (dispatch / no artifact)
         if: ${{ inputs.artifact_run_id == '' }}

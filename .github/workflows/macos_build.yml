@@ -55,8 +55,8 @@ jobs:
         id: build
         run: source ./apps/ci/mac/ci-compile.sh
       - name: ccache stats
-        shell: bash
-        run: ccache -s || true
+        if: ${{ !cancelled() }}
+        run: bash apps/ci/ci-ccache-stats.sh
       - name: Stop cancelled build
         if: cancelled() && github.ref == 'refs/heads/master' && steps.build.outcome != 'skipped'
         run: bash apps/ci/ci-stop-build.sh
