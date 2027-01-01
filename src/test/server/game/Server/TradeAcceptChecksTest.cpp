@@ -17,7 +17,6 @@
 
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
-#include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "ItemPackets.h"
 #include "ItemTemplate.h"
@@ -31,6 +30,7 @@
 #include "TradeData.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <cstring>
 #include <map>

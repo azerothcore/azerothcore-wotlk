@@ -20,6 +20,7 @@
 #include "BattlefieldMgr.h"
 #include "BattlefieldWG.h"
 #include "CombatAI.h"
+#include "ConditionMgr.h"
 #include "CreatureScript.h"
 #include "DBCStores.h"
 #include "GameGraveyard.h"

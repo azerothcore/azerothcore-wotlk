@@ -1018,7 +1018,7 @@ void WorldSession::HandleQueryNextMailTime(WorldPacket& /*recvData*/)
             data << float(mail->deliver_time - now);
 
             ++count;
-            if (count == 2)                                  // do not display more than 2 mails
+            if (count == 3)                                  // the client displays at most 3 senders
                 break;
         }
 

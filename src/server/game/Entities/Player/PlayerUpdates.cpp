@@ -20,6 +20,7 @@
 #include "CellImpl.h"
 #include "Channel.h"
 #include "ChannelMgr.h"
+#include "ConditionMgr.h"
 #include "DBCStores.h"
 #include "Formulas.h"
 #include "GameTime.h"

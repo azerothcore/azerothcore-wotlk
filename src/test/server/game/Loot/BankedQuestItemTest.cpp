@@ -20,7 +20,6 @@
 #include "Define.h"
 #include "Field.h"
 #include "Group.h"
-#include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
@@ -31,6 +30,7 @@
 #include "TestCreature.h"
 #include "TestPlayer.h"
 #include "WorldConfig.h"
+#include "IntegrationTestFixture.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <cstddef>

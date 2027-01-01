@@ -18,7 +18,6 @@
 #include "GameObjectAI.h"
 #include "GameObjectAIFactory.h"
 #include "GossipDef.h"
-#include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -27,6 +26,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <cstring>
 #include <iterator>

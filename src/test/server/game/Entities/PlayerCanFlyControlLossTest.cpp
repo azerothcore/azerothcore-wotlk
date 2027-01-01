@@ -17,6 +17,7 @@
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "PlayerMovementMgr.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 

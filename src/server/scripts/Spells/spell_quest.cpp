@@ -18,6 +18,7 @@
 #include "CellImpl.h"
 #include "CreatureTextMgr.h"
 #include "GridNotifiers.h"
+#include "Group.h"
 #include "MapMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -2519,7 +2520,7 @@ class spell_q4735_collect_rookery_egg : public SpellScript
 
 enum BookOfFelNames
 {
-    SPELL_METAMORPHOSIS   = 36298
+    SPELL_METAMORPHOSIS   = 37905
 };
 
 class spell_q10651_q10692_book_of_fel_names : public SpellScript

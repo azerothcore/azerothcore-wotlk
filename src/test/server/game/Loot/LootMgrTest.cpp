@@ -18,12 +18,12 @@
 #include "Define.h"
 #include "Field.h"
 #include "gtest/gtest.h"
-#include "IntegrationTestFixture.h"
 #include "LootMgr.h"
 #include "ObjectMgr.h"
 #include "QuestDef.h"
 #include "SharedDefines.h"
 #include "TestPlayer.h"
+#include "IntegrationTestFixture.h"
 #include <cstddef>
 #include <memory>
 #include <set>
