@@ -18,6 +18,7 @@
 #include "OutdoorPvPEP.h"
 #include "GameGraveyard.h"
 #include "GameObject.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "ObjectAccessor.h"
 #include "OutdoorPvPMgr.h"
