@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "AccountFlags.h"
 #include "AccountMgr.h"
 #include "ArenaSpectator.h"
 #include "ArenaTeamMgr.h"

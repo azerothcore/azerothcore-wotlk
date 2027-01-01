@@ -16,6 +16,7 @@
  */
 
 #include "AES.h"
+#include "AccountFlags.h"
 #include "AccountMgr.h"
 #include "Base32.h"
 #include "Chat.h"
