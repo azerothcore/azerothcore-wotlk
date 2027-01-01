@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_18 -> 2027_01_01_19
 --
 -- Random suffix groups 161-163 (item level 18 drops of Fenissa the Assassin and Dr. Whitherlimb)
 -- used the "(<60)" versions of "of the Moon" (79), "of the Wild" (80) and "of the Sun" (83).

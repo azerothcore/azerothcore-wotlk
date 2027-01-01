@@ -1,3 +1,16 @@
+## 18.0.0-dev.6 | Commit: [e9542231d4c9411b69271d49969d0d74f5d92422](https://github.com/azerothcore/azerothcore-wotlk/commit/e9542231d4c9411b69271d49969d0d74f5d92422)
+
+### Removed
+
+- The creature script hook `OnQuestComplete` (`CreatureScript::OnQuestComplete` and `ScriptMgr::OnQuestComplete`). The core never called it.
+
+### How to upgrade
+
+- If your own code calls `ScriptMgr::OnQuestComplete`, move what the override does into that code first.
+- Delete any override of `CreatureScript::OnQuestComplete`. The core never ran it.
+- To run code when a player turns in a quest to a creature, override `CreatureScript::OnQuestReward` instead.
+- An override without the `override` keyword still compiles, but nothing calls it.
+
 ## 18.0.0-dev.5 | Commit: [7ac90fa9dd5915ed79d042fd0b2d9b7a7b37a0cf](https://github.com/azerothcore/azerothcore-wotlk/commit/7ac90fa9dd5915ed79d042fd0b2d9b7a7b37a0cf)
 
 ### Changed
