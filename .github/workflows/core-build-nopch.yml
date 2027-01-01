@@ -63,6 +63,9 @@ jobs:
           pch: false
           # The clang-18 pch build runs the unit tests
           testing: false
+      - name: ccache stats
+        if: ${{ !cancelled() }}
+        run: bash apps/ci/ci-ccache-stats.sh
       - name: Upload server binaries for e2e
         uses: actions/upload-artifact@v7
         with:
@@ -97,6 +100,9 @@ jobs:
           CXX: ${{ matrix.compiler.CXX }}
           pch: false
           testing: ${{ matrix.testing && github.event_name != 'pull_request' }}
+      - name: ccache stats
+        if: ${{ !cancelled() }}
+        run: bash apps/ci/ci-ccache-stats.sh
 
   # PRs get clang-21 from the pch build. With the run-build label they also get
   # this one, from the next push on.
@@ -116,6 +122,9 @@ jobs:
           CXX: clang++-21
           pch: false
           testing: false
+      - name: ccache stats
+        if: ${{ !cancelled() }}
+        run: bash apps/ci/ci-ccache-stats.sh
 
   e2e:
     name: e2e ${{ inputs.scope || 'full' }}

@@ -69,3 +69,6 @@ jobs:
           CXX: ${{ matrix.compiler.CXX }}
           pch: true
           testing: ${{ matrix.testing }}
+      - name: ccache stats
+        if: ${{ !cancelled() }}
+        run: bash apps/ci/ci-ccache-stats.sh

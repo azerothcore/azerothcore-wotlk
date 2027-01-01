@@ -109,6 +109,11 @@ jobs:
           version: ${{ steps.version.outputs.version }}
           push: ${{ env.RUNNING_ON_PRIMARY_BRANCH }}
 
+      - name: ccache stats
+        if: ${{ !cancelled() && steps.build_worldserver.outcome == 'success' }}
+        continue-on-error: true
+        run: bash apps/ci/ci-docker-ccache.sh stats
+
       # master only and also for unfinished builds (see the linux-build action).
       # Needs the old ccache in the builder or a finished build, as an unfinished one
       # would otherwise replace the old ccache with a much smaller one.
