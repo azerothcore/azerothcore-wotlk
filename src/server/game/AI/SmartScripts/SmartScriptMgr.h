@@ -27,6 +27,7 @@
 #include "SpellMgr.h"
 #include "WaypointMgr.h"
 #include <limits>
+#include <string>
 
 typedef uint32 SAIBool;
 
@@ -2182,11 +2183,14 @@ private:
         return true;
     }*/
 
-    bool IsMinMaxValid(SmartScriptHolder const& e, uint32 min, uint32 max)
+    // Column name of a param of e, e.g. "action_param2". Only works by reference, so the checks below take references too.
+    static std::string GetParamName(SmartScriptHolder const& e, uint32 const& param);
+
+    bool IsMinMaxValid(SmartScriptHolder const& e, uint32 const& min, uint32 const& max)
     {
         if (max < min)
         {
-            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses min/max params wrong ({}/{}), skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), min, max);
+            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has {} set to {}, which is lower than {} ({}), skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), GetParamName(e, max), max, GetParamName(e, min), min);
             return false;
         }
         return true;
@@ -2202,76 +2206,78 @@ private:
         return true;
     }*/
 
-    bool NotNULL(SmartScriptHolder const& e, uint32 data)
+    bool NotNULL(SmartScriptHolder const& e, uint32 const& data)
     {
         if (!data)
         {
-            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} Parameter can not be nullptr, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());
+            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has {} set to 0, it must be greater than 0, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), GetParamName(e, data));
             return false;
         }
         return true;
     }
 
-    bool IsCreatureValid(SmartScriptHolder const& e, uint32 entry);
+    bool IsCreatureValid(SmartScriptHolder const& e, uint32 const& entry);
 
-    bool IsQuestValid(SmartScriptHolder const& e, uint32 entry);
+    bool IsQuestValid(SmartScriptHolder const& e, uint32 const& entry);
 
-    bool IsGameObjectValid(SmartScriptHolder const& e, uint32 entry);
+    bool IsGameObjectValid(SmartScriptHolder const& e, uint32 const& entry);
 
-    bool IsSpellValid(SmartScriptHolder const& e, uint32 entry)
+    bool IsSpellValid(SmartScriptHolder const& e, uint32 const& entry)
     {
         if (!sSpellMgr->GetSpellInfo(entry))
         {
-            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Spell entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry);
+            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Spell entry {} as {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry, GetParamName(e, entry));
             return false;
         }
         return true;
     }
 
-    bool IsItemValid(SmartScriptHolder const& e, uint32 entry)
+    bool IsItemValid(SmartScriptHolder const& e, uint32 const& entry)
     {
         if (!sItemStore.LookupEntry(entry))
         {
-            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Item entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry);
+            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Item entry {} as {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry, GetParamName(e, entry));
             return false;
         }
         return true;
     }
 
-    bool IsTextEmoteValid(SmartScriptHolder const& e, uint32 entry)
+    bool IsTextEmoteValid(SmartScriptHolder const& e, uint32 const& entry)
     {
         if (!sEmotesTextStore.LookupEntry(entry))
         {
-            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Text Emote entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry);
+            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Text Emote entry {} as {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry, GetParamName(e, entry));
             return false;
         }
         return true;
     }
 
-    bool IsEmoteValid(SmartScriptHolder const& e, uint32 entry)
+    bool IsEmoteValid(SmartScriptHolder const& e, uint32 const& entry)
     {
         if (!sEmotesStore.LookupEntry(entry))
         {
-            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Emote entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry);
+            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Emote entry {} as {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry, GetParamName(e, entry));
             return false;
         }
         return true;
     }
 
-    bool IsAreaTriggerValid(SmartScriptHolder const& e, uint32 entry);
+    bool IsAreaTriggerValid(SmartScriptHolder const& e, uint32 const& entry);
 
-    bool IsSoundValid(SmartScriptHolder const& e, uint32 entry)
+    bool IsGameEventValid(SmartScriptHolder const& e, uint32 const& id);
+
+    bool IsSoundValid(SmartScriptHolder const& e, uint32 const& entry)
     {
         if (!sSoundEntriesStore.LookupEntry(entry))
         {
-            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Sound entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry);
+            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Sound entry {} as {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry, GetParamName(e, entry));
             return false;
         }
         return true;
     }
 
-    static bool IsSAIBoolValid(SmartScriptHolder const& e, SAIBool value);
-    static bool IsTextValid(SmartScriptHolder const& e, uint32 id);
+    static bool IsSAIBoolValid(SmartScriptHolder const& e, SAIBool const& value);
+    static bool IsTextValid(SmartScriptHolder const& e, uint32 const& id);
     static bool CheckUnusedEventParams(SmartScriptHolder const& e);
     static bool CheckUnusedActionParams(SmartScriptHolder const& e);
     static bool CheckUnusedTargetParams(SmartScriptHolder const& e);
