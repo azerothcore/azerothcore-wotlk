@@ -17,6 +17,7 @@
 
 #include "CreatureScript.h"
 #include "AllCreatureScript.h"
+#include "QuestDef.h"
 #include "ScriptMgr.h"
 #include "ScriptMgrMacros.h"
 #include "ScriptedGossip.h"
@@ -198,6 +199,11 @@ CreatureScript::CreatureScript(char const* name)
     : ScriptObject(name)
 {
     ScriptRegistry<CreatureScript>::AddScript(this);
+}
+
+uint32 CreatureScript::GetDialogStatus(Player* /*player*/, Creature* /*creature*/)
+{
+    return DIALOG_STATUS_SCRIPTED_NO_STATUS;
 }
 
 template class AC_GAME_API ScriptRegistry<CreatureScript>;

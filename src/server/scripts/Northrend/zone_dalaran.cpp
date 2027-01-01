@@ -17,6 +17,7 @@
 
 #include "AreaDefines.h"
 #include "CreatureScript.h"
+#include "DatabaseEnv.h"
 #include "Mail.h"
 #include "Map.h"
 #include "MoveSplineInit.h"

@@ -17,6 +17,7 @@
 
 #include "Arena.h"
 #include "ArenaTeamMgr.h"
+#include "DatabaseEnv.h"
 #include "GroupMgr.h"
 #include "Log.h"
 #include "ObjectAccessor.h"

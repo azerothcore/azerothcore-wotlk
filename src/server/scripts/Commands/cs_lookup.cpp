@@ -19,6 +19,7 @@
 #include "Chat.h"
 #include "CommandScript.h"
 #include "DBCStores.h"
+#include "DatabaseEnv.h"
 #include "GameEventMgr.h"
 #include "Language.h"
 #include "ObjectAccessor.h"

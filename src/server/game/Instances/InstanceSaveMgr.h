@@ -19,13 +19,14 @@
 #define _INSTANCESAVEMGR_H
 
 #include "DBCEnums.h"
-#include "DatabaseEnv.h"
 #include "Define.h"
 #include "ObjectDefines.h"
 #include "ObjectGuid.h"
+#include <ctime>
 #include <list>
 #include <map>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <vector>
 

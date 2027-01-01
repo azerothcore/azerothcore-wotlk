@@ -17,6 +17,7 @@
 
 #include "GuildMgr.h"
 #include "Common.h"
+#include "DatabaseEnv.h"
 #include "Log.h"
 #include "QueryResult.h"
 #include "World.h"

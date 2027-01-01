@@ -17,6 +17,7 @@
 
 #include "Common.h"
 #include "ConditionMgr.h"
+#include "DatabaseEnv.h"
 #include "Item.h"
 #include "ItemPackets.h"
 #include "ItemRecovery.h"

@@ -26,6 +26,7 @@
 #include "Common.h"
 #include "Creature.h"
 #include "DBCStores.h"
+#include "DatabaseEnv.h"
 #include "GameGraveyard.h"
 #include "GameObject.h"
 #include "GameTime.h"

@@ -17,6 +17,7 @@
 
 #include "TransportMgr.h"
 #include "Config.h"
+#include "DatabaseEnv.h"
 #include "InstanceScript.h"
 #include "MapMgr.h"
 #include "MoveSpline.h"

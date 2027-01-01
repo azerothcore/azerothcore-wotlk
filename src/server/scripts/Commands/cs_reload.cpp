@@ -24,6 +24,7 @@
 #include "CommandScript.h"
 #include "ConditionMgr.h"
 #include "CreatureTextMgr.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameGraveyard.h"
 #include "ItemEnchantmentMgr.h"
