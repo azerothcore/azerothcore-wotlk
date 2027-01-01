@@ -20,16 +20,23 @@
 #include "CellImpl.h"
 #include "Chat.h"
 #include "CombatAI.h"
+#include "Creature.h"
 #include "CreatureScript.h"
 #include "CreatureTextMgr.h"
 #include "DBCStores.h"
 #include "GameEventMgr.h"
+#include "GameObject.h"
 #include "GameTime.h"
+#include "GossipDef.h"
 #include "GridNotifiers.h"
+#include "Map.h"
+#include "Object.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "PassiveAI.h"
 #include "Pet.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
@@ -38,17 +45,12 @@
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "TaskScheduler.h"
+#include "Unit.h"
 #include "WaypointMgr.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldState.h"
 #include "WorldStateDefines.h"
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 enum elderClearwater
 {
