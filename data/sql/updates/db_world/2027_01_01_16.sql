@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_15 -> 2027_01_01_16
 -- Adds S7 off piece vendors to creature table, and then adds them to S7 event.
 DELETE FROM `creature` WHERE (`guid` IN (208513, 208514, 208515, 208516) AND `id` IN (34037, 34059, 34074, 34077));
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
