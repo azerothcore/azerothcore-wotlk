@@ -1,3 +1,23 @@
+## 18.0.0-dev.7 | Commit: [e953c082b4e5ea02651c673673e5150d25daf64b](https://github.com/azerothcore/azerothcore-wotlk/commit/e953c082b4e5ea02651c673673e5150d25daf64b)
+
+### Changed
+
+- The loot table classes moved from `LootMgr.h` to the new header `LootStore.h`: `LootStore`, `LootTemplate`, `LootTemplateMap`, `LootIdSet`, the `LootTemplates_*` stores, the `LoadLootTemplates_*()` functions and `LoadLootTables()`. Their names and behavior are unchanged.
+- `LootMgr.h` does not include `LootStore.h`. It keeps `LootStoreItem`, `LootStoreItemList`, `LootItem`, `Loot` and the loot enums.
+
+### How to upgrade
+
+- If a file uses one of the moved names, add `#include "LootStore.h"`. It includes `LootMgr.h` too.
+- A script hook that only takes a `LootStore const&` or a `LootTemplate const*` and does not use it needs no change.
+- To support older cores as well, guard the include:
+
+```cpp
+#include "LootMgr.h"
+#if __has_include("LootStore.h")
+#include "LootStore.h"
+#endif
+```
+
 ## 18.0.0-dev.6 | Commit: [e9542231d4c9411b69271d49969d0d74f5d92422](https://github.com/azerothcore/azerothcore-wotlk/commit/e9542231d4c9411b69271d49969d0d74f5d92422)
 
 ### Removed
