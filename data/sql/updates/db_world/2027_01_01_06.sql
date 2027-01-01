@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_05 -> 2027_01_01_06
 --
 -- 7th Legion Cleric and Thel'zan the Duskbringer stood still when a cast failed, for example while silenced.
 -- SMARTCAST_COMBAT_MOVE (64) on their main spell makes them close to melee when that spell is silenced, interrupted or

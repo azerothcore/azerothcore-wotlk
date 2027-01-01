@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_08 -> 2027_01_01_09
 -- Hidden Shrine (19024): summon six temporary wisps when 'Raene's Cleansing' (1028) is turned in
 DELETE FROM `gameobject_summon_groups` WHERE `summonerId` = 19024 AND `summonerType` = 1;
 INSERT INTO `gameobject_summon_groups` (`summonerId`, `summonerType`, `groupId`, `entry`, `position_x`, `position_y`, `position_z`, `orientation`, `rotation0`, `rotation1`, `rotation2`, `rotation3`, `respawnTime`, `Comment`) VALUES
