@@ -18,11 +18,15 @@
 #ifndef ACORE_GRIDNOTIFIERSIMPL_H
 #define ACORE_GRIDNOTIFIERSIMPL_H
 
+#include "Common.h"
 #include "Corpse.h"
+#include "Define.h"
 #include "GridNotifiers.h"
 #include "Object.h"
 #include "Player.h"
 #include "WorldPacket.h"
+#include <cstddef>
+#include <vector>
 
 template<class T>
 inline void Acore::VisibleNotifier::Visit(std::vector<T>& m)

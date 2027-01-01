@@ -18,6 +18,7 @@
 #ifndef ACORE_GRIDNOTIFIERS_H
 #define ACORE_GRIDNOTIFIERS_H
 
+#include "Common.h"
 #include "Corpse.h"
 #include "CreatureAI.h"
 #include "Define.h"
