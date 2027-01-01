@@ -2781,10 +2781,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (Creature* creature = target->ToCreature())
                 {
-                    if (e.action.timedFlee.clearTarget)
-                        creature->ClearTarget(); // the client turns a standing creature to its target
-
-                    creature->GetMotionMaster()->MoveFleeing(me, e.action.timedFlee.fleeTime);
+                    creature->ClearTarget(); // the client turns a standing creature to its target
+                    creature->GetMotionMaster()->MoveFleeing(me, e.action.flee.withEmote);
                 }
             }
 
