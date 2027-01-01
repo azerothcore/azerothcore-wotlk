@@ -20,6 +20,7 @@
 */
 
 #include "WorldSession.h"
+#include "AccountFlags.h"
 #include "AccountMgr.h"
 #include "AddonMgr.h"
 #include "BanMgr.h"
