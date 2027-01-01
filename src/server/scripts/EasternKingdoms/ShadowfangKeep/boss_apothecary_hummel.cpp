@@ -16,9 +16,10 @@
  */
 
 #include "CreatureScript.h"
-#include "GridNotifiersImpl.h"
+#include "GridNotifiers.h"
 #include "Group.h"
 #include "LFGMgr.h"
+#include "Object.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"

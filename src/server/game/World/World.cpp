@@ -50,7 +50,6 @@
 #include "GameGraveyard.h"
 #include "GameTime.h"
 #include "GitRevision.h"
-#include "GridNotifiersImpl.h"
 #include "GroupMgr.h"
 #include "GuildMgr.h"
 #include "IPLocation.h"
