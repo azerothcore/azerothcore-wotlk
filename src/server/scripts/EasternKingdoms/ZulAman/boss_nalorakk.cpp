@@ -16,10 +16,12 @@
  */
 
 #include "CellImpl.h"
+#include "Creature.h"
 #include "CreatureScript.h"
 #include "GridNotifiers.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "Unit.h"
 #include "zulaman.h"
 
 enum Spells
