@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_00 -> 2027_01_01_01
 -- New Year's Eve: party and quests run all day
 UPDATE `game_event` SET `start_time` = '2026-12-31 06:00:00', `length` = 1440 WHERE `eventEntry` = 6;
 
