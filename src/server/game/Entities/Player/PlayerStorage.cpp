@@ -30,6 +30,7 @@
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
+#include "Define.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
@@ -73,6 +74,7 @@
 #include "Unit.h"
 #include "UnitDefines.h"
 #include "UpdateFieldFlags.h"
+#include "UpdateFields.h"
 #include "Util.h"
 #include "World.h"
 #include "WorldConfig.h"
@@ -3007,7 +3009,12 @@ void Player::SetVisibleItemSlot(uint8 slot, Item* pItem)
 {
     if (pItem)
     {
-        SetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + (slot * 2), pItem->GetEntry());
+        // A negative entry marks the item as broken, the client then shows no weapon or shield model
+        int32 entry = pItem->GetEntry();
+        if (pItem->IsBroken())
+            entry = -entry;
+
+        SetInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + (slot * 2), entry);
         SetUInt16Value(PLAYER_VISIBLE_ITEM_1_ENCHANTMENT + (slot * 2), 0, pItem->GetEnchantmentId(PERM_ENCHANTMENT_SLOT));
         SetUInt16Value(PLAYER_VISIBLE_ITEM_1_ENCHANTMENT + (slot * 2), 1, pItem->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT));
     }

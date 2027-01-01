@@ -4568,7 +4568,7 @@ Corpse* Player::CreateCorpse()
     uint32 _cfi;
     for (uint8 i = 0; i < EQUIPMENT_SLOT_END; i++)
     {
-        if (m_items[i])
+        if (m_items[i] && !m_items[i]->IsBroken())
         {
             iDisplayID = m_items[i]->GetTemplate()->DisplayInfoID;
             iIventoryType = m_items[i]->GetTemplate()->InventoryType;
@@ -4720,15 +4720,21 @@ void Player::DurabilityPointsLoss(Item* item, int32 points)
 
     if (pOldDurability != pNewDurability)
     {
+        // A new item that is not stored yet also reports the head slot.
+        bool const equipped = item->IsEquipped() && m_items[item->GetSlot()] == item;
+
         // modify item stats _before_ Durability set to 0 to pass _ApplyItemMods internal check
-        if (pNewDurability == 0 && pOldDurability > 0 && item->IsEquipped())
+        if (pNewDurability == 0 && pOldDurability > 0 && equipped)
             _ApplyItemMods(item, item->GetSlot(), false);
 
         item->SetUInt32Value(ITEM_FIELD_DURABILITY, pNewDurability);
 
         // modify item stats _after_ restore durability to pass _ApplyItemMods internal check
-        if (pNewDurability > 0 && pOldDurability == 0 && item->IsEquipped())
+        if (pNewDurability > 0 && pOldDurability == 0 && equipped)
             _ApplyItemMods(item, item->GetSlot(), true);
+
+        if ((!pNewDurability || !pOldDurability) && equipped)
+            SetVisibleItemSlot(item->GetSlot(), item);
 
         item->SetState(ITEM_CHANGED, this);
     }
@@ -4870,7 +4876,11 @@ uint32 Player::_DurabilityRepair(uint16 pos, bool cost, float discountMod, bool 
 
     // reapply mods for total broken and repaired item if equipped
     if (IsEquipmentPos(pos) && !curDurability)
+    {
         _ApplyItemMods(item, pos & 255, true);
+        SetVisibleItemSlot(pos & 255, item);
+    }
+
     return TotalCost;
 }
 
@@ -15432,9 +15442,12 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
     auto formatEquipmentCache = [&]() -> std::string_view
     {
         buf.clear();
-        // cache equipment...
-        for (uint32 i = 0; i < EQUIPMENT_SLOT_END * 2; ++i)
-            appendUInt32(GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + i));
+        // cache equipment... (the entry of a broken item is negative, the character list needs the plain one)
+        for (uint32 i = 0; i < EQUIPMENT_SLOT_END; ++i)
+        {
+            appendUInt32(std::abs(GetInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + i * 2)));
+            appendUInt32(GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENCHANTMENT + i * 2));
+        }
 
         // ...and bags for enum opcode
         for (uint32 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
