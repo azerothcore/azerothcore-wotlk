@@ -92,8 +92,8 @@ public:
     virtual void OnBattlefieldBeforeInvitePlayerToWar(Battlefield* /*bf*/, Player* /*player*/) { }
 
     /**
-     * @brief Called in EndBattle() after OnBattleEnd() completes, before the timer is reset.
-     * All core PlayersInWar/InvitedPlayers structures have already been cleared.
+     * @brief Called in EndBattle() before OnBattleEnd(), while PlayersInWar and
+     * InvitedPlayers are still populated.
      * Modules that maintain their own per-war player tracking should use this hook
      * to perform end-of-war cleanup (e.g. restoring cross-faction disguises).
      *
@@ -117,6 +117,8 @@ public:
      * @brief Called at the end of StartBattle(), once the war is active and fully set up.
      * Players have only been invited at this point, so PlayersInWar is still empty;
      * use OnBattlefieldPlayerJoinWar to act on each player joining the war.
+     * Not called when a war is skipped (battlefield disabled or too many sessions),
+     * although OnBattlefieldWarEnd still is.
      *
      * @param bf The Battlefield instance
      */
