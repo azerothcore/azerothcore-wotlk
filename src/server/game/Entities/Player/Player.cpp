@@ -9554,7 +9554,8 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
         pet->AddObjectToRemoveList();
         pet->m_removed = true;
 
-        if (pet->isControlled())
+        // The bar of a charmed unit stays
+        if (pet->isControlled() && !GetCharmGUID())
         {
             WorldPacket data(SMSG_PET_SPELLS, 8);
             data << uint64(0);
@@ -9924,6 +9925,10 @@ bool Player::IsChatFiltered(std::string_view text)
 
 void Player::PetSpellInitialize()
 {
+    // The client has one bar for both, the bar of a charmed unit stays until the charm ends
+    if (GetCharmGUID())
+        return;
+
     Pet* pet = GetPet();
 
     if (!pet)
@@ -9967,8 +9972,7 @@ void Player::PetSpellInitialize()
 
     std::as_const(*pet).GetSpellHistory()->WritePacket<Pet>(data);
 
-    if (!GetCharmGUID())
-        SendPetGUIDs();
+    SendPetGUIDs();
 
     SendDirectMessage(&data);
 }

@@ -649,3 +649,19 @@ TEST_F(CharmBarTest, RemoveCharmedByRestoresGuardianBarWhenGuardianRemains)
     EXPECT_EQ(bar.Guid, guardian->GetGUID().GetRawValue());
     EXPECT_EQ(bar.Duration, TEST_SUMMON_DURATION_MS);
 }
+
+// A pet that finishes loading during a possession, for example after the dismount, does not replace the possess bar
+// cppcheck-suppress syntaxError
+TEST_F(CharmBarTest, PetBarIsNotSentWhileAnotherUnitIsCharmed)
+{
+    TestCharmPet* pet = SpawnPet(90727, TEST_PET_ENTRY);
+    Controller->SetGuidValue(UNIT_FIELD_CHARM, Charm->GetGUID());
+
+    CharmBarCapture::Sent.clear();
+    Controller->PetSpellInitialize();
+    EXPECT_TRUE(CharmBarCapture::Sent.empty());
+
+    Controller->SetGuidValue(UNIT_FIELD_CHARM, ObjectGuid::Empty);
+    Controller->PetSpellInitialize();
+    EXPECT_EQ(ReadBar().Guid, pet->GetGUID().GetRawValue());
+}

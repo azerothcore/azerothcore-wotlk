@@ -2794,8 +2794,16 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_DISMOUNT:
         {
             for (WorldObject* const target : targets)
-                if (IsUnit(target))
-                    target->ToUnit()->Dismount();
+            {
+                if (!IsUnit(target))
+                    continue;
+
+                // The mount of a player is an aura, Dismount() alone leaves its speed and icon
+                if (IsPlayer(target))
+                    target->ToPlayer()->RemoveAurasByType(SPELL_AURA_MOUNTED);
+
+                target->ToUnit()->Dismount();
+            }
             break;
         }
         case SMART_ACTION_SET_HOVER:

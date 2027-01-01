@@ -257,6 +257,23 @@ TEST_F(PetAbandonTest, OwnerAbandonsOwnHunterPet)
     }
 }
 
+// Without the pet the bar still shows the charmed unit, an empty bar would take away its spells
+// cppcheck-suppress syntaxError
+TEST_F(PetAbandonTest, RemovedPetDoesNotClearTheBarOfACharmedUnit)
+{
+    TestCreature* charm = CreateTestCreature(43, 43, TEST_FACTION_HOSTILE_TO_MONSTERS);
+    Owner->SetCharm(charm, true);
+    PetSpellsCapture::Sent.clear();
+
+    SendAbandon(Owner, HunterPet->GetGUID());
+
+    EXPECT_TRUE(HunterPet->m_removed);
+    EXPECT_EQ(Owner->GetCharmGUID(), charm->GetGUID());
+    EXPECT_TRUE(PetSpellsCapture::Sent.empty());
+
+    Owner->SetCharm(charm, false);
+}
+
 // cppcheck-suppress syntaxError
 TEST_F(PetAbandonTest, RenameWithAWrongDeclinedFormChangesNothing)
 {
