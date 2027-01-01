@@ -18,6 +18,7 @@
 #include "AreaDefines.h"
 #include "CombatAI.h"
 #include "CreatureScript.h"
+#include "DBCStores.h"
 #include "MoveSpline.h"
 #include "ObjectMgr.h"
 #include "Player.h"

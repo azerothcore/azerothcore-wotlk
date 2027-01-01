@@ -15,7 +15,6 @@
 
 #include "DBCStores.h"
 #include "GameObject.h"
-#include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -23,6 +22,7 @@
 #include "ScriptDefines/AllGameObjectScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <cstring>
 #include <iterator>

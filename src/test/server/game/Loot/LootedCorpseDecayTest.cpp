@@ -20,7 +20,6 @@
 #include "GameTime.h"
 #include "Group.h"
 #include "GroupMgr.h"
-#include "IntegrationTestFixture.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -36,6 +35,7 @@
 #include "WorldConfig.h"
 #include "WorldMock.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <ctime>

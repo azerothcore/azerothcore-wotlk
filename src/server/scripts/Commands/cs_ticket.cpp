@@ -18,6 +18,7 @@
 #include "AccountMgr.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "Language.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RBAC.h"

@@ -31,10 +31,10 @@
 #include "QuestDef.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
+#include "TestPlayer.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
-#include "TestPlayer.h"
 #include <algorithm>
 #include <cstddef>
 #include <utility>

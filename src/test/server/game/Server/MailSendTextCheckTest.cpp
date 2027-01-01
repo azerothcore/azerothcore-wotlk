@@ -19,7 +19,6 @@
 #include "Creature.h"
 #include "DatabaseEnv.h"
 #include "Define.h"
-#include "IntegrationTestFixture.h"
 #include "Mail.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -33,6 +32,7 @@
 #include "UpdateFields.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <gtest/gtest.h>
 #include <string>
 #include <vector>

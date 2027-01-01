@@ -21,6 +21,7 @@
 #include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "GitRevision.h"
+#include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
 #include "ModuleMgr.h"

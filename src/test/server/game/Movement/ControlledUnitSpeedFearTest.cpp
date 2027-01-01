@@ -16,6 +16,7 @@
  */
 
 // Game headers first: IntegrationTestFixture.h pulls in using namespace testing
+#include "DBCStores.h"
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
 #include "MoveSpline.h"
@@ -29,10 +30,10 @@
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
 #include "SpellAuras.h"
+#include "SpellInfoTestHelper.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
-#include "SpellInfoTestHelper.h"
 #include "gtest/gtest.h"
 #include <cstddef>
 #include <memory>

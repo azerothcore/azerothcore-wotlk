@@ -40,6 +40,7 @@
 #include "GameEventMgr.h"
 #include "GameGraveyard.h"
 #include "GameTime.h"
+#include "Language.h"
 #include "Map.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"

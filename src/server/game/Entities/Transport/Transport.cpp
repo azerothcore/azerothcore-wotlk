@@ -23,6 +23,7 @@
 #include "DBCStores.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
+#include "GridNotifiers.h"
 #include "MapMgr.h"
 #include "MapReference.h"
 #include "ObjectMgr.h"
@@ -775,6 +776,25 @@ void MotionTransport::UpdatePassengerPositions(PassengerSet& passengers)
                 break;
         }
     }
+}
+
+void MotionTransport::SendMessageToSet(WorldPacket const* data, bool self) const
+{
+    if (IsInWorld())
+        SendMessageToSetInRange(data, GetVisibilityRange(), self);
+}
+
+void MotionTransport::SendMessageToSetInRange(WorldPacket const* data, float dist, bool /*self*/) const
+{
+    Acore::MessageDistDeliverer notifier(this, data, dist);
+    Cell::VisitObjects(this, notifier, dist);
+}
+
+void MotionTransport::SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const
+{
+    float const range = GetVisibilityRange();
+    Acore::MessageDistDeliverer notifier(this, data, range, Acore::TeamFilter::All, skipped_rcvr);
+    Cell::VisitObjects(this, notifier, range);
 }
 
 void MotionTransport::DoEventIfAny(KeyFrame const& node, bool departure)

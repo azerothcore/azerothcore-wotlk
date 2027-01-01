@@ -18,6 +18,8 @@
 #ifndef __ACORE_LANGUAGE_H
 #define __ACORE_LANGUAGE_H
 
+#include "Define.h"
+
 enum BroadcastTextIds
 {
     BROADCAST_TEXT_ACHIEVEMENT_EARNED   = 29245,
@@ -25,7 +27,7 @@ enum BroadcastTextIds
     BROADCAST_TEXT_FLEE_FOR_ASSIST      = 1150
 };
 
-enum AcoreStrings
+enum AcoreStrings : uint32
 {
     // for chat commands
     LANG_SELECT_CHAR_OR_CREATURE        = 1,

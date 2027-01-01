@@ -16,12 +16,12 @@
  */
 
 #include "CharacterCache.h"
-#include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
+#include "IntegrationTestFixture.h"
 #include <string>
 #include <vector>
 

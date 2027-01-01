@@ -4915,6 +4915,33 @@ void Unit::ProcessPositionDataChanged(PositionFullTerrainStatus const& data)
     ProcessTerrainStatusUpdate();
 }
 
+bool Unit::IsDeepEnoughToSwim(LiquidData const& liquidData, float z) const
+{
+    return (liquidData.Status & MAP_LIQUID_STATUS_SWIMMING)
+        && (liquidData.Level - z) > GetCollisionHeight() * 0.75f;
+}
+
+bool Unit::IsSwimmingInClientState(MovementInfo const& movementInfo, LiquidData const& liquidData, float z,
+    bool onTransport, bool allowFallingFromWater /*= true*/) const
+{
+    if (movementInfo.HasMovementFlag(MOVEMENTFLAG_SWIMMING))
+        return true;
+
+    if (!onTransport && CanSwim())
+    {
+        if (IsDeepEnoughToSwim(liquidData, z))
+            return true;
+
+        // Underwater jumps and knockbacks clear MOVEFLAG_SWIMMING while falling. The client keeps
+        // its swim state from the liquid depth, so keep the previous state when there is no liquid data.
+        if (allowFallingFromWater && liquidData.Status == LIQUID_MAP_NO_WATER && IsInWater()
+            && movementInfo.HasMovementFlag(MOVEMENTFLAG_FALLING))
+            return true;
+    }
+
+    return false;
+}
+
 void Unit::ProcessTerrainStatusUpdate()
 {
     if (IsCreature())
@@ -4925,8 +4952,10 @@ void Unit::ProcessTerrainStatusUpdate()
 
     LiquidData const& liquidData = GetLiquidData();
 
-    // remove appropriate auras if we are swimming/not swimming respectively - exact mirror of client logic
-    if (liquidData.Status & MAP_LIQUID_STATUS_SWIMMING && (liquidData.Level - GetPositionZ()) > GetCollisionHeight() * 0.75f) // Shallow water at ~75% of collision height)
+    bool const swimming = IsSwimmingInClientState(m_movementInfo, liquidData, GetPositionZ(), !GetTransGUID().IsEmpty());
+
+    // remove appropriate auras if we are swimming/not swimming respectively
+    if (swimming)
         RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_NOT_ABOVEWATER);
     else
         RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_NOT_UNDERWATER);

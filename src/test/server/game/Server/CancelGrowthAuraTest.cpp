@@ -18,7 +18,6 @@
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "Define.h"
-#include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
@@ -31,6 +30,7 @@
 #include "Unit.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <gtest/gtest.h>
 #include <memory>
 #include <utility>

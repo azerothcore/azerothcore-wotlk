@@ -34,6 +34,7 @@
 #include "GroupMgr.h"
 #include "GuildMgr.h"
 #include "ItemEnchantmentMgr.h"
+#include "Language.h"
 #include "LFGMgr.h"
 #include "Log.h"
 #include "MapMgr.h"
