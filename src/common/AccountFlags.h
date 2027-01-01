@@ -74,8 +74,8 @@ constexpr uint32 ACCOUNT_FLAGS_ALL =
 
 struct AccountFlagName
 {
-    char const* full;
-    char const* shortName;
+    char const* Full;
+    char const* ShortName;
 };
 
 AC_COMMON_API extern AccountFlagName const accountFlagNames[MAX_ACCOUNT_FLAG];
