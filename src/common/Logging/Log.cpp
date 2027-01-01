@@ -148,7 +148,7 @@ void Log::CreateLoggerFromConfig(std::string const& appenderName)
 
     if (tokens.size() != 2)
     {
-        fmt::print(stderr, "Log::CreateLoggerFromConfig: Wrong config option Logger.%s=%s\n", name, options);
+        fmt::print(stderr, "Log::CreateLoggerFromConfig: Wrong config option Logger.{}={}\n", name, options);
         return;
     }
 

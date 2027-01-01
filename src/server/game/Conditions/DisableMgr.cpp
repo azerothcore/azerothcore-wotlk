@@ -103,7 +103,7 @@ void DisableMgr::AddDisable(DisableType type, uint32 entry, uint8 flags, std::st
 {
     if (type >= MAX_DISABLE_TYPES)
     {
-        LOG_ERROR("disables", "AddDisable: Invalid type {} specified for entry {}, skipped.", type);
+        LOG_ERROR("disables", "AddDisable: Invalid type {} specified for entry {}, skipped.", type, entry);
         return;
     }
 

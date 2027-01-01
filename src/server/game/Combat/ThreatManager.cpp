@@ -262,9 +262,9 @@ ThreatManager::ThreatManager(Unit* owner) : _owner(owner), _currentVictimRef(nul
 
 ThreatManager::~ThreatManager()
 {
-    ASSERT(!_threatList || _threatList->Entries.empty(), "ThreatManager::~ThreatManager - %s: we still have %zu things threatening us, one of them is %s.", _owner->GetGUID().ToString().c_str(), _threatList->Entries.size(), _threatList->Entries.begin()->first.ToString().c_str());
-    ASSERT(!_threatList || _threatList->Sorted.empty(), "ThreatManager::~ThreatManager - %s: we still have %zu things threatening us, one of them is %s.", _owner->GetGUID().ToString().c_str(), _threatList->Sorted.size(), (*_threatList->Sorted.begin())->GetVictim()->GetGUID().ToString().c_str());
-    ASSERT(!_threatenedByMe || _threatenedByMe->empty(), "ThreatManager::~ThreatManager - %s: we are still threatening %zu things, one of them is %s.", _owner->GetGUID().ToString().c_str(), _threatenedByMe->size(), _threatenedByMe->begin()->first.ToString().c_str());
+    ASSERT(!_threatList || _threatList->Entries.empty(), "ThreatManager::~ThreatManager - {}: we still have {} things threatening us, one of them is {}.", _owner->GetGUID().ToString().c_str(), _threatList->Entries.size(), _threatList->Entries.begin()->first.ToString().c_str());
+    ASSERT(!_threatList || _threatList->Sorted.empty(), "ThreatManager::~ThreatManager - {}: we still have {} things threatening us, one of them is {}.", _owner->GetGUID().ToString().c_str(), _threatList->Sorted.size(), (*_threatList->Sorted.begin())->GetVictim()->GetGUID().ToString().c_str());
+    ASSERT(!_threatenedByMe || _threatenedByMe->empty(), "ThreatManager::~ThreatManager - {}: we are still threatening {} things, one of them is {}.", _owner->GetGUID().ToString().c_str(), _threatenedByMe->size(), _threatenedByMe->begin()->first.ToString().c_str());
 }
 
 void ThreatManager::Initialize()
@@ -1165,7 +1165,7 @@ void ThreatManager::PutThreatListRef(ObjectGuid const& guid, ThreatReference* re
         _threatList = std::make_unique<ThreatListState>();
 
     auto& inMap = _threatList->Entries[guid];
-    ASSERT(!inMap, "Duplicate threat reference at %p being inserted on %s for %s - memory leak!", (void*)ref, _owner->GetGUID().ToString().c_str(), guid.ToString().c_str());
+    ASSERT(!inMap, "Duplicate threat reference at {} being inserted on {} for {} - memory leak!", (void*)ref, _owner->GetGUID().ToString().c_str(), guid.ToString().c_str());
     inMap = ref;
     static_cast<ThreatReferenceImpl*>(ref)->_handle = _threatList->Sorted.push(ref);
 }
@@ -1199,7 +1199,7 @@ void ThreatManager::PutThreatenedByMeRef(ObjectGuid const& guid, ThreatReference
         _threatenedByMe = std::make_unique<ThreatenedByMeMap>();
 
     auto& inMap = (*_threatenedByMe)[guid];
-    ASSERT(!inMap, "Duplicate threatened-by-me reference at %p being inserted on %s for %s - memory leak!", (void*)ref, _owner->GetGUID().ToString().c_str(), guid.ToString().c_str());
+    ASSERT(!inMap, "Duplicate threatened-by-me reference at {} being inserted on {} for {} - memory leak!", (void*)ref, _owner->GetGUID().ToString().c_str(), guid.ToString().c_str());
     inMap = ref;
 }
 
