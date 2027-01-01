@@ -1,3 +1,4 @@
+-- DB update 2026_12_31_23 -> 2027_01_01_00
 -- Kill credit for a single player and boat docking bells. No quest uses the credit of 13584, so it is only deleted
 DELETE FROM `event_scripts` WHERE `id` IN (11424, 11674, 11675, 12650, 13584, 16398, 16522, 16929, 17084, 17364, 19030, 19031, 19032, 19033, 19123, 19124);
 
