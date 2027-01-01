@@ -711,6 +711,7 @@ public:
     void SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff,
         uint32 item_template, int32 randomPropertyId = 0);
     void SendAuctionOwnerNotification(AuctionEntry* auction, bool isLiveBid = false);
+    void SendAuctionRemovedNotification(AuctionEntry const* auction);
 
     //Item Enchantment
     void SendEnchantmentLog(ObjectGuid target, ObjectGuid caster, uint32 itemId, uint32 enchantId);
