@@ -1,3 +1,23 @@
+## 18.0.0-dev.5 | Commit: [7ac90fa9dd5915ed79d042fd0b2d9b7a7b37a0cf](https://github.com/azerothcore/azerothcore-wotlk/commit/7ac90fa9dd5915ed79d042fd0b2d9b7a7b37a0cf)
+
+### Changed
+
+The account flags moved from `Common.h` to the new header `AccountFlags.h`. Values and types are unchanged:
+
+- `AccountFlag` and its `ACCOUNT_FLAG_*` values
+- `ACCOUNT_FLAGS_ALL`
+- `MAX_ACCOUNT_FLAG`
+- `AccountFlagName` and `accountFlagNames`
+
+The members of `AccountFlagName` are renamed.
+
+### How to upgrade
+
+- If a file uses one of these names and no longer compiles, add `#include "AccountFlags.h"` to it.
+  `Common.h` does not include the new header.
+- `AccountFlagName::full` → `AccountFlagName::Full`
+- `AccountFlagName::shortName` → `AccountFlagName::ShortName`
+
 ## 18.0.0-dev.4 | Commit: [baa1b24d5351d9ecc70c76a00b27b5717a7c42d8](https://github.com/azerothcore/azerothcore-wotlk/commit/baa1b24d5351d9ecc70c76a00b27b5717a7c42d8)
 
 ### Changed
