@@ -45,7 +45,8 @@ git clone --depth=1 --branch=master https://github.com/azerothcore/mod-ale modul
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-emblem-transfer modules/mod-emblem-transfer
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-fireworks-on-level modules/mod-fireworks-on-level
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-gain-honor-guard modules/mod-gain-honor-guard
-git clone --depth=1 --branch=main   https://github.com/azerothcore/mod-global-chat modules/mod-global-chat
+# Disabled as it clashes with mod-world-chat commands .chat, the modules are basically the same, but mod-world-chat is further in development.
+# git clone --depth=1 --branch=main   https://github.com/azerothcore/mod-global-chat modules/mod-global-chat
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-guild-zone-system modules/mod-guild-zone-system
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-guildhouse modules/mod-guildhouse
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-individual-xp modules/mod-individual-xp
@@ -117,6 +118,5 @@ git clone --depth=1 --branch=master https://github.com/azerothcore/mod-transmog 
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-weapon-visual modules/mod-weapon-visual
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-weekend-xp modules/mod-weekend-xp
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-who-logged modules/mod-who-logged
-# NOTE: disabled because it registers the same .chat command as mod-global-chat
-# git clone --depth=1 --branch=master https://github.com/azerothcore/mod-world-chat modules/mod-world-chat
+git clone --depth=1 --branch=master https://github.com/azerothcore/mod-world-chat modules/mod-world-chat
 git clone --depth=1 --branch=master https://github.com/azerothcore/mod-zone-difficulty modules/mod-zone-difficulty
