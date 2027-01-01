@@ -71,3 +71,8 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 (112299, 28844, 571, 0, 0, 1, 1, 1, 6432.412, -2301.0657, 293.36414, 3.5282674, 300, 10, 0, 10635, 0, 1, 0, 0, 0, '', 71317, 2, NULL),
 (112303, 28844, 571, 0, 0, 1, 1, 1, 6445.9688, -2293.8723, 293.16092, 3.6881866, 300, 10, 0, 10635, 0, 1, 0, 0, 0, '', 71317, 2, NULL),
 (112304, 28844, 571, 0, 0, 1, 1, 1, 6418.794, -2287.2986, 290.23248, 0.7626278, 300, 10, 0, 10635, 0, 1, 0, 0, 0, '', 71317, 2, NULL);
+
+-- Burst at the Seams (52510) skips the permanently dead ones
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 13 AND `SourceGroup` = 2 AND `SourceEntry` = 52510 AND `SourceId` = 0 AND `ElseGroup` = 0 AND `ConditionTypeOrReference` = 1 AND `ConditionTarget` = 0 AND `ConditionValue1` = 29266 AND `ConditionValue2` = 0 AND `ConditionValue3` = 0;
+INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
+(13, 2, 52510, 0, 0, 1, 0, 29266, 0, 0, 1, 0, 0, '', 'Spell Burst at the Seams does not target units with Permanent Feign Death');
