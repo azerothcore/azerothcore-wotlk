@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_17 -> 2027_01_01_18
 -- turn the celebrant into the matching costume creature
 UPDATE `spell_dbc` SET `Effect_1` = 6, `ImplicitTargetA_1` = 1, `EffectAura_1` = 56, `EffectMiscValue_1` = 25868 WHERE `ID` = 46248; -- Blood Elf
 UPDATE `spell_dbc` SET `Effect_1` = 6, `ImplicitTargetA_1` = 1, `EffectAura_1` = 56, `EffectMiscValue_1` = 25869 WHERE `ID` = 46249; -- Draenei
