@@ -17,9 +17,11 @@
 
 #include "OutdoorPvPNA.h"
 #include "AreaDefines.h"
+#include "CellImpl.h"
 #include "CreatureScript.h"
 #include "GameGraveyard.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "MapMgr.h"
 #include "ObjectMgr.h"

@@ -16,6 +16,7 @@
  */
 
 #include "ServerMailMgr.h"
+#include "AccountFlags.h"
 #include "AccountMgr.h"
 #include "AchievementMgr.h"
 #include "Common.h"

@@ -20,6 +20,7 @@
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"
