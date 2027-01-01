@@ -1057,8 +1057,8 @@ public:
                 else if (ref->IsSuppressed())
                     stateStr = "[suppressed] ";
 
-                handler->PSendSysMessage("   {}.   {}{}   ({})  - threat {}", ++count, stateStr,
-                    owner->GetName(), owner->GetGUID().ToString(), ref->GetThreat());
+                handler->PSendSysMessage("   {}.   {}{}   ({}, SpawnID {})  - threat {}", ++count, stateStr,
+                    owner->GetName(), owner->GetGUID().ToString(), owner->GetSpawnId(), ref->GetThreat());
             }
             else
             {
@@ -1074,8 +1074,8 @@ public:
         for (auto const& ref : target->GetCombatManager().GetPvECombatRefs())
         {
             Unit* unit = ref.second->GetOther(target);
-            handler->PSendSysMessage("   [PvE] {} ({}) Entry: {}", unit->GetName(), unit->GetGUID().ToString(),
-                unit->IsCreature() ? unit->ToCreature()->GetEntry() : 0);
+            handler->PSendSysMessage("   [PvE] {} ({}, SpawnID {}) Entry: {}", unit->GetName(), unit->GetGUID().ToString(),
+                unit->IsCreature() ? unit->ToCreature()->GetSpawnId() : 0, unit->IsCreature() ? unit->ToCreature()->GetEntry() : 0);
         }
         for (auto const& ref : target->GetCombatManager().GetPvPCombatRefs())
         {
