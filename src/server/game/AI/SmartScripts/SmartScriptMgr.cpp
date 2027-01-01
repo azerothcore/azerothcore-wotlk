@@ -876,7 +876,7 @@ bool SmartAIMgr::CheckUnusedActionParams(SmartScriptHolder const& e)
             case SMART_ACTION_FAIL_QUEST: return sizeof(SmartAction::quest);
             case SMART_ACTION_OFFER_QUEST: return sizeof(SmartAction::questOffer);
             case SMART_ACTION_SET_REACT_STATE: return sizeof(SmartAction::react);
-            case SMART_ACTION_ACTIVATE_GOBJECT: return NO_PARAMS;
+            case SMART_ACTION_ACTIVATE_GOBJECT: return sizeof(SmartAction::activateObject);
             case SMART_ACTION_RANDOM_EMOTE: return sizeof(SmartAction::randomEmote);
             case SMART_ACTION_CAST: return sizeof(SmartAction::cast);
             case SMART_ACTION_SUMMON_CREATURE: return sizeof(SmartAction::summonCreature);
@@ -1889,6 +1889,11 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
             }
 
             break;
+        case SMART_ACTION_ACTIVATE_GOBJECT:
+            if (!IsSAIBoolValid(e, e.action.activateObject.alternative))
+                return false;
+
+            break;
         case SMART_ACTION_CALL_KILLEDMONSTER:
             if (!IsCreatureValid(e, e.action.killedMonster.creature) || !IsSAIBoolValid(e, e.action.killedMonster.onlyPlayer))
                 return false;
@@ -2225,7 +2230,6 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_REMOVE_TIMED_EVENT:
         case SMART_ACTION_OVERRIDE_SCRIPT_BASE_OBJECT:
         case SMART_ACTION_RESET_SCRIPT_BASE_OBJECT:
-        case SMART_ACTION_ACTIVATE_GOBJECT:
         case SMART_ACTION_CALL_SCRIPT_RESET:
         case SMART_ACTION_SET_RANGED_MOVEMENT:
         case SMART_ACTION_SET_NPC_FLAG:
