@@ -29,6 +29,7 @@
 #include "World.h"
 #include "WorldConfig.h"
 #include <map>
+#include <tuple>
 #include <utility>
 
 typedef std::tuple<int16, int8, int32> WMOAreaTableKey;

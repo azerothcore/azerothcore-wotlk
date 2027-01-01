@@ -26,8 +26,11 @@
 #include "CreatureData.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "InstanceScript.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"
@@ -47,12 +50,7 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
+#include "WorldSession.h"
 #include <algorithm>
 #include <array>
 #include <cstddef>

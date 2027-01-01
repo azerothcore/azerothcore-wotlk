@@ -23,9 +23,10 @@
 #include "ScriptDefines/ServerScript.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellInfoTestHelper.h"
+#include "SpellMgr.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
-#include "SpellInfoTestHelper.h"
 #include "gtest/gtest.h"
 #include <algorithm>
 #include <vector>

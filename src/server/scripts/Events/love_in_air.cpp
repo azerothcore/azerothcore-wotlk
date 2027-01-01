@@ -19,6 +19,7 @@
 #include "CellImpl.h"
 #include "CreatureScript.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "PassiveAI.h"
 #include "ScriptedCreature.h"

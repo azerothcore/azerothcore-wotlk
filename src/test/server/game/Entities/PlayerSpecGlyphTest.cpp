@@ -23,6 +23,7 @@
 #include "QueryCallback.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <vector>
 

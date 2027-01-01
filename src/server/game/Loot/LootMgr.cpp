@@ -20,11 +20,13 @@
 #include "ConditionMgr.h"
 #include "Containers.h"
 #include "Creature.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameObject.h"
 #include "Group.h"
 #include "ItemEnchantmentMgr.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -153,16 +155,16 @@ private:
 //Remove all data and free all memory
 void LootStore::Clear()
 {
-    for (LootTemplateMap::const_iterator itr = m_LootTemplates.begin(); itr != m_LootTemplates.end(); ++itr)
+    for (LootTemplateMap::const_iterator itr = _lootTemplates.begin(); itr != _lootTemplates.end(); ++itr)
         delete itr->second;
-    m_LootTemplates.clear();
+    _lootTemplates.clear();
 }
 
 // Checks validity of the loot store
 // Actual checks are done within LootTemplate::Verify() which is called for every template
 void LootStore::Verify() const
 {
-    for (LootTemplateMap::const_iterator i = m_LootTemplates.begin(); i != m_LootTemplates.end(); ++i)
+    for (LootTemplateMap::const_iterator i = _lootTemplates.begin(); i != _lootTemplates.end(); ++i)
         i->second->Verify(*this, i->first);
 }
 
@@ -220,13 +222,14 @@ uint32 LootStore::LoadLootTable()
         // Looking for the template of the entry
         // often entries are put together
         // cppcheck-suppress eraseDereference
-        if (m_LootTemplates.empty() || tab->first != entry)
+        if (_lootTemplates.empty() || tab->first != entry)
         {
             // Searching the template (in case template Id changed)
-            tab = m_LootTemplates.find(entry);
-            if (tab == m_LootTemplates.end())
+            tab = _lootTemplates.find(entry);
+            if (tab == _lootTemplates.end())
             {
-                std::pair< LootTemplateMap::iterator, bool > pr = m_LootTemplates.insert(LootTemplateMap::value_type(entry, new LootTemplate()));
+                std::pair< LootTemplateMap::iterator, bool > pr = _lootTemplates.insert(
+                    LootTemplateMap::value_type(entry, new LootTemplate()));
                 tab = pr.first;
             }
         }
@@ -245,8 +248,8 @@ uint32 LootStore::LoadLootTable()
 
 bool LootStore::HaveQuestLootFor(uint32 loot_id) const
 {
-    LootTemplateMap::const_iterator itr = m_LootTemplates.find(loot_id);
-    if (itr == m_LootTemplates.end())
+    LootTemplateMap::const_iterator itr = _lootTemplates.find(loot_id);
+    if (itr == _lootTemplates.end())
         return false;
 
     // scan loot for quest items
@@ -255,8 +258,8 @@ bool LootStore::HaveQuestLootFor(uint32 loot_id) const
 
 bool LootStore::HaveQuestLootForPlayer(uint32 loot_id, Player const* player) const
 {
-    LootTemplateMap::const_iterator tab = m_LootTemplates.find(loot_id);
-    if (tab != m_LootTemplates.end())
+    LootTemplateMap::const_iterator tab = _lootTemplates.find(loot_id);
+    if (tab != _lootTemplates.end())
         if (tab->second->HasQuestDropForPlayer(player))
             return true;
 
@@ -265,7 +268,7 @@ bool LootStore::HaveQuestLootForPlayer(uint32 loot_id, Player const* player) con
 
 void LootStore::ResetConditions()
 {
-    for (LootTemplateMap::iterator itr = m_LootTemplates.begin(); itr != m_LootTemplates.end(); ++itr)
+    for (LootTemplateMap::iterator itr = _lootTemplates.begin(); itr != _lootTemplates.end(); ++itr)
     {
         ConditionList empty;
         itr->second->CopyConditions(empty);
@@ -274,9 +277,9 @@ void LootStore::ResetConditions()
 
 LootTemplate const* LootStore::GetLootFor(uint32 loot_id) const
 {
-    LootTemplateMap::const_iterator tab = m_LootTemplates.find(loot_id);
+    LootTemplateMap::const_iterator tab = _lootTemplates.find(loot_id);
 
-    if (tab == m_LootTemplates.end())
+    if (tab == _lootTemplates.end())
         return nullptr;
 
     return tab->second;
@@ -284,9 +287,9 @@ LootTemplate const* LootStore::GetLootFor(uint32 loot_id) const
 
 LootTemplate* LootStore::GetLootForConditionFill(uint32 loot_id) const
 {
-    LootTemplateMap::const_iterator tab = m_LootTemplates.find(loot_id);
+    LootTemplateMap::const_iterator tab = _lootTemplates.find(loot_id);
 
-    if (tab == m_LootTemplates.end())
+    if (tab == _lootTemplates.end())
         return nullptr;
 
     return tab->second;
@@ -296,7 +299,7 @@ uint32 LootStore::LoadAndCollectLootIds(LootIdSet& lootIdSet)
 {
     uint32 count = LoadLootTable();
 
-    for (LootTemplateMap::const_iterator tab = m_LootTemplates.begin(); tab != m_LootTemplates.end(); ++tab)
+    for (LootTemplateMap::const_iterator tab = _lootTemplates.begin(); tab != _lootTemplates.end(); ++tab)
         lootIdSet.insert(tab->first);
 
     return count;
@@ -304,7 +307,7 @@ uint32 LootStore::LoadAndCollectLootIds(LootIdSet& lootIdSet)
 
 void LootStore::CheckLootRefs(LootIdSet* ref_set) const
 {
-    for (LootTemplateMap::const_iterator ltItr = m_LootTemplates.begin(); ltItr != m_LootTemplates.end(); ++ltItr)
+    for (LootTemplateMap::const_iterator ltItr = _lootTemplates.begin(); ltItr != _lootTemplates.end(); ++ltItr)
         ltItr->second->CheckLootRefs(*this, ltItr->first, ref_set);
 }
 
@@ -1974,15 +1977,15 @@ void LootTemplate::LootGroup::CheckLootRefs(LootStore const& lootstore, uint32 I
 
 LootTemplate::~LootTemplate()
 {
-    while (!Entries.empty())
+    while (!_entries.empty())
     {
-        delete Entries.back();
-        Entries.pop_back();
+        delete _entries.back();
+        _entries.pop_back();
     }
 
-    for (std::size_t i = 0; i < Groups.size(); ++i)
-        delete Groups[i];
-    Groups.clear();
+    for (std::size_t i = 0; i < _groups.size(); ++i)
+        delete _groups[i];
+    _groups.clear();
 }
 
 // Adds an entry to the group (at loading stage)
@@ -1990,20 +1993,20 @@ void LootTemplate::AddEntry(LootStoreItem* item)
 {
     if (item->groupid > 0)  // Group and grouped reference
     {
-        if (item->groupid >= Groups.size())
+        if (item->groupid >= _groups.size())
         {
-            Groups.resize(item->groupid, nullptr);  // Adds new group the the loot template if needed
+            _groups.resize(item->groupid, nullptr);  // Adds new group the the loot template if needed
         }
 
-        if (!Groups[item->groupid - 1])
+        if (!_groups[item->groupid - 1])
         {
-            Groups[item->groupid - 1] = new LootGroup();
+            _groups[item->groupid - 1] = new LootGroup();
         }
 
-        Groups[item->groupid - 1]->AddEntry(item);  // Adds new entry to the group
+        _groups[item->groupid - 1]->AddEntry(item);  // Adds new entry to the group
     }
     else                                            // Non-grouped entries
-        Entries.push_back(item);
+        _entries.push_back(item);
 }
 
 void LootTemplate::CollectItemIds(std::set<uint32>& itemIds) const
@@ -2017,9 +2020,9 @@ void LootTemplate::CollectItemIds(std::set<uint32>& itemIds, std::set<LootTempla
     if (!visited.insert(this).second)
         return;
 
-    CollectItemIdsFromList(Entries, itemIds, visited);
+    CollectItemIdsFromList(_entries, itemIds, visited);
 
-    for (LootGroup* group : Groups)
+    for (LootGroup* group : _groups)
     {
         if (group)
             group->CollectItemIds(itemIds, visited);
@@ -2050,17 +2053,17 @@ void LootTemplate::LootGroup::CollectItemIds(std::set<uint32>& itemIds,
 
 void LootTemplate::CopyConditions(ConditionList conditions)
 {
-    for (LootStoreItemList::iterator i = Entries.begin(); i != Entries.end(); ++i)
+    for (LootStoreItemList::iterator i = _entries.begin(); i != _entries.end(); ++i)
         (*i)->conditions.clear();
 
-    for (LootGroups::iterator i = Groups.begin(); i != Groups.end(); ++i)
+    for (LootGroups::iterator i = _groups.begin(); i != _groups.end(); ++i)
         if (LootGroup* group = *i)
             group->CopyConditions(conditions);
 }
 
 bool LootTemplate::CopyConditions(LootItem* li, uint32 conditionLootId) const
 {
-    for (LootStoreItemList::const_iterator _iter = Entries.begin(); _iter != Entries.end(); ++_iter)
+    for (LootStoreItemList::const_iterator _iter = _entries.begin(); _iter != _entries.end(); ++_iter)
     {
         LootStoreItem* item = *_iter;
         if (item->reference)
@@ -2090,7 +2093,7 @@ bool LootTemplate::CopyConditions(LootItem* li, uint32 conditionLootId) const
         }
     }
 
-    for (LootGroups::const_iterator groupItr = Groups.begin(); groupItr != Groups.end(); ++groupItr)
+    for (LootGroups::const_iterator groupItr = _groups.begin(); groupItr != _groups.end(); ++groupItr)
     {
         LootGroup* group = *groupItr;
         if (!group)
@@ -2170,27 +2173,27 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, uint16 lootMode, 
 
     if (groupId)                                            // Group reference uses own processing of the group
     {
-        if (groupId > Groups.size())
+        if (groupId > _groups.size())
             return;                                         // Error message already printed at loading stage
 
-        if (!Groups[groupId - 1])
+        if (!_groups[groupId - 1])
             return;
 
         // Rate.Drop.Item.GroupAmount is only in effect for the top loot template level
         if (isTopLevel)
         {
-            Groups[groupId - 1]->Process(loot, player, store, lootMode,
+            _groups[groupId - 1]->Process(loot, player, store, lootMode,
                 sWorld->getFloatConfig(RATE_DROP_ITEM_GROUP_AMOUNT), personal);
         }
         else
         {
-            Groups[groupId - 1]->Process(loot, player, store, lootMode, 0, personal);
+            _groups[groupId - 1]->Process(loot, player, store, lootMode, 0, personal);
         }
         return;
     }
 
     // Rolling non-grouped items
-    for (LootStoreItemList::const_iterator i = Entries.begin(); i != Entries.end(); ++i)
+    for (LootStoreItemList::const_iterator i = _entries.begin(); i != _entries.end(); ++i)
     {
         LootStoreItem* item = *i;
         if (!(item->lootmode & lootMode))                         // Do not add if mode mismatch
@@ -2219,7 +2222,7 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, uint16 lootMode, 
     }
 
     // Now processing groups
-    for (LootGroups::const_iterator i = Groups.begin(); i != Groups.end(); ++i)
+    for (LootGroups::const_iterator i = _groups.begin(); i != _groups.end(); ++i)
         if (LootGroup* group = *i)
         {
             // Rate.Drop.Item.GroupAmount is only in effect for the top loot template level
@@ -2239,7 +2242,7 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, uint16 lootMode, 
 // True if template includes at least 1 quest drop entry
 bool LootTemplate::HasQuestDrop() const
 {
-    for (LootStoreItemList::const_iterator i = Entries.begin(); i != Entries.end(); ++i)
+    for (LootStoreItemList::const_iterator i = _entries.begin(); i != _entries.end(); ++i)
     {
         LootStoreItem* item = *i;
         if (item->reference)                                // References
@@ -2256,7 +2259,7 @@ bool LootTemplate::HasQuestDrop() const
     }
 
     // Now processing groups
-    for (LootGroups::const_iterator i = Groups.begin(); i != Groups.end(); ++i)
+    for (LootGroups::const_iterator i = _groups.begin(); i != _groups.end(); ++i)
     {
         if (LootGroup* group = *i)
         {
@@ -2272,7 +2275,7 @@ bool LootTemplate::HasQuestDrop() const
 bool LootTemplate::HasQuestDropForPlayer(Player const* player) const
 {
     // Checking non-grouped entries
-    for (LootStoreItemList::const_iterator i = Entries.begin(); i != Entries.end(); ++i)
+    for (LootStoreItemList::const_iterator i = _entries.begin(); i != _entries.end(); ++i)
     {
         LootStoreItem* item = *i;
         if (item->reference)                                // References processing
@@ -2289,7 +2292,7 @@ bool LootTemplate::HasQuestDropForPlayer(Player const* player) const
     }
 
     // Now checking groups
-    for (LootGroups::const_iterator i = Groups.begin(); i != Groups.end(); ++i)
+    for (LootGroups::const_iterator i = _groups.begin(); i != _groups.end(); ++i)
     {
         if (LootGroup* group = *i)
         {
@@ -2305,16 +2308,16 @@ bool LootTemplate::HasQuestDropForPlayer(Player const* player) const
 void LootTemplate::Verify(LootStore const& lootstore, uint32 id) const
 {
     // Checking group chances
-    for (uint32 i = 0; i < Groups.size(); ++i)
-        if (Groups[i])
-            Groups[i]->Verify(lootstore, id, i + 1);
+    for (uint32 i = 0; i < _groups.size(); ++i)
+        if (_groups[i])
+            _groups[i]->Verify(lootstore, id, i + 1);
 
     /// @todo: References validity checks
 }
 
 void LootTemplate::CheckLootRefs(LootStore const& lootstore, uint32 Id, LootIdSet* ref_set) const
 {
-    for (LootStoreItemList::const_iterator ieItr = Entries.begin(); ieItr != Entries.end(); ++ieItr)
+    for (LootStoreItemList::const_iterator ieItr = _entries.begin(); ieItr != _entries.end(); ++ieItr)
     {
         LootStoreItem* item = *ieItr;
         if (item->reference)
@@ -2329,7 +2332,7 @@ void LootTemplate::CheckLootRefs(LootStore const& lootstore, uint32 Id, LootIdSe
         }
     }
 
-    for (LootGroups::const_iterator grItr = Groups.begin(); grItr != Groups.end(); ++grItr)
+    for (LootGroups::const_iterator grItr = _groups.begin(); grItr != _groups.end(); ++grItr)
         if (LootGroup* group = *grItr)
             group->CheckLootRefs(lootstore, Id, ref_set);
 }
@@ -2342,9 +2345,9 @@ bool LootTemplate::addConditionItem(Condition* cond)
         return false;
     }
 
-    if (!Entries.empty())
+    if (!_entries.empty())
     {
-        for (LootStoreItemList::iterator i = Entries.begin(); i != Entries.end(); ++i)
+        for (LootStoreItemList::iterator i = _entries.begin(); i != _entries.end(); ++i)
         {
             if ((*i)->itemid == uint32(cond->SourceEntry))
             {
@@ -2354,9 +2357,9 @@ bool LootTemplate::addConditionItem(Condition* cond)
         }
     }
 
-    if (!Groups.empty())
+    if (!_groups.empty())
     {
-        for (LootGroups::iterator groupItr = Groups.begin(); groupItr != Groups.end(); ++groupItr)
+        for (LootGroups::iterator groupItr = _groups.begin(); groupItr != _groups.end(); ++groupItr)
         {
             LootGroup* group = *groupItr;
             if (!group)
@@ -2394,7 +2397,7 @@ bool LootTemplate::addConditionItem(Condition* cond)
 
 bool LootTemplate::isReference(uint32 id) const
 {
-    for (LootStoreItemList::const_iterator ieItr = Entries.begin(); ieItr != Entries.end(); ++ieItr)
+    for (LootStoreItemList::const_iterator ieItr = _entries.begin(); ieItr != _entries.end(); ++ieItr)
     {
         if ((*ieItr)->itemid == id && (*ieItr)->reference)
         {

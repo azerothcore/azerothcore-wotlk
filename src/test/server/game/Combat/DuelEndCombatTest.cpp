@@ -17,7 +17,6 @@
 
 #include "CombatManager.h"
 #include "DBCStores.h"
-#include "IntegrationTestFixture.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
@@ -29,6 +28,7 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>

@@ -16,6 +16,7 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "DBCStores.h"
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
 #include "Opcodes.h"
@@ -23,9 +24,10 @@
 #include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
 #include "SpellAuras.h"
-#include "WorldPacket.h"
-#include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <memory>
 #include <vector>

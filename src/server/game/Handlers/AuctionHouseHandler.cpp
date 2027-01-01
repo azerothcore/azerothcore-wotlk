@@ -18,20 +18,27 @@
 #include "AuctionHouseMgr.h"
 #include "AuctionHouseSearcher.h"
 #include "Chat.h"
+#include "Common.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "Item.h"
 #include "Language.h"
 #include "Log.h"
+#include "Mail.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
+#include "StringConvert.h"
+#include "Tokenize.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <string_view>
+#include <vector>
 
 namespace
 {
@@ -151,6 +158,18 @@ void WorldSession::SendAuctionOwnerNotification(AuctionEntry* auction, bool isLi
     data << uint32(auction->item_template);
     data << int32(randomPropertyId);
     data << float(mailDelay);
+    SendPacket(&data);
+}
+
+// Tells a bidder that the seller has cancelled the auction
+void WorldSession::SendAuctionRemovedNotification(AuctionEntry const* auction)
+{
+    Item const* item = sAuctionMgr->GetAItem(auction->item_guid);
+
+    WorldPacket data(SMSG_AUCTION_REMOVED_NOTIFICATION, (3 * 4));
+    data << uint32(auction->Id);
+    data << uint32(auction->item_template);
+    data << int32(item ? item->GetItemRandomPropertyId() : 0);
     SendPacket(&data);
 }
 
@@ -703,7 +722,6 @@ void WorldSession::HandleAuctionRemoveItem(WorldPacket& recvData)
                 SendAuctionCommandResult(auction, AUCTION_CANCEL, ERR_AUCTION_NOT_ENOUGHT_MONEY);
                 return;
             }
-            //some auctionBidderNotification would be needed, but don't know that parts..
             sAuctionMgr->SendAuctionCancelledToBidderMail(auction, trans);
             player->ModifyMoney(-int32(auctionCut));
         }
@@ -952,17 +970,37 @@ void WorldSession::HandleAuctionListPendingSales(WorldPacket& recvData)
 {
     recvData.read_skip<uint64>();
 
+    time_t const now = GameTime::GetGameTime().count();
     uint32 count = 0;
 
-    WorldPacket data(SMSG_AUCTION_LIST_PENDING_SALES, 4);
-    data << uint32(count);                                  // count
-    /*for (uint32 i = 0; i < count; ++i)
+    WorldPacket data(SMSG_AUCTION_LIST_PENDING_SALES, 140);
+    data << uint32(count);                                  // placeholder
+
+    for (Mail const* mail : _player->GetMails())
     {
-        data << "";                                         // string
-        data << "";                                         // string
-        data << uint32(0);
-        data << uint32(0);
-        data << float(0);
-    }*/
+        // A sale is pending until its payment mail is delivered
+        if (mail->messageType != MAIL_AUCTION || mail->state == MAIL_STATE_DELETED || mail->deliver_time <= now)
+            continue;
+
+        // item entry:random property:mail type:auction id:item count
+        // The client skips every other mail type here, AUCTION_SALE_PENDING included
+        std::vector<std::string_view> const tokens = Acore::Tokenize(mail->subject, ':', true);
+        if (tokens.size() != 5 || Acore::StringTo<uint32>(tokens[2]) != uint32(AUCTION_SUCCESSFUL))
+            continue;
+
+        // Both null terminated strings, two uint32 and one float
+        std::size_t const entrySize = mail->subject.size() + 1 + mail->body.size() + 1 + 4 + 4 + 4;
+        if (data.wpos() + entrySize > MAX_NETCLIENT_PACKET_SIZE)
+            break;
+
+        data << mail->subject;
+        data << mail->body;
+        data << uint32(mail->messageID);
+        data << uint32(mail->mailTemplateId);
+        data << float(float(mail->deliver_time - now) / DAY); // days until the payment arrives
+        ++count;
+    }
+
+    data.put<uint32>(0, count);
     SendPacket(&data);
 }

@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 
-# Copies the ccache between a folder and the cache mount apps/docker/Dockerfile compiles with.
+# Copies the ccache between a folder and the cache mount apps/docker/Dockerfile compiles with,
+# or prints its stats.
 # BuildKit keeps cache mounts inside the builder, where only a build can reach them.
 # Don't add --no-cache to these builds, it gives them an empty cache mount.
 #
 # Usage: ci-docker-ccache.sh <inject|extract> <folder>
+#        ci-docker-ccache.sh stats
 
 set -euo pipefail
 
 action="$1"
-dir="$2"
+dir="${2:-}"
 
 # has to be the same mount as in apps/docker/Dockerfile, the id defaults to the target
 mount="type=cache,id=/ccache,target=/ccache,sharing=locked"
@@ -36,6 +38,18 @@ RUN --mount=$mount cp -a /ccache /out
 FROM scratch
 COPY --from=extract /out /
 EOF
+    ;;
+  stats)
+    out="$(mktemp -d)"
+    docker buildx build --progress quiet --output "type=local,dest=$out" - <<EOF
+FROM ubuntu:24.04 AS stats
+RUN apt-get update && apt-get install -y --no-install-recommends ccache
+RUN --mount=$mount CCACHE_DIR=/ccache ccache --show-stats > /stats.txt
+
+FROM scratch
+COPY --from=stats /stats.txt /
+EOF
+    cat "$out/stats.txt"
     ;;
   *)
     echo "Unknown action: $action" >&2

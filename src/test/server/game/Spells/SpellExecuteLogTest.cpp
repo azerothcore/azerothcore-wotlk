@@ -21,6 +21,7 @@
 #include "DBCStructure.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
@@ -28,6 +29,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
 #include "SpellInfoTestHelper.h"
+#include "SpellMgr.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
@@ -321,11 +323,11 @@ protected:
 
         for (uint32 lootId : _addedSpellLoots)
         {
-            auto it = LootTemplates_Spell.m_LootTemplates.find(lootId);
-            if (it != LootTemplates_Spell.m_LootTemplates.end())
+            auto it = LootTemplates_Spell._lootTemplates.find(lootId);
+            if (it != LootTemplates_Spell._lootTemplates.end())
             {
                 delete it->second;
-                LootTemplates_Spell.m_LootTemplates.erase(it);
+                LootTemplates_Spell._lootTemplates.erase(it);
             }
         }
         _addedSpellLoots.clear();
@@ -348,7 +350,7 @@ protected:
             lootTemplate->AddEntry(storeItem);
         }
 
-        LootTemplates_Spell.m_LootTemplates[spellId] = lootTemplate;
+        LootTemplates_Spell._lootTemplates[spellId] = lootTemplate;
         _addedSpellLoots.push_back(spellId);
     }
 

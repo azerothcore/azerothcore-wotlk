@@ -19,6 +19,7 @@
 #include "Bag.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DatabaseEnv.h"
 #include "Language.h"
 #include "Pet.h"
 #include "Player.h"

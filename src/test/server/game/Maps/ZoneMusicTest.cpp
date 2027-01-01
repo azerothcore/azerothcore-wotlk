@@ -15,13 +15,13 @@
 
 #include "AreaDefines.h"
 #include "gtest/gtest.h"
-#include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "TestMap.h"
 #include "TestPlayer.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <vector>
 
 namespace

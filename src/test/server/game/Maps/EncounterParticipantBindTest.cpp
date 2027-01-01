@@ -32,6 +32,7 @@
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "MovementGenerator.h"

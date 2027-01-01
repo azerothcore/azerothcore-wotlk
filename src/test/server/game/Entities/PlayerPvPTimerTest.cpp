@@ -16,10 +16,12 @@
  */
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "PlayerMovementMgr.h"
 #include "WaypointMovementGenerator.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <array>
 #include <cstddef>

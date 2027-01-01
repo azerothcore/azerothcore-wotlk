@@ -22,29 +22,32 @@
 #ifndef __WORLDSESSION_H
 #define __WORLDSESSION_H
 
-#include "AccountMgr.h"
 #include "AsyncCallbackProcessor.h"
 #include "AuthDefines.h"
 #include "CircularBuffer.h"
 #include "Common.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
 #include "Define.h"
 #include "Duration.h"
-#include "GossipDef.h"
 #include "LockedQueue.h"
 #include "ObjectGuid.h"
 #include "Optional.h"
 #include "Packet.h"
+#include "QueryCallback.h"
 #include "QueryHolder.h"
 #include "SharedDefines.h"
+#include "StringFormat.h"
+#include "Transaction.h"
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <ctime>
 #include <list>
 #include <map>
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -74,7 +77,9 @@ struct DeclinedName;
 struct ItemTemplate;
 struct MovementInfo;
 struct TradeStatusInfo;
+enum Difficulty : uint8;
 enum InventoryResult : uint8;
+enum Opcodes : uint16;
 
 namespace lfg
 {
@@ -85,6 +90,11 @@ namespace lfg
     struct LfgPlayerRewardData;
     struct LfgRoleCheck;
     struct LfgUpdateData;
+}
+
+namespace rbac
+{
+    class RBACData;
 }
 
 namespace WorldPackets
@@ -701,6 +711,7 @@ public:
     void SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff,
         uint32 item_template, int32 randomPropertyId = 0);
     void SendAuctionOwnerNotification(AuctionEntry* auction, bool isLiveBid = false);
+    void SendAuctionRemovedNotification(AuctionEntry const* auction);
 
     //Item Enchantment
     void SendEnchantmentLog(ObjectGuid target, ObjectGuid caster, uint32 itemId, uint32 enchantId);

@@ -18,6 +18,7 @@
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
+#include "DBCStores.h"
 #include "MovementGenerator.h"
 #include "Opcodes.h"
 #include "PlayerMovementMgr.h"

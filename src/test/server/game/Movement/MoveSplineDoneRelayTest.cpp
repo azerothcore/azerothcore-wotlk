@@ -23,6 +23,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "Timer.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <vector>

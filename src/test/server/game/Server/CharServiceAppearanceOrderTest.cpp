@@ -16,13 +16,13 @@
  */
 
 #include "ByteBuffer.h"
-#include "IntegrationTestFixture.h"
 #include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <string>
 #include <utility>
 #include <vector>

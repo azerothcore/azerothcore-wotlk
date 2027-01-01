@@ -224,9 +224,18 @@ TEST(GridTerrainDataTest, FlatHeightGlobalAreaAndGlobalLiquid)
     header.heightMapSize = sizeof(heightHdr);
 
     header.liquidMapOffset = static_cast<uint32>(buf.size());
-    map_liquidHeader liqHdr{ MapLiquidMagic.asUInt, MAP_LIQUID_NO_TYPE | MAP_LIQUID_NO_HEIGHT, MAP_LIQUID_TYPE_WATER, 1, 0, 0, 128, 128, 50.0f };
+    map_liquidHeader liqHdr{ MapLiquidMagic.asUInt, 256, 0 };
     AppendPod(buf, liqHdr);
-    header.liquidMapSize = sizeof(liqHdr);
+    for (uint16 chunkIdx = 0; chunkIdx < 256; ++chunkIdx)
+    {
+        map_liquidChunkHeader chunkHdr{ 0, 0, chunkIdx, 1, 0 };
+        map_liquidLayerHeader layerHdr{ ~uint64(0), 1, MAP_LIQUID_TYPE_WATER, MAP_LIQUID_LAYER_FLAT_HEIGHT, 0, 0, 8, 8 };
+        float const liquidLevel = 50.0f;
+        AppendPod(buf, chunkHdr);
+        AppendPod(buf, layerHdr);
+        AppendPod(buf, liquidLevel);
+    }
+    header.liquidMapSize = static_cast<uint32>(buf.size() - header.liquidMapOffset);
 
     std::memcpy(buf.data(), &header, sizeof(header));
     std::filesystem::path file = dir.path / "flat.map";
@@ -285,15 +294,22 @@ TEST(GridTerrainDataTest, Uint16HeightInterpolationHolesAreaAndLiquid)
     AppendPod(buf, minHeights);
     header.heightMapSize = sizeof(heightHdr) + sizeof(v9) + sizeof(v8) + sizeof(maxHeights) + sizeof(minHeights);
 
-    // Liquid map (4x4 starting at offX=2, offY=2)
+    // Liquid map (4x4 sub-rect starting at offX=2, offY=2 in chunk 0)
     header.liquidMapOffset = static_cast<uint32>(buf.size());
-    map_liquidHeader liqHdr{ MapLiquidMagic.asUInt, MAP_LIQUID_NO_TYPE, MAP_LIQUID_TYPE_WATER, 1, 2, 2, 4, 4, 0.0f };
+    map_liquidHeader liqHdr{ MapLiquidMagic.asUInt, 1, 0 };
+    map_liquidChunkHeader chunkHdr{ 0, 0, 0, 1, 0 };
+    map_liquidLayerHeader layerHdr{ 0xFFFFuLL, 1, MAP_LIQUID_TYPE_WATER, 0, 2, 2, 4, 4 };
     AppendPod(buf, liqHdr);
-    std::array<float, 16> liqMap{};
-    liqMap.fill(100.0f);
-    liqMap[1 * 4 + 2] = 125.5f;
-    AppendPod(buf, liqMap);
-    header.liquidMapSize = sizeof(liqHdr) + sizeof(liqMap);
+    AppendPod(buf, chunkHdr);
+    AppendPod(buf, layerHdr);
+    std::array<float, 5 * 5> liqVerts{};
+    liqVerts.fill(100.0f);
+    liqVerts[1 * 5 + 2] = 125.5f;
+    liqVerts[1 * 5 + 3] = 125.5f;
+    liqVerts[2 * 5 + 2] = 125.5f;
+    liqVerts[2 * 5 + 3] = 125.5f;
+    AppendPod(buf, liqVerts);
+    header.liquidMapSize = static_cast<uint32>(buf.size() - header.liquidMapOffset);
 
     // Hole at cell (0,0), holeRow=0, holeCol=0 => mask 0x0001 (covers x_int in [0,1], y_int in [0,1])
     header.holesOffset = static_cast<uint32>(buf.size());

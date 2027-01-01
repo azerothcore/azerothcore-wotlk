@@ -19,7 +19,6 @@
 #include "ChannelMgr.h"
 #include "CharacterCache.h"
 #include "DBCStores.h"
-#include "IntegrationTestFixture.h"
 #include "Language.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -28,6 +27,7 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <cstring>
 #include <string>
 #include <vector>

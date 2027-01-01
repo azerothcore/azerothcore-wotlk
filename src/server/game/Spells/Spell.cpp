@@ -31,12 +31,14 @@
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Item.h"
 #include "IVMapMgr.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -69,12 +71,6 @@
 #include <G3D/g3dmath.h>
 #include <optional>
 #include <utility>
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 
@@ -1823,6 +1819,17 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                         tstZ = map->GetHeight(phasemask, tstX, tstY, prevZ + maxtravelDistZ, true);
                         ground = tstZ;
 
+                        // No floor in reach means that the terrain rises steeply here
+                        float const stepGround = ground > INVALID_HEIGHT ? ground : map->GetGridHeight(tstX, tstY);
+                        if (map->IsImpassable(tstX, tstY, std::max(prevZ, stepGround)))
+                        {
+                            destx = prevX;
+                            desty = prevY;
+                            if (j < 2)
+                                destz = pos.GetPositionZ();
+                            break;
+                        }
+
                         if (!isCasterInWater)
                         {
                             if (map->IsInWater(phasemask, tstX, tstY, tstZ, collisionHeight))
@@ -1985,6 +1992,9 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                         destx = destx - (0.6 * cos(pos.GetOrientation()));
                         desty = desty - (0.6 * sin(pos.GetOrientation()));
                     }
+
+                    map->StopBeforeImpassable(
+                        pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), destx, desty, z);
 
                     lastpos.Relocate(destx, desty, z, pos.GetOrientation());
                     dest = SpellDestination(lastpos);
@@ -6349,7 +6359,7 @@ void Spell::TakeAmmo()
                 // decrease durability for non-stackable throw weapon
                 unitCaster->ToPlayer()->DurabilityPointLossForEquipSlot(EQUIPMENT_SLOT_RANGED);
             }
-            else if (!sWorld->getBoolConfig(CONFIG_ENABLE_INFINITEAMMO))
+            else if (!sWorld->getBoolConfig(CONFIG_ENABLE_INFINITEAMMO) && sScriptMgr->OnPlayerCanConsumeAmmo(unitCaster->ToPlayer(), pItem->GetEntry()))
             {
                 // decrease items amount for stackable throw weapon
                 uint32 count = 1;
@@ -6358,7 +6368,8 @@ void Spell::TakeAmmo()
         }
         else if (!sWorld->getBoolConfig(CONFIG_ENABLE_INFINITEAMMO))
             if (uint32 ammo = unitCaster->ToPlayer()->GetUInt32Value(PLAYER_AMMO_ID))
-                unitCaster->ToPlayer()->DestroyItemCount(ammo, 1, true);
+                if (sScriptMgr->OnPlayerCanConsumeAmmo(unitCaster->ToPlayer(), ammo))
+                    unitCaster->ToPlayer()->DestroyItemCount(ammo, 1, true);
     }
 }
 

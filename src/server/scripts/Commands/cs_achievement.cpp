@@ -18,6 +18,7 @@
 #include "AchievementMgr.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DatabaseEnv.h"
 #include "Language.h"
 #include "Player.h"
 #include "RBAC.h"

@@ -21,6 +21,7 @@
 #include "CellImpl.h"
 #include "CombatLogPackets.h"
 #include "CreatureAISelector.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameObjectAI.h"
 #include "GameObjectModel.h"
@@ -28,6 +29,8 @@
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "InstanceScript.h"
+#include "LootStore.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "PlayerMovementMgr.h"
@@ -40,6 +43,7 @@
 #include "UpdateFieldFlags.h"
 #include "World.h"
 #include "WorldConfig.h"
+#include "WorldSession.h"
 #include <G3D/Box.h>
 #include <G3D/CoordinateFrame.h>
 #include <G3D/Quat.h>

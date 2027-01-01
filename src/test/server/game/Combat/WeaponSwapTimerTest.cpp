@@ -16,7 +16,6 @@
  */
 
 #include "CombatPackets.h"
-#include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "MotionMaster.h"
@@ -28,6 +27,7 @@
 #include "SpellMgr.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <array>
 #include <vector>
 

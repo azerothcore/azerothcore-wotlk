@@ -17,6 +17,7 @@
 
 #include "ScriptedFollowerAI.h"
 #include "Group.h"
+#include "Log.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 

@@ -18,6 +18,7 @@
 #include "WorldState.h"
 #include "AreaDefines.h"
 #include "CreatureAIImpl.h"
+#include "DatabaseEnv.h"
 #include "GameEventMgr.h"
 #include "Log.h"
 #include "Mail.h"

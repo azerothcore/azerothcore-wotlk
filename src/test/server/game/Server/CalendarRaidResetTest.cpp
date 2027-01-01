@@ -21,13 +21,13 @@
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "InstanceSaveMgr.h"
-#include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "TestPlayer.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <ctime>
 #include <map>
 

@@ -31,6 +31,7 @@
 #include "SpellMgr.h"
 #include "UnitDefines.h"
 #include "UpdateFields.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <array>

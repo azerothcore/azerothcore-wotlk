@@ -20,7 +20,6 @@
 #include "DatabaseEnv.h"
 #include "Define.h"
 #include "GameTime.h"
-#include "IntegrationTestFixture.h"
 #include "Mail.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -33,6 +32,7 @@
 #include "UpdateFields.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <ctime>
 #include <gtest/gtest.h>
 #include <string>

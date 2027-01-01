@@ -17,6 +17,7 @@
 
 #include "GameObjectScript.h"
 #include "AllGameObjectScript.h"
+#include "QuestDef.h"
 #include "ScriptMgr.h"
 #include "ScriptMgrMacros.h"
 #include "ScriptedGossip.h"
@@ -242,6 +243,11 @@ GameObjectScript::GameObjectScript(char const* name)
     : ScriptObject(name)
 {
     ScriptRegistry<GameObjectScript>::AddScript(this);
+}
+
+uint32 GameObjectScript::GetDialogStatus(Player* /*player*/, GameObject* /*go*/)
+{
+    return DIALOG_STATUS_SCRIPTED_NO_STATUS;
 }
 
 template class AC_GAME_API ScriptRegistry<GameObjectScript>;

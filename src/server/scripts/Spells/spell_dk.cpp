@@ -19,6 +19,7 @@
 #include "ObjectMgr.h"
 #include "PetDefines.h"
 #include "Player.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
@@ -26,7 +27,10 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "Totem.h"
+#include "Unit.h"
 #include "UnitAI.h"
+#include "UpdateFields.h"
+#include <cmath>
 /*
  * Scripts for spells with SPELLFAMILY_DEATHKNIGHT and SPELLFAMILY_GENERIC spells used by deathknight players.
  * Ordered alphabetically using scriptname.
@@ -770,8 +774,9 @@ class spell_dk_dancing_rune_weapon_visual : public AuraScript
         PreventDefaultAction();
         if (Unit* owner = GetUnitOwner()->ToTempSummon()->GetSummonerUnit())
         {
-            GetUnitOwner()->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID, owner->GetUInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID));
-            GetUnitOwner()->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + 1, owner->GetUInt32Value(PLAYER_VISIBLE_ITEM_17_ENTRYID));
+            // The visible entry of a broken weapon is negative, the rune weapon still copies its look
+            GetUnitOwner()->SetVirtualItem(0, std::abs(owner->GetInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID)));
+            GetUnitOwner()->SetVirtualItem(1, std::abs(owner->GetInt32Value(PLAYER_VISIBLE_ITEM_17_ENTRYID)));
             GetUnitOwner()->SetFloatValue(UNIT_FIELD_COMBATREACH, 0.01f);
         }
     }
