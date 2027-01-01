@@ -18,10 +18,14 @@
 #include "Cell.h"
 #include "CellImpl.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "GameObjectScript.h"
 #include "GridNotifiers.h"
+#include "MotionMaster.h"
+#include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SmartAI.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
@@ -1144,6 +1148,93 @@ class spell_oscillating_field : public SpellScript
     }
 };
 
+enum BloodmaulBrutebaneStout
+{
+    SPELL_BLOODMAUL_INTOXICATION                = 35240,
+    SPELL_BLOODMAUL_BRUTEBANE_BREW_KILL_CREDIT  = 36421,
+
+    GO_BLOODMAUL_BREW                           = 184315,
+
+    NPC_BLADESPIRE_BRUTE                        = 19995,
+    NPC_BLADESPIRE_SHAMAN                       = 19998,
+    NPC_BLADESPIRE_COOK                         = 20334,
+    NPC_KORGAAH                                 = 20723,
+    NPC_MUGDORG                                 = 20726,
+    NPC_GLUMDOR                                 = 20730,
+    NPC_DROGGAM                                 = 20731,
+    NPC_GORRDIM                                 = 20732,
+    NPC_BLADESPIRE_CHAMPION                     = 21296,
+
+    // Read by the SmartAI of the ogres
+    DATA_BREW                                   = 1,
+    DATA_BREW_PLACED                            = 1,
+    TARGET_LIST_BREW_KEG                        = 1
+};
+
+struct npc_bloodmaul_brutebane_stout_trigger : public ScriptedAI
+{
+    npc_bloodmaul_brutebane_stout_trigger(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(WorldObject* summoner) override
+    {
+        scheduler.Schedule(0s, [this, summonerGuid = summoner->GetGUID()](TaskContext context)
+        {
+            if (!LureClosestOgre())
+            {
+                context.Repeat(5s);
+                return;
+            }
+
+            // The credit does not wait for the ogre to arrive
+            if (Unit* brewOwner = ObjectAccessor::GetUnit(*me, summonerGuid))
+                DoCast(brewOwner, SPELL_BLOODMAUL_BRUTEBANE_BREW_KILL_CREDIT, true);
+
+            me->DespawnOrUnsummon();
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        scheduler.Update(diff);
+    }
+
+private:
+    bool LureClosestOgre()
+    {
+        GameObject* keg = me->FindNearestGameObject(GO_BLOODMAUL_BREW, 5.0f);
+        if (!keg)
+            return false;
+
+        // Sniffed: ogres came from up to 42.7 yards, none from 43.8 or more. The search adds the combat reaches
+        float const range = 43.0f;
+        std::list<Creature*> ogres;
+        me->GetCreatureListWithEntryInGrid(ogres, { NPC_BLADESPIRE_BRUTE, NPC_BLADESPIRE_SHAMAN, NPC_BLADESPIRE_COOK, NPC_KORGAAH, NPC_MUGDORG,
+            NPC_GLUMDOR, NPC_DROGGAM, NPC_GORRDIM, NPC_BLADESPIRE_CHAMPION }, range);
+        ogres.remove_if([this, range](Creature const* ogre)
+        {
+            return !ogre->IsAlive() || !me->IsInDist(ogre, range) || ogre->HasAura(SPELL_BLOODMAUL_INTOXICATION);
+        });
+
+        if (ogres.empty())
+            return false;
+
+        ogres.sort(Acore::ObjectDistanceOrderPred(me));
+
+        Creature* ogre = ogres.front();
+        SmartAI* ogreAI = CAST_AI(SmartAI, ogre->AI());
+        if (!ogreAI)
+            return false;
+
+        // Stop a run to another keg, so that reaching it no longer counts as an arrival
+        if (!ogre->IsInCombat() && ogre->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_ACTIVE) == POINT_MOTION_TYPE)
+            ogre->PauseMovement(0, MOTION_SLOT_ACTIVE);
+
+        ogreAI->GetScript()->StoreTargetList({ keg }, TARGET_LIST_BREW_KEG);
+        ogreAI->SetData(DATA_BREW, DATA_BREW_PLACED, me);
+        return true;
+    }
+};
+
 void AddSC_blades_edge_mountains()
 {
     new npc_deaths_door_fell_cannon_target_bunny();
@@ -1156,4 +1247,5 @@ void AddSC_blades_edge_mountains()
     new go_apexis_relic();
     new npc_oscillating_frequency_scanner_master_bunny();
     RegisterSpellScript(spell_oscillating_field);
+    RegisterCreatureAI(npc_bloodmaul_brutebane_stout_trigger);
 }
