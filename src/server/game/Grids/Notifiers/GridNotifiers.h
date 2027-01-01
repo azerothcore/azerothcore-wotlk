@@ -18,6 +18,7 @@
 #ifndef ACORE_GRIDNOTIFIERS_H
 #define ACORE_GRIDNOTIFIERS_H
 
+#include "Common.h"
 #include "Corpse.h"
 #include "CreatureAI.h"
 #include "Define.h"
@@ -1795,6 +1796,9 @@ namespace Acore
     };
 
     // Player checks and do
+
+    // Defined in the .cpp file so that templates using it do not need WorldSession.h
+    LocaleConstant GetSessionDbLocaleIndex(Player const* player);
 
     // Prepare using Builder localized packets with caching and send to player
     template<class Builder>
