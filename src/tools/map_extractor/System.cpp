@@ -849,6 +849,7 @@ bool ConvertADT(std::string const& inputPath, std::string const& outputPath, int
         map.liquidMapSize = sizeof(map_liquidHeader);
         liquidHeader.fourcc = *(uint32 const*)MAP_LIQUID_MAGIC;
         liquidHeader.flags = 0;
+        liquidHeader.liquidFlags = 0;
         liquidHeader.liquidType = 0;
         liquidHeader.offsetX = minX;
         liquidHeader.offsetY = minY;
