@@ -22,7 +22,7 @@ runs:
   steps:
     - name: Get Docker Metadata
       id: meta
-      uses: docker/metadata-action@v5
+      uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
       with:
         images: acore/ac-wotlk-${{ inputs.component-name }}
         tags: |
@@ -30,7 +30,7 @@ runs:
           type=ref,event=branch
 
     - name: Build and push
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
         context: ${{ github.workspace }}
         file: ${{ inputs.dockerfile }}
