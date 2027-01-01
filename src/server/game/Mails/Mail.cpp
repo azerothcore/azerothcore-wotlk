@@ -24,6 +24,7 @@
 #include "GameTime.h"
 #include "Item.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "MailMgr.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"

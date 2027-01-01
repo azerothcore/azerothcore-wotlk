@@ -30,6 +30,7 @@
 #include "ItemEnchantmentMgr.h"
 #include "LFGMgr.h"
 #include "Language.h"
+#include "LootStore.h"
 #include "MapMgr.h"
 #include "MotdMgr.h"
 #include "ObjectMgr.h"

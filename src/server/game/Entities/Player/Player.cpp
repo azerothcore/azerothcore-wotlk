@@ -74,6 +74,7 @@
 #include "LFGMgr.h"
 #include "Log.h"
 #include "LootItemStorage.h"
+#include "LootStore.h"
 #include "Map.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"

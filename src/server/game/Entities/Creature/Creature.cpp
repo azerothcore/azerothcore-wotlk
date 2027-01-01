@@ -33,6 +33,7 @@
 #include "GroupMgr.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "MoveSpline.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"

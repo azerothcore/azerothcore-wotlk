@@ -38,6 +38,7 @@
 #include "IVMapMgr.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"

@@ -31,6 +31,7 @@
 #include "LFG.h"
 #include "LFGMgr.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "Map.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"

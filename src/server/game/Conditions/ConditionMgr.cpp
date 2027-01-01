@@ -23,6 +23,7 @@
 #include "GameObjectAI.h"
 #include "InstanceScript.h"
 #include "LFGMgr.h"
+#include "LootStore.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"

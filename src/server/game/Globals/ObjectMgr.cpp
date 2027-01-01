@@ -37,6 +37,7 @@
 #include "Language.h"
 #include "LFGMgr.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "MapMgr.h"
 #include "Pet.h"
 #include "Player.h"

@@ -23,6 +23,7 @@
 #include "ItemTemplate.h"
 #include "LootItemStorage.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "Mail.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -343,17 +344,17 @@ protected:
     {
         auto* lootTemplate = new LootTemplate();
         lootTemplate->AddEntry(new LootStoreItem(LOOT_ITEM_ID_A, 0, 100.0f, false, LOOT_MODE_DEFAULT, 0, 1, 1));
-        LootTemplates_Item.m_LootTemplates[CONTAINER_ITEM_ID] = lootTemplate;
+        LootTemplates_Item._lootTemplates[CONTAINER_ITEM_ID] = lootTemplate;
     }
 
     void RemoveContainerLootTemplate()
     {
-        auto itr = LootTemplates_Item.m_LootTemplates.find(CONTAINER_ITEM_ID);
-        if (itr == LootTemplates_Item.m_LootTemplates.end())
+        auto itr = LootTemplates_Item._lootTemplates.find(CONTAINER_ITEM_ID);
+        if (itr == LootTemplates_Item._lootTemplates.end())
             return;
 
         delete itr->second;
-        LootTemplates_Item.m_LootTemplates.erase(itr);
+        LootTemplates_Item._lootTemplates.erase(itr);
     }
 
     void SetDisenchantLootTemplate(std::vector<std::pair<uint32, uint8>> const& drops)
@@ -363,17 +364,17 @@ protected:
         for (auto const& [itemId, count] : drops)
             lootTemplate->AddEntry(new LootStoreItem(itemId, 0, 100.0f, false, LOOT_MODE_DEFAULT, 0, count, count));
 
-        LootTemplates_Disenchant.m_LootTemplates[DISENCHANT_LOOT_ID] = lootTemplate;
+        LootTemplates_Disenchant._lootTemplates[DISENCHANT_LOOT_ID] = lootTemplate;
     }
 
     void RemoveDisenchantLootTemplate()
     {
-        auto itr = LootTemplates_Disenchant.m_LootTemplates.find(DISENCHANT_LOOT_ID);
-        if (itr == LootTemplates_Disenchant.m_LootTemplates.end())
+        auto itr = LootTemplates_Disenchant._lootTemplates.find(DISENCHANT_LOOT_ID);
+        if (itr == LootTemplates_Disenchant._lootTemplates.end())
             return;
 
         delete itr->second;
-        LootTemplates_Disenchant.m_LootTemplates.erase(itr);
+        LootTemplates_Disenchant._lootTemplates.erase(itr);
     }
 
     void FillBackpackSlots(uint8 freeSlots)

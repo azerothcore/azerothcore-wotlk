@@ -30,6 +30,7 @@
 #include "Group.h"
 #include "GroupMgr.h"
 #include "InstanceScript.h"
+#include "LootStore.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "PlayerMovementMgr.h"

@@ -30,6 +30,7 @@
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"

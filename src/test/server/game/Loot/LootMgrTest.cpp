@@ -19,6 +19,7 @@
 #include "Field.h"
 #include "gtest/gtest.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "ObjectMgr.h"
 #include "QuestDef.h"
 #include "SharedDefines.h"
@@ -80,24 +81,24 @@ protected:
         LootTemplate* templateA = new LootTemplate();
         templateA->AddEntry(new LootStoreItem(500, 0, 100.0f, false, 1, 0, 1, 1));
         templateA->AddEntry(new LootStoreItem(0, TEST_REFERENCE_ID_B, 100.0f, false, 1, 0, 1, 1));
-        LootTemplates_Reference.m_LootTemplates[TEST_REFERENCE_ID_A] = templateA;
+        LootTemplates_Reference._lootTemplates[TEST_REFERENCE_ID_A] = templateA;
 
         LootTemplate* templateB = new LootTemplate();
         templateB->AddEntry(new LootStoreItem(600, 0, 100.0f, false, 1, 0, 1, 1));
         templateB->AddEntry(new LootStoreItem(0, TEST_REFERENCE_ID_A, 100.0f, false, 1, 0, 1, 1));
-        LootTemplates_Reference.m_LootTemplates[TEST_REFERENCE_ID_B] = templateB;
+        LootTemplates_Reference._lootTemplates[TEST_REFERENCE_ID_B] = templateB;
     }
 
     void TearDown() override
     {
         auto removeTemplate = [](uint32 lootId)
         {
-            auto itr = LootTemplates_Reference.m_LootTemplates.find(lootId);
-            if (itr == LootTemplates_Reference.m_LootTemplates.end())
+            auto itr = LootTemplates_Reference._lootTemplates.find(lootId);
+            if (itr == LootTemplates_Reference._lootTemplates.end())
                 return;
 
             delete itr->second;
-            LootTemplates_Reference.m_LootTemplates.erase(itr);
+            LootTemplates_Reference._lootTemplates.erase(itr);
         };
 
         removeTemplate(TEST_REFERENCE_ID_A);
@@ -193,7 +194,7 @@ protected:
         auto* collidingStoreTemplate = new LootTemplate();
         collidingStoreTemplate->AddEntry(
             new LootStoreItem(TEST_COLLIDING_QUEST_ITEM_ID, 0, 100.0f, true, LOOT_MODE_DEFAULT, 0, 1, 1));
-        Store->m_LootTemplates[TEST_COLLIDING_ID] = collidingStoreTemplate;
+        Store->_lootTemplates[TEST_COLLIDING_ID] = collidingStoreTemplate;
 
         auto* collidingRefTemplate = new LootTemplate();
         collidingRefTemplate->AddEntry(
@@ -240,12 +241,12 @@ protected:
 
         for (uint32 refId : AddedReferenceIds)
         {
-            auto itr = LootTemplates_Reference.m_LootTemplates.find(refId);
-            if (itr == LootTemplates_Reference.m_LootTemplates.end())
+            auto itr = LootTemplates_Reference._lootTemplates.find(refId);
+            if (itr == LootTemplates_Reference._lootTemplates.end())
                 continue;
 
             delete itr->second;
-            LootTemplates_Reference.m_LootTemplates.erase(itr);
+            LootTemplates_Reference._lootTemplates.erase(itr);
         }
 
         AddedReferenceIds.clear();
@@ -255,7 +256,7 @@ protected:
 
     void AddReferenceTemplate(uint32 refId, LootTemplate* tmpl)
     {
-        LootTemplates_Reference.m_LootTemplates[refId] = tmpl;
+        LootTemplates_Reference._lootTemplates[refId] = tmpl;
         AddedReferenceIds.push_back(refId);
     }
 
@@ -263,7 +264,7 @@ protected:
     {
         auto* tmpl = new LootTemplate();
         tmpl->AddEntry(new LootStoreItem(1, refId, chance, false, LOOT_MODE_DEFAULT, groupId, 1, 1));
-        Store->m_LootTemplates[lootId] = tmpl;
+        Store->_lootTemplates[lootId] = tmpl;
     }
 
     std::unique_ptr<LootStore> Store;
