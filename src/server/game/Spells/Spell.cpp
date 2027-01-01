@@ -6349,7 +6349,7 @@ void Spell::TakeAmmo()
                 // decrease durability for non-stackable throw weapon
                 unitCaster->ToPlayer()->DurabilityPointLossForEquipSlot(EQUIPMENT_SLOT_RANGED);
             }
-            else if (!sWorld->getBoolConfig(CONFIG_ENABLE_INFINITEAMMO))
+            else if (!sWorld->getBoolConfig(CONFIG_ENABLE_INFINITEAMMO) && sScriptMgr->OnPlayerCanConsumeAmmo(unitCaster->ToPlayer(), pItem->GetEntry()))
             {
                 // decrease items amount for stackable throw weapon
                 uint32 count = 1;
@@ -6358,7 +6358,8 @@ void Spell::TakeAmmo()
         }
         else if (!sWorld->getBoolConfig(CONFIG_ENABLE_INFINITEAMMO))
             if (uint32 ammo = unitCaster->ToPlayer()->GetUInt32Value(PLAYER_AMMO_ID))
-                unitCaster->ToPlayer()->DestroyItemCount(ammo, 1, true);
+                if (sScriptMgr->OnPlayerCanConsumeAmmo(unitCaster->ToPlayer(), ammo))
+                    unitCaster->ToPlayer()->DestroyItemCount(ammo, 1, true);
     }
 }
 
