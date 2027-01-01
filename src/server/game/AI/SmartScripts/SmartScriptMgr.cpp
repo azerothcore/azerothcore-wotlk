@@ -640,6 +640,7 @@ bool SmartAIMgr::IsTargetValid(SmartScriptHolder const& e)
             }
             if (e.target.formation.entry && !IsCreatureValid(e, e.target.formation.entry))
                 return false;
+
             if (!IsSAIBoolValid(e, e.target.formation.excludeSelf))
                 return false;
 
@@ -1658,7 +1659,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
                 {
                     if (e.action.morphOrMount.creature)
                     {
-                        LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} sets both Creature entry {} and Model id {}, only one is allowed, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.morphOrMount.creature, e.action.morphOrMount.model);
+                        LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} sets both Creature entry {} (action_param1) and Model id {} (action_param2), only one is allowed, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.morphOrMount.creature, e.action.morphOrMount.model);
                         return false;
                     }
                     else if (!sCreatureDisplayInfoStore.LookupEntry(e.action.morphOrMount.model))
@@ -1672,6 +1673,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_SOUND:
             if (!IsSoundValid(e, e.action.sound.sound))
                 return false;
+
             if (!IsSAIBoolValid(e, e.action.sound.onlySelf))
                 return false;
 
@@ -1760,13 +1762,13 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         {
             if (e.action.startClosestWaypoint.pathId1 == 0 || e.action.startClosestWaypoint.pathId2 == 0 || e.action.startClosestWaypoint.pathId2 < e.action.startClosestWaypoint.pathId1)
             {
-                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid pathId1 {} or pathId2 {}, both must be greater than 0 and pathId1 <= pathId2, skipped.",
+                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid pathId1 {} (action_param1) or pathId2 {} (action_param2), both must be greater than 0 and pathId1 <= pathId2, skipped.",
                     e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.startClosestWaypoint.pathId1, e.action.startClosestWaypoint.pathId2);
                 return false;
             }
             if (e.action.startClosestWaypoint.repeat > 1 || e.action.startClosestWaypoint.forcedMovement >= FORCED_MOVEMENT_MAX)
             {
-                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid forcedMovement ({}, must be 0-{}) or repeat ({}, must be 0 or 1), skipped.",
+                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid forcedMovement {} (action_param4, must be 0-{}) or repeat {} (action_param3, must be 0 or 1), skipped.",
                     e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(),
                     e.action.startClosestWaypoint.forcedMovement, FORCED_MOVEMENT_MAX - 1, e.action.startClosestWaypoint.repeat);
                 return false;
@@ -1812,19 +1814,19 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_SET_EVENT_PHASE:
             if (e.action.setEventPhase.phase >= SMART_EVENT_PHASE_MAX)
             {
-                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} attempts to set phase {}. Phase mask cannot be used past phase {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.setEventPhase.phase, SMART_EVENT_PHASE_MAX - 1);
+                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid phase {} as action_param1, {} is the maximum, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.setEventPhase.phase, SMART_EVENT_PHASE_MAX - 1);
                 return false;
             }
             break;
         case SMART_ACTION_INC_EVENT_PHASE:
             if (!e.action.incEventPhase.inc && !e.action.incEventPhase.dec)
             {
-                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} increments and decrements the phase by 0, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());
+                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has both action_param1 (increment) and action_param2 (decrement) set to 0, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());
                 return false;
             }
             else if (e.action.incEventPhase.inc > SMART_EVENT_PHASE_MAX || e.action.incEventPhase.dec > SMART_EVENT_PHASE_MAX)
             {
-                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} increments the phase by {} or decrements it by {}, {} is the maximum, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.incEventPhase.inc, e.action.incEventPhase.dec, uint32(SMART_EVENT_PHASE_MAX));
+                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} increments the phase by {} (action_param1) or decrements it by {} (action_param2), {} is the maximum, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.incEventPhase.inc, e.action.incEventPhase.dec, uint32(SMART_EVENT_PHASE_MAX));
                 return false;
             }
             break;
@@ -1841,10 +1843,13 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
                     return false;
                 }
 
-                if (std::any_of(e.action.randomPhase.phases.begin(), e.action.randomPhase.phases.end(), [](uint32 phase) { return phase >= SMART_EVENT_PHASE_MAX; }))
+                for (uint32 const& phase : e.action.randomPhase.phases)
                 {
-                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has a phase above the maximum {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), SMART_EVENT_PHASE_MAX - 1);
-                    return false;
+                    if (phase >= SMART_EVENT_PHASE_MAX)
+                    {
+                        LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid phase {} as {}, {} is the maximum, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), phase, GetParamName(e, phase), SMART_EVENT_PHASE_MAX - 1);
+                        return false;
+                    }
                 }
                 break;
             }
@@ -1853,7 +1858,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
                 if (e.action.randomPhaseRange.phaseMin >= SMART_EVENT_PHASE_MAX ||
                     e.action.randomPhaseRange.phaseMax >= SMART_EVENT_PHASE_MAX)
                 {
-                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid phase range {}-{}, {} is the maximum, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.randomPhaseRange.phaseMin, e.action.randomPhaseRange.phaseMax, SMART_EVENT_PHASE_MAX - 1);
+                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has invalid phase range {} (action_param1) to {} (action_param2), {} is the maximum, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.randomPhaseRange.phaseMin, e.action.randomPhaseRange.phaseMax, SMART_EVENT_PHASE_MAX - 1);
                     return false;
                 }
 
@@ -1881,6 +1886,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_UPDATE_TEMPLATE:
             if (!IsCreatureValid(e, e.action.updateTemplate.creature))
                 return false;
+
             if (!IsSAIBoolValid(e, e.action.updateTemplate.updateLevel))
                 return false;
 
@@ -1930,6 +1936,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_ESCORT_STOP:
             if (e.action.wpStop.quest && !IsQuestValid(e, e.action.wpStop.quest))
                 return false;
+
             if (!IsSAIBoolValid(e, e.action.wpStop.fail))
                 return false;
 
@@ -2145,6 +2152,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_TALK:
             if (!IsTextValid(e, e.action.talk.textGroupID))
                 return false;
+
             if (!IsSAIBoolValid(e, e.action.talk.useTalkTarget))
                 return false;
 
