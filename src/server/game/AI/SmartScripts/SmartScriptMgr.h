@@ -877,7 +877,7 @@ struct SmartAction
             uint32 creature;
             uint32 type;
             uint32 duration;
-            SAIBool attackInvoker;
+            uint32 attackInvoker;
             uint32 attackScriptOwner;
             uint32 flags; // SmartActionSummonCreatureFlags
         } summonCreature;

@@ -28,6 +28,7 @@
 #include "SpellMgr.h"
 #include "StringFormat.h"
 #include <algorithm>
+#include <initializer_list>
 
 bool SmartAIMgr::IsCreatureValid(SmartScriptHolder const& e, uint32 const& entry)
 {
@@ -93,23 +94,29 @@ bool SmartAIMgr::IsSAIBoolValid(SmartScriptHolder const& e, SAIBool const& value
 
 std::string SmartAIMgr::GetParamName(SmartScriptHolder const& e, uint32 const& param)
 {
-    auto const findIndex = [&param](auto const& raw) -> std::size_t
+    auto const findIndex = [&param](std::initializer_list<uint32 const*> params) -> std::size_t
     {
-        uint32 const* params = reinterpret_cast<uint32 const*>(&raw);
-        for (std::size_t index = 0; index < sizeof(raw) / sizeof(uint32); ++index)
-            if (&params[index] == &param)
-                return index + 1;
+        std::size_t index = 0;
+        for (uint32 const* rawParam : params)
+        {
+            ++index;
+            if (rawParam == &param)
+                return index;
+        }
 
         return 0;
     };
 
-    if (std::size_t index = findIndex(e.event.raw))
+    auto const& event = e.event.raw;
+    if (std::size_t index = findIndex({ &event.param1, &event.param2, &event.param3, &event.param4, &event.param5, &event.param6 }))
         return Acore::StringFormat("event_param{}", index);
 
-    if (std::size_t index = findIndex(e.action.raw))
+    auto const& action = e.action.raw;
+    if (std::size_t index = findIndex({ &action.param1, &action.param2, &action.param3, &action.param4, &action.param5, &action.param6 }))
         return Acore::StringFormat("action_param{}", index);
 
-    if (std::size_t index = findIndex(e.target.raw))
+    auto const& target = e.target.raw;
+    if (std::size_t index = findIndex({ &target.param1, &target.param2, &target.param3, &target.param4 }))
         return Acore::StringFormat("target_param{}", index);
 
     return "a param";
@@ -1875,8 +1882,11 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
                 return false;
             }
 
-            if (!IsSAIBoolValid(e, e.action.summonCreature.attackInvoker))
+            if (e.action.summonCreature.attackInvoker > 2)
+            {
+                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} has {} set to {}, it must be 0, 1 or 2, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), GetParamName(e, e.action.summonCreature.attackInvoker), e.action.summonCreature.attackInvoker);
                 return false;
+            }
 
             break;
         case SMART_ACTION_CALL_KILLEDMONSTER:
@@ -2012,7 +2022,8 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
                 {
                     if (int8 equipId = static_cast<int8>(e.action.equip.entry))
                     {
-                        EquipmentInfo const* eInfo = sObjectMgr->GetEquipmentInfo(e.entryOrGuid, equipId);
+                        uint32 const creatureEntry = e.entryOrGuid < 0 ? sObjectMgr->GetCreatureData(uint32(-e.entryOrGuid))->id : uint32(e.entryOrGuid);
+                        EquipmentInfo const* eInfo = sObjectMgr->GetEquipmentInfo(creatureEntry, equipId);
                         if (!eInfo)
                         {
                             LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent equipment id {} as action_param1, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.equip.entry);
