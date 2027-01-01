@@ -30,6 +30,7 @@
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
+#include "Define.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
