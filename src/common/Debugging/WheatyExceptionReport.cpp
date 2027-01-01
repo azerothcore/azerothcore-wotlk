@@ -152,10 +152,15 @@ LONG WINAPI WheatyExceptionReport::WheatyUnhandledExceptionFilter(
 
     SYSTEMTIME systime;
     GetLocalTime(&systime);
-    // Leave room for the extension, so a long path cannot give both files the same name
+    TCHAR timestamp[32];
+    snprintf(timestamp, countof(timestamp), "[%u-%u_%u-%u-%u]",
+             systime.wDay, systime.wMonth, systime.wHour, systime.wMinute, systime.wSecond);
+
+    // A long path cuts the text before the timestamp, so every crash still gets its own .dmp and .txt
     TCHAR base_file_name[MAX_PATH - 4];
-    snprintf(base_file_name, countof(base_file_name), "%s\\%s_%s_[%u-%u_%u-%u-%u]",
-             crash_folder_path, GitRevision::GetHash(), pos, systime.wDay, systime.wMonth, systime.wHour, systime.wMinute, systime.wSecond);
+    snprintf(base_file_name, countof(base_file_name), "%s\\%s_%s_", crash_folder_path, GitRevision::GetHash(), pos);
+    std::size_t const timestampPos = std::min(strlen(base_file_name), countof(base_file_name) - 1 - strlen(timestamp));
+    snprintf(base_file_name + timestampPos, countof(base_file_name) - timestampPos, "%s", timestamp);
 
     snprintf(m_szDumpFileName, countof(m_szDumpFileName), "%s.dmp", base_file_name);
     snprintf(m_szLogFileName, countof(m_szLogFileName), "%s.txt", base_file_name);
