@@ -28,7 +28,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.ref_name }}
 
-      - uses: denoland/setup-deno@v1
+      - uses: denoland/setup-deno@v2
         with:
           # Specifies latest 1.x
           deno-version: "~1.0"
