@@ -33,6 +33,7 @@
 #include "DBCStructure.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
+#include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
