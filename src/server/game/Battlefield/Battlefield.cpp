@@ -434,6 +434,8 @@ void Battlefield::StartBattle()
     OnBattleStart();
 
     SendUpdateWorldStates();
+
+    sScriptMgr->OnBattlefieldWarStart(this);
 }
 
 void Battlefield::EndBattle(bool endByTimer)
