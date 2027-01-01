@@ -21,6 +21,7 @@
 #include "GameObject.h"
 #include "GameObjectScript.h"
 #include "GameTime.h"
+#include "Log.h"
 #include "Player.h"
 #include "PlayerScript.h"
 #include "ScriptedCreature.h"
