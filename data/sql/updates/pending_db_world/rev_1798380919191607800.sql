@@ -13,7 +13,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (22979, 0, 6, 0, 0, 0, 100, 0, 0, 0, 250, 250, 0, 0, 223, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - In Combat - Do Action ID 1'),
 (22979, 0, 7, 0, 72, 2, 100, 0, 1, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - On Action 1 Done - Evade (Phase 2)'),
 (22979, 0, 8, 0, 72, 2, 100, 0, 1, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - On Action 1 Done - Set Event Phase 1 (Phase 2)'),
-(22979, 0, 9, 0, 72, 1, 100, 0, 1, 0, 0, 0, 0, 0, 25, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - On Action 1 Done - Flee For Assist (Phase 1)'),
+(22979, 0, 9, 0, 72, 1, 100, 0, 1, 0, 0, 0, 0, 0, 122, 12500, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - On Action 1 Done - Flee For 12.5 Seconds (Phase 1)'),
 (22979, 0, 10, 11, 72, 1, 100, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - On Action 1 Done - Say Line 0 (Phase 1)'),
 (22979, 0, 11, 0, 61, 0, 100, 512, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Sparrowhawk - On Action 1 Done - Set Event Phase 2 (Phase 1)');
 
@@ -25,11 +25,15 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 (22, 9, 22979, 0, 0, 21, 1, 3080, 0, 0, 0, 0, 0, '', 'Wild Sparrowhawk - Only prepare the next flee if stunned, rooted or confused'),
 (22, 9, 22979, 0, 0, 21, 1, 128, 0, 0, 1, 0, 0, '', 'Wild Sparrowhawk - Only prepare the next flee if not fleeing'),
 (22, 10, 22979, 0, 0, 21, 1, 3208, 0, 0, 1, 0, 0, '', 'Wild Sparrowhawk - Only flee if not stunned, rooted, confused or fleeing'),
+(22, 10, 22979, 0, 0, 102, 1, 92, 0, 0, 1, 0, 0, '', 'Wild Sparrowhawk - Only flee without an aura that prevents fleeing'),
 (22, 11, 22979, 0, 0, 21, 1, 128, 0, 0, 0, 0, 0, '', 'Wild Sparrowhawk - Only say line 0 if fleeing');
 
 -- Fly-only creatures get no ground path, and fleeing rejects the straight line they get instead, so they stand still
 -- Sniffed sparrowhawks follow the terrain without any flying, hover or gravity flag
 UPDATE `creature_template_movement` SET `Ground` = 1, `Flight` = 0 WHERE `CreatureId` = 22979;
+
+-- Sniffed sparrowhawks wander around their spawn points
+UPDATE `creature` SET `wander_distance` = 15, `MovementType` = 1 WHERE `guid` BETWEEN 90500 AND 90504 AND `id` = 22979;
 
 -- This spawn hovered 17.7 yards above the ground (228.11), out of reach of the ground path
 UPDATE `creature` SET `position_z` = 228.11 WHERE `guid` = 90500 AND `id` = 22979;
