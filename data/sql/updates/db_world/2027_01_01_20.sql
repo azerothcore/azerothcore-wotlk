@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_19 -> 2027_01_01_20
 -- Correct German and Simplified Chinese command and announcement text by entry and locale.
 -- 161 zhCN: Remove-bit output has a split percent marker and loses the field index.
 UPDATE `acore_string_locale`

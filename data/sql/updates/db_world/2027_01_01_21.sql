@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_20 -> 2027_01_01_21
 -- acore_string_locale texts auto-translated by Claude Opus 5.6 (Anthropic)
 DELETE FROM `acore_string` WHERE `entry` = 2026;
 INSERT INTO `acore_string` (`entry`, `content_default`) VALUES
