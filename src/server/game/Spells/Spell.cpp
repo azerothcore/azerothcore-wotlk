@@ -6577,49 +6577,14 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                                     G3D::Vector3 const targetPos(target->GetPositionX(), target->GetPositionY(),
                                         target->GetPositionZ());
                                     Movement::PointsArray const& path = m_preGeneratedPath->GetPath();
-
-                                    for (std::size_t i = 1; i < path.size(); ++i)
+                                    if (!path.empty() && (path.back() - targetPos).length() < stopRange)
                                     {
-                                        G3D::Vector3 const& p0 = path[i - 1];
-                                        G3D::Vector3 const& p1 = path[i];
-                                        float const d0 = (p0 - targetPos).length();
-
-                                        if (d0 < stopRange)
-                                        {
-                                            destX = p0.x;
-                                            destY = p0.y;
-                                            destZ = p0.z;
-                                            foundWalkable = true;
-                                            break;
-                                        }
-
-                                        float const d1 = (p1 - targetPos).length();
-                                        if (d1 >= stopRange)
-                                            continue;
-
-                                        float const dx = p1.x - p0.x;
-                                        float const dy = p1.y - p0.y;
-                                        float const dz = p1.z - p0.z;
-                                        float const rx = p0.x - targetPos.x;
-                                        float const ry = p0.y - targetPos.y;
-                                        float const rz = p0.z - targetPos.z;
-                                        float const a = dx * dx + dy * dy + dz * dz;
-                                        float const b = 2.0f * (rx * dx + ry * dy + rz * dz);
-                                        float const c = rx * rx + ry * ry + rz * rz - stopRange * stopRange;
-                                        float const disc = b * b - 4.0f * a * c;
-                                        float t = 1.0f;
-                                        if (a > 0.0f && disc >= 0.0f)
-                                        {
-                                            float const tEnter = (-b - std::sqrt(disc)) / (2.0f * a);
-                                            if (tEnter >= 0.0f && tEnter <= 1.0f)
-                                                t = tEnter;
-                                        }
-
-                                        destX = p0.x + dx * t;
-                                        destY = p0.y + dy * t;
-                                        destZ = p0.z + dz * t;
+                                        m_preGeneratedPath->ShortenPathUntilDist(targetPos, stopRange);
+                                        G3D::Vector3 const& landing = m_preGeneratedPath->GetPath().back();
+                                        destX = landing.x;
+                                        destY = landing.y;
+                                        destZ = landing.z;
                                         foundWalkable = true;
-                                        break;
                                     }
                                 }
                             }
