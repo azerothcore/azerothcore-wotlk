@@ -19,6 +19,7 @@
 #include "GridNotifiers.h"
 #include "Group.h"
 #include "LFGMgr.h"
+#include "Map.h"
 #include "Object.h"
 #include "Player.h"
 #include "ScriptedCreature.h"

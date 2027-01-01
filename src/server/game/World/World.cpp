@@ -62,6 +62,7 @@
 #include "LootMgr.h"
 #include "M2Stores.h"
 #include "MailMgr.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "Metric.h"
 #include "MotdMgr.h"
