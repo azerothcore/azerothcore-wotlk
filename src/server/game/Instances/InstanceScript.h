@@ -20,23 +20,26 @@
 
 #include "Common.h"
 #include "CreatureAI.h"
-#include "Log.h"
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
 #include "TaskScheduler.h"
 #include "WorldStatePackets.h"
 #include "ZoneScript.h"
+#include <functional>
 #include <map>
 #include <set>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
-#define OUT_SAVE_INST_DATA             LOG_DEBUG("scripts.ai", "Saving Instance Data for Instance {} (Map {}, Instance Id {})", instance->GetMapName(), instance->GetId(), instance->GetInstanceId())
-#define OUT_SAVE_INST_DATA_COMPLETE    LOG_DEBUG("scripts.ai", "Saving Instance Data for Instance {} (Map {}, Instance Id {}) completed.", instance->GetMapName(), instance->GetId(), instance->GetInstanceId())
-#define OUT_LOAD_INST_DATA(a)          LOG_DEBUG("scripts.ai", "Loading Instance Data for Instance {} (Map {}, Instance Id {}). Input is '{}'", instance->GetMapName(), instance->GetId(), instance->GetInstanceId(), a)
-#define OUT_LOAD_INST_DATA_COMPLETE    LOG_DEBUG("scripts.ai", "Instance Data Load for Instance {} (Map {}, Instance Id: {}) is complete.", instance->GetMapName(), instance->GetId(), instance->GetInstanceId())
-#define OUT_LOAD_INST_DATA_FAIL        LOG_ERROR("scripts.ai", "Unable to load Instance Data for Instance {} (Map {}, Instance Id: {}).", instance->GetMapName(), instance->GetId(), instance->GetInstanceId())
+// These log from InstanceScript.cpp, so scripts that use them do not need Log.h
+#define OUT_SAVE_INST_DATA             LogSaveInstanceData()
+#define OUT_SAVE_INST_DATA_COMPLETE    LogSaveInstanceDataComplete()
+#define OUT_LOAD_INST_DATA(a)          LogLoadInstanceData(a)
+#define OUT_LOAD_INST_DATA_COMPLETE    LogLoadInstanceDataComplete()
+#define OUT_LOAD_INST_DATA_FAIL        LogLoadInstanceDataFail()
 
 class Map;
 class Unit;
@@ -351,6 +354,13 @@ protected:
     void WriteSaveDataBossStates(std::ostringstream& data);
     void WritePersistentData(std::ostringstream& data);
     virtual void WriteSaveDataMore(std::ostringstream& /*data*/) { }
+
+    // Used by the OUT_SAVE_INST_DATA* and OUT_LOAD_INST_DATA* macros
+    void LogSaveInstanceData() const;
+    void LogSaveInstanceDataComplete() const;
+    void LogLoadInstanceData(std::string_view data) const;
+    void LogLoadInstanceDataComplete() const;
+    void LogLoadInstanceDataFail() const;
 
 private:
     static void LoadObjectData(ObjectData const* creatureData, ObjectInfoMap& objectInfo);

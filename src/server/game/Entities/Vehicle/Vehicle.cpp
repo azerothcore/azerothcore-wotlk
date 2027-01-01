@@ -18,6 +18,7 @@
 #include "Vehicle.h"
 #include "AreaDefines.h"
 #include "BattlefieldWG.h"
+#include "CreatureAI.h"
 #include "Group.h"
 #include "Log.h"
 #include "MoveSplineInit.h"

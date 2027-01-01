@@ -548,6 +548,36 @@ void InstanceScript::ReadSavePersistentData(std::istringstream& data)
     }
 }
 
+void InstanceScript::LogSaveInstanceData() const
+{
+    LOG_DEBUG("scripts.ai", "Saving Instance Data for Instance {} (Map {}, Instance Id {})",
+        instance->GetMapName(), instance->GetId(), instance->GetInstanceId());
+}
+
+void InstanceScript::LogSaveInstanceDataComplete() const
+{
+    LOG_DEBUG("scripts.ai", "Saving Instance Data for Instance {} (Map {}, Instance Id {}) completed.",
+        instance->GetMapName(), instance->GetId(), instance->GetInstanceId());
+}
+
+void InstanceScript::LogLoadInstanceData(std::string_view data) const
+{
+    LOG_DEBUG("scripts.ai", "Loading Instance Data for Instance {} (Map {}, Instance Id {}). Input is '{}'",
+        instance->GetMapName(), instance->GetId(), instance->GetInstanceId(), data);
+}
+
+void InstanceScript::LogLoadInstanceDataComplete() const
+{
+    LOG_DEBUG("scripts.ai", "Instance Data Load for Instance {} (Map {}, Instance Id: {}) is complete.",
+        instance->GetMapName(), instance->GetId(), instance->GetInstanceId());
+}
+
+void InstanceScript::LogLoadInstanceDataFail() const
+{
+    LOG_ERROR("scripts.ai", "Unable to load Instance Data for Instance {} (Map {}, Instance Id: {}).",
+        instance->GetMapName(), instance->GetId(), instance->GetInstanceId());
+}
+
 std::string InstanceScript::GetSaveData()
 {
     OUT_SAVE_INST_DATA;

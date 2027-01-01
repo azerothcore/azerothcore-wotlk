@@ -24,19 +24,30 @@
 #include "Battleground.h"
 #include "ChatCommand.h"
 #include "Common.h"
+#include "Creature.h"
 #include "DBCStores.h"
 #include "DynamicObject.h"
+#include "Errors.h"
 #include "GameEventMgr.h"
-#include "InstanceScript.h"
 #include "LFG.h"
 #include "Log.h"
+#include "ObjectGuid.h"
 #include "PetDefines.h"
 #include "SharedDefines.h"
 #include "Tuples.h"
 #include "Weather.h"
 #include "World.h"
 #include <atomic>
+#include <chrono>
+#include <functional>
 #include <list>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 // Add support old api modules
 #include "AllScriptsObjects.h"

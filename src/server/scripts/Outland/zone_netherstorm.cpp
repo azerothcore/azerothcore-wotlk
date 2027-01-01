@@ -18,6 +18,7 @@
 #include "AreaTriggerScript.h"
 #include "CreatureScript.h"
 #include "GameObjectAI.h"
+#include "Log.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"

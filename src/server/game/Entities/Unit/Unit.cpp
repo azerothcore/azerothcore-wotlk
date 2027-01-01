@@ -43,6 +43,7 @@
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "InstanceScript.h"
 #include "Log.h"
 #include "MapMgr.h"
 #include "MovementGenerator.h"
