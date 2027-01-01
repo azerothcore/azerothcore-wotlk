@@ -17,14 +17,15 @@
 
 #include "CreatureScript.h"
 #include "ObjectAccessor.h"
-#include "ScriptedCreature.h"
-#include "SpellScriptLoader.h"
-#include "black_temple.h"
 #include "PassiveAI.h"
+#include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "Spell.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
+#include "SpellScriptLoader.h"
+#include "black_temple.h"
 
 enum Says
 {

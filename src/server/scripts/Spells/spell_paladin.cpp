@@ -18,6 +18,7 @@
 #include "GameTime.h"
 #include "Group.h"
 #include "Player.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"

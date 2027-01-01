@@ -27,6 +27,7 @@
 #include "ScriptedGossip.h"
 #include "SmartScriptMgr.h"
 #include "SpellAuras.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "Vehicle.h"
