@@ -556,7 +556,7 @@ enum SMART_ACTION
     SMART_ACTION_FAIL_QUEST                         = 6,      // QuestID
     SMART_ACTION_OFFER_QUEST                        = 7,      // QuestID, directAdd
     SMART_ACTION_SET_REACT_STATE                    = 8,      // state
-    SMART_ACTION_ACTIVATE_GOBJECT                   = 9,      // alternative (0/1), time in ms until the gameobject resets (0: auto close time of the template, without one a door or button never resets)
+    SMART_ACTION_ACTIVATE_GOBJECT                   = 9,      // alternative (0/1), time in ms until a goober or an auto-closing door or button resets (0: auto close time of the template)
     SMART_ACTION_RANDOM_EMOTE                       = 10,     // EmoteId1, EmoteId2, EmoteId3...
     SMART_ACTION_CAST                               = 11,     // spellID, castFlags, triggerFlags, targetsLimit
     SMART_ACTION_SUMMON_CREATURE                    = 12,     // CreatureID, summonType, duration in ms, attackInvoker, attackScriptOwner, flags(SmartActionSummonCreatureFlags)
