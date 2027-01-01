@@ -24,6 +24,7 @@
 #include "Unit.h"
 #include "UpdateData.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 
 using namespace Acore;
 
@@ -543,4 +544,9 @@ bool MostHPMissingGroupInRange::operator()(Unit* u)
     }
 
     return false;
+}
+
+LocaleConstant Acore::GetSessionDbLocaleIndex(Player const* player)
+{
+    return player->GetSession()->GetSessionDbLocaleIndex();
 }
