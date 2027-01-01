@@ -112,8 +112,13 @@ protected:
         header.mapMagic = MapMagic.asUInt;
         header.versionMagic = MapVersionMagic;
         header.heightMapOffset = sizeof(map_fileheader);
+        header.heightMapSize = sizeof(map_heightHeader);
         if (waterLevel)
-            header.liquidMapOffset = sizeof(map_fileheader) + sizeof(map_heightHeader);
+        {
+            header.liquidMapOffset = header.heightMapOffset + header.heightMapSize;
+            header.liquidMapSize = sizeof(map_liquidHeader) +
+                256 * (sizeof(map_liquidChunkHeader) + sizeof(map_liquidLayerHeader) + sizeof(float));
+        }
 
         GridCoord const grid = Acore::ComputeGridCoord(X, Y);
         std::ofstream file(Acore::StringFormat("{}maps/000{:02}{:02}.map", _dataPath, grid.x_coord, grid.y_coord),
@@ -121,8 +126,16 @@ protected:
         Write(file, header);
         Write(file, map_heightHeader{ MapHeightMagic.asUInt, MAP_HEIGHT_NO_HEIGHT, GROUND, GROUND });
         if (waterLevel)
-            Write(file, map_liquidHeader{ MapLiquidMagic.asUInt, MAP_LIQUID_NO_TYPE | MAP_LIQUID_NO_HEIGHT,
-                MAP_LIQUID_TYPE_WATER, 0, 0, 0, MAP_RESOLUTION, MAP_RESOLUTION, *waterLevel });
+        {
+            Write(file, map_liquidHeader{ MapLiquidMagic.asUInt, 256, 0 });
+            for (uint16 chunkIdx = 0; chunkIdx < 256; ++chunkIdx)
+            {
+                Write(file, map_liquidChunkHeader{ 0, 0xFFFFFFFFFFFFFFFFuLL, chunkIdx, 1, 0 });
+                Write(file, map_liquidLayerHeader{ 0xFFFFFFFFFFFFFFFFuLL, 0, MAP_LIQUID_TYPE_WATER,
+                    MAP_LIQUID_LAYER_FLAT_HEIGHT, 0, 0, 8, 8 });
+                Write(file, *waterLevel);
+            }
+        }
     }
 
     // A bridge deck: a gameobject model at FLOOR, above the terrain

@@ -1818,6 +1818,17 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                         tstZ = map->GetHeight(phasemask, tstX, tstY, prevZ + maxtravelDistZ, true);
                         ground = tstZ;
 
+                        // No floor in reach means that the terrain rises steeply here
+                        float const stepGround = ground > INVALID_HEIGHT ? ground : map->GetGridHeight(tstX, tstY);
+                        if (map->IsImpassable(tstX, tstY, std::max(prevZ, stepGround)))
+                        {
+                            destx = prevX;
+                            desty = prevY;
+                            if (j < 2)
+                                destz = pos.GetPositionZ();
+                            break;
+                        }
+
                         if (!isCasterInWater)
                         {
                             if (map->IsInWater(phasemask, tstX, tstY, tstZ, collisionHeight))
@@ -1980,6 +1991,9 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                         destx = destx - (0.6 * cos(pos.GetOrientation()));
                         desty = desty - (0.6 * sin(pos.GetOrientation()));
                     }
+
+                    map->StopBeforeImpassable(
+                        pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), destx, desty, z);
 
                     lastpos.Relocate(destx, desty, z, pos.GetOrientation());
                     dest = SpellDestination(lastpos);

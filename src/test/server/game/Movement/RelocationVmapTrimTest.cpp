@@ -487,9 +487,15 @@ namespace
             header.mapMagic = MapMagic.asUInt;
             header.versionMagic = MapVersionMagic;
             header.areaMapOffset = sizeof(map_fileheader);
-            header.heightMapOffset = header.areaMapOffset + sizeof(map_areaHeader);
+            header.areaMapSize = sizeof(map_areaHeader);
+            header.heightMapOffset = header.areaMapOffset + header.areaMapSize;
+            header.heightMapSize = sizeof(map_heightHeader);
             if (waterLevel)
-                header.liquidMapOffset = header.heightMapOffset + sizeof(map_heightHeader);
+            {
+                header.liquidMapOffset = header.heightMapOffset + header.heightMapSize;
+                header.liquidMapSize = sizeof(map_liquidHeader) +
+                    256 * (sizeof(map_liquidChunkHeader) + sizeof(map_liquidLayerHeader) + sizeof(float));
+            }
 
             GridCoord const grid = Acore::ComputeGridCoord(x, y);
             std::ofstream file(Acore::StringFormat("{}maps/000{:02}{:02}.map", _dataPath, grid.x_coord, grid.y_coord), std::ios::binary);
@@ -506,9 +512,17 @@ namespace
 
             if (waterLevel)
             {
-                map_liquidHeader liquidHeader{ MapLiquidMagic.asUInt, MAP_LIQUID_NO_TYPE | MAP_LIQUID_NO_HEIGHT,
-                    liquidFlags, 0, 0, 0, MAP_RESOLUTION, MAP_RESOLUTION, *waterLevel };
+                map_liquidHeader liquidHeader{ MapLiquidMagic.asUInt, 256, 0 };
                 WritePod(file, liquidHeader);
+                for (uint16 chunkIdx = 0; chunkIdx < 256; ++chunkIdx)
+                {
+                    map_liquidChunkHeader chunkHeader{ 0, 0xFFFFFFFFFFFFFFFFuLL, chunkIdx, 1, 0 };
+                    map_liquidLayerHeader layerHeader{ 0xFFFFFFFFFFFFFFFFuLL, 0, liquidFlags,
+                        MAP_LIQUID_LAYER_FLAT_HEIGHT, 0, 0, 8, 8 };
+                    WritePod(file, chunkHeader);
+                    WritePod(file, layerHeader);
+                    WritePod(file, *waterLevel);
+                }
             }
 
             file.close();

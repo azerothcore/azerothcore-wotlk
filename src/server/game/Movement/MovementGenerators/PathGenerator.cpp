@@ -834,7 +834,7 @@ void PathGenerator::CreateFilter()
 
         // creatures don't take environmental damage
         if (creature->CanEnterWater())
-            includeFlags |= (NAV_WATER | NAV_MAGMA);
+            includeFlags |= (NAV_WATER | NAV_MAGMA | NAV_SLIME);
     }
     else // assume Player
     {
@@ -876,17 +876,16 @@ NavTerrain PathGenerator::GetNavTerrain(float x, float y, float z) const
     if (liquidData.Status == LIQUID_MAP_NO_WATER)
         return NAV_GROUND;
 
-    switch (liquidData.Flags)
-    {
-        case MAP_LIQUID_TYPE_WATER:
-        case MAP_LIQUID_TYPE_OCEAN:
-            return NAV_WATER;
-        case MAP_LIQUID_TYPE_MAGMA:
-        case MAP_LIQUID_TYPE_SLIME:
-            return NAV_MAGMA;
-        default:
-            return NAV_GROUND;
-    }
+    if (liquidData.Flags & (MAP_LIQUID_TYPE_WATER | MAP_LIQUID_TYPE_OCEAN))
+        return NAV_WATER;
+
+    if (liquidData.Flags & MAP_LIQUID_TYPE_MAGMA)
+        return NAV_MAGMA;
+
+    if (liquidData.Flags & MAP_LIQUID_TYPE_SLIME)
+        return NAV_SLIME;
+
+    return NAV_GROUND;
 }
 
 bool PathGenerator::HaveTile(G3D::Vector3 const& p) const
@@ -1338,7 +1337,7 @@ bool PathGenerator::IsWaterPath(Movement::PointsArray pathPoints) const
     {
         NavTerrain terrain = GetNavTerrain(pathPoints[i].x, pathPoints[i].y, pathPoints[i].z);
         // One of the points is not in the water
-        if (terrain != NAV_MAGMA && terrain != NAV_WATER)
+        if (terrain != NAV_MAGMA && terrain != NAV_SLIME && terrain != NAV_WATER)
         {
             waterPath = false;
             break;
