@@ -174,6 +174,7 @@ class GridTerrainData
     using AreaMapType = std::array<uint16, 16 * 16>;
     using HolesType = std::array<uint16, 16 * 16>;
     using ImpassableType = std::array<uint64, 4>;
+    using ImpassableBottomsType = std::array<float, 16 * 16>;
 
     static constexpr std::size_t V9_COUNT = 129 * 129;
     static constexpr std::size_t V8_COUNT = 128 * 128;
@@ -223,6 +224,7 @@ class GridTerrainData
     bool LoadImpassableData(FILE* file, uint32 const offset);
 
     bool isHole(int row, int col) const;
+    float getChunkMinHeight(uint32 chunkRow, uint32 chunkCol) const;
     float getFlightBoundsHeight(float x, float y, std::array<int16, 9> const& heights) const;
     static float SampleLayerHeight(LiquidLayer const& layer, uint32 rx, uint32 ry, float fracCol, float fracRow);
 
@@ -244,7 +246,7 @@ class GridTerrainData
     std::unique_ptr<AreaMapType> _areaMap;
     std::unique_ptr<LiquidChunksType> _liquidChunks;
     std::unique_ptr<HolesType> _holes;
-    std::unique_ptr<ImpassableType> _impassableData;
+    std::unique_ptr<ImpassableBottomsType> _impassableBottoms; // lowest terrain height of each flagged chunk
 
 public:
     GridTerrainData() = default;
@@ -275,7 +277,8 @@ public:
     float getMaxHeight(float x, float y) const;
     float getLiquidLevel(float x, float y) const;
     LiquidData const GetLiquidData(float x, float y, float z, float collisionHeight, Optional<uint8> ReqLiquidType) const;
-    bool isImpassable(float x, float y) const;
+    // True at or above the lowest terrain height of a flagged chunk; caves below it stay open
+    bool isImpassable(float x, float y, float z) const;
 };
 
 #endif

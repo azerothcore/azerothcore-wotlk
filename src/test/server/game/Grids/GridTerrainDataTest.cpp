@@ -244,7 +244,7 @@ TEST(GridTerrainDataTest, FlatTileWithoutHolesReturnsGridHeight)
     EXPECT_FLOAT_EQ(terrain.getHeight(wx, wy), 77.73f);
     EXPECT_FLOAT_EQ(terrain.getMinHeight(wx, wy), MIN_HEIGHT);
     EXPECT_FLOAT_EQ(terrain.getMaxHeight(wx, wy), MAX_HEIGHT);
-    EXPECT_FALSE(terrain.isImpassable(wx, wy));
+    EXPECT_FALSE(terrain.isImpassable(wx, wy, 10.0f));
 }
 
 TEST(GridTerrainDataTest, FlightBoundsMaxAndMinAcrossAllEightTriangles)
@@ -497,16 +497,83 @@ TEST(GridTerrainDataTest, V10ImpassableChunkBitmask)
     float wx = 0.0f;
     float wy = 0.0f;
     ChunkTileToWorld(3, 0, 4.0f, 4.0f, wx, wy);
-    EXPECT_TRUE(terrain.isImpassable(wx, wy));
+    EXPECT_TRUE(terrain.isImpassable(wx, wy, 10.0f));
 
     ChunkTileToWorld(3, 1, 4.0f, 4.0f, wx, wy);
-    EXPECT_FALSE(terrain.isImpassable(wx, wy));
+    EXPECT_FALSE(terrain.isImpassable(wx, wy, 10.0f));
 
     ChunkTileToWorld(12, 5, 1.0f, 7.0f, wx, wy);
-    EXPECT_TRUE(terrain.isImpassable(wx, wy));
+    EXPECT_TRUE(terrain.isImpassable(wx, wy, 10.0f));
 
     ChunkTileToWorld(12, 4, 1.0f, 7.0f, wx, wy);
-    EXPECT_FALSE(terrain.isImpassable(wx, wy));
+    EXPECT_FALSE(terrain.isImpassable(wx, wy, 10.0f));
+}
+
+TEST(GridTerrainDataTest, ImpassableChunkStartsAtItsLowestTerrainHeight)
+{
+    constexpr uint32 V9_SIDE = 129;
+    constexpr uint32 V8_SIDE = 128;
+    constexpr uint32 FLAGGED_ROW = 3;
+    constexpr uint32 FLAGGED_COL = 4;
+
+    // Terrain at 100, a dip to 60 in the middle of the flagged chunk and one to 20 in its neighbor
+    auto const buildHeights = [](auto base, auto dip, auto neighborDip)
+    {
+        std::vector<decltype(base)> heights(V9_SIDE * V9_SIDE + V8_SIDE * V8_SIDE, base);
+        heights[V9_SIDE * V9_SIDE + (FLAGGED_ROW * 8 + 5) * V8_SIDE + FLAGGED_COL * 8 + 2] = dip;
+        heights[(FLAGGED_ROW * 8 + 4) * V9_SIDE + (FLAGGED_COL + 1) * 8 + 4] = neighborDip;
+        return heights;
+    };
+
+    auto const check = [](uint32 heightFlags, auto const& heights)
+    {
+        TempMapFile tmp("ac_test_impassable_bottom.map");
+        uint32 const heightBytes = static_cast<uint32>(heights.size() * sizeof(heights[0]));
+
+        std::array<uint64, 4> impassable{};
+        uint32 const idx = FLAGGED_ROW * 16 + FLAGGED_COL;
+        impassable[idx >> 6] |= uint64(1) << (idx & 63);
+
+        map_fileheader header{};
+        header.mapMagic = MapMagic.asUInt;
+        header.versionMagic = MapVersionMagic;
+        header.heightMapOffset = sizeof(map_fileheader);
+        header.heightMapSize = sizeof(map_heightHeader) + heightBytes;
+        header.impassableOffset = header.heightMapOffset + header.heightMapSize;
+        header.impassableSize = sizeof(impassable);
+
+        map_heightHeader heightHeader{};
+        heightHeader.fourcc = MapHeightMagic.asUInt;
+        heightHeader.flags = heightFlags;
+        heightHeader.gridHeight = 20.0f;
+        heightHeader.gridMaxHeight = 100.0f;
+
+        {
+            std::ofstream out(tmp.Path, std::ios::binary | std::ios::trunc);
+            ASSERT_TRUE(out.is_open());
+            out.write(reinterpret_cast<char const*>(&header), sizeof(header));
+            out.write(reinterpret_cast<char const*>(&heightHeader), sizeof(heightHeader));
+            out.write(reinterpret_cast<char const*>(heights.data()), heightBytes);
+            out.write(reinterpret_cast<char const*>(impassable.data()), sizeof(impassable));
+        }
+
+        GridTerrainData terrain;
+        ASSERT_EQ(terrain.Load(tmp.Path.string()), TerrainMapDataReadResult::Success);
+
+        float wx = 0.0f;
+        float wy = 0.0f;
+        ChunkTileToWorld(FLAGGED_ROW, FLAGGED_COL, 1.5f, 1.5f, wx, wy);
+        EXPECT_TRUE(terrain.isImpassable(wx, wy, 100.0f));
+        EXPECT_TRUE(terrain.isImpassable(wx, wy, 60.0f));
+        EXPECT_FALSE(terrain.isImpassable(wx, wy, 59.0f));
+
+        ChunkTileToWorld(FLAGGED_ROW, FLAGGED_COL + 1, 1.5f, 1.5f, wx, wy);
+        EXPECT_FALSE(terrain.isImpassable(wx, wy, 100.0f));
+    };
+
+    check(MAP_HEIGHT_AS_INT16, buildHeights(uint16(65535), uint16(32768), uint16(0)));
+    check(MAP_HEIGHT_AS_INT8, buildHeights(uint8(255), uint8(127), uint8(0)));
+    check(0, buildHeights(100.0f, 60.0f, 20.0f));
 }
 
 TEST(GridTerrainDataTest, RejectsMalformedImpassableAndTruncatedLiquidSize)

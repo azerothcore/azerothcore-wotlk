@@ -448,26 +448,110 @@ TEST_F(MapTerrainTest, PathGeneratorGetNavTerrainBitmasks)
     EXPECT_EQ(CallGetNavTerrain(path, wx, wy, 10.0f), NAV_MAGMA);
 }
 
-TEST_F(MapTerrainTest, MapIsImpassableReflectsChunkBitmask)
+// Flat terrain at z=10 with one flagged chunk: world x and y from 166.67 to 200.
+class ImpassableChunkTest : public MapTerrainTest
 {
-    TerrainTestMap map;
-    float const wx = 200.0f;
-    float const wy = 200.0f;
-    int const lx = static_cast<int>(std::floor(16.0f * (32.0f - wx / SIZE_OF_GRIDS))) & 15;
-    int const ly = static_cast<int>(std::floor(16.0f * (32.0f - wy / SIZE_OF_GRIDS))) & 15;
-    uint32 const idx = static_cast<uint32>(lx * 16 + ly);
+protected:
+    void SetUp() override
+    {
+        MapTerrainTest::SetUp();
 
-    std::array<uint64, 4> impassable{};
-    impassable[idx >> 6] |= (1uLL << (idx & 63));
+        float const wx = 180.0f;
+        float const wy = 180.0f;
+        int const lx = static_cast<int>(std::floor(16.0f * (32.0f - wx / SIZE_OF_GRIDS))) & 15;
+        int const ly = static_cast<int>(std::floor(16.0f * (32.0f - wy / SIZE_OF_GRIDS))) & 15;
+        uint32 const idx = static_cast<uint32>(lx * 16 + ly);
 
-    std::filesystem::path const impPath = TempRoot / "impassable.map";
-    WriteFlatLiquidMapV10(impPath, 10.0f, 1, MAP_LIQUID_TYPE_WATER, 0.0f, 0, &impassable);
-    auto terrain = std::make_shared<GridTerrainData>();
-    ASSERT_EQ(terrain->Load(impPath.string()), TerrainMapDataReadResult::Success);
-    map.AttachTerrain(wx, wy, terrain);
+        std::array<uint64, 4> impassable{};
+        impassable[idx >> 6] |= (1uLL << (idx & 63));
 
-    EXPECT_TRUE(map.IsImpassable(wx, wy));
-    EXPECT_FALSE(map.IsImpassable(wx + 40.0f, wy));
+        std::filesystem::path const path = TempRoot / "impassable.map";
+        WriteFlatLiquidMapV10(path, 10.0f, 1, MAP_LIQUID_TYPE_WATER, 0.0f, 0, &impassable);
+        auto terrain = std::make_shared<GridTerrainData>();
+        ASSERT_EQ(terrain->Load(path.string()), TerrainMapDataReadResult::Success);
+        _map = std::make_unique<TerrainTestMap>();
+        _map->AttachTerrain(wx, wy, terrain);
+
+        _creature = std::make_unique<TestCreature>();
+        _creature->ForceInitValues(1, 900202);
+        _creature->SetTestMap(_map.get());
+        _creature->SetInWorld(true);
+        _creature->SetAlive(true);
+        _creature->SetPhase(1);
+        _creature->SetNativeDisplayId(TEST_CREATURE_DISPLAY_ID);
+        _creature->SetDisplayId(TEST_CREATURE_DISPLAY_ID);
+    }
+
+    void TearDown() override
+    {
+        _creature.reset();
+        _map.reset();
+        MapTerrainTest::TearDown();
+    }
+
+    bool Move(float startX, float& destX, bool failOnCollision)
+    {
+        _creature->Relocate(startX, 180.0f, 10.0f);
+        _destY = 180.0f;
+        _destZ = 10.0f;
+        return _map->CheckCollisionAndGetValidCoords(
+            _creature.get(), startX, 180.0f, 10.0f, destX, _destY, _destZ, failOnCollision);
+    }
+
+    std::unique_ptr<TerrainTestMap> _map;
+    std::unique_ptr<TestCreature> _creature;
+    float _destY = 0.0f;
+    float _destZ = 0.0f;
+};
+
+TEST_F(ImpassableChunkTest, OnlyBlocksFromTheTerrainUp)
+{
+    EXPECT_TRUE(_map->IsImpassable(180.0f, 180.0f, 10.0f));
+    EXPECT_TRUE(_map->IsImpassable(180.0f, 180.0f, 300.0f));
+    EXPECT_FALSE(_map->IsImpassable(180.0f, 180.0f, -50.0f));
+    EXPECT_FALSE(_map->IsImpassable(220.0f, 180.0f, 10.0f));
+}
+
+TEST_F(ImpassableChunkTest, MoveStopsAtTheLastClearPoint)
+{
+    // Ends 1 yard inside the chunk
+    float destX = 199.0f;
+    EXPECT_TRUE(Move(210.0f, destX, false));
+    EXPECT_GE(destX, 200.0f);
+    EXPECT_LE(destX, 201.1f);
+    EXPECT_FLOAT_EQ(_destY, 180.0f);
+    EXPECT_NEAR(_destZ, 10.0f, 0.1f);
+
+    // Ends behind the chunk
+    destX = 150.0f;
+    EXPECT_TRUE(Move(210.0f, destX, false));
+    EXPECT_GE(destX, 200.0f);
+    EXPECT_LE(destX, 201.1f);
+
+    // Counts as a collision for callers that don't accept a shorter move
+    destX = 199.0f;
+    EXPECT_FALSE(Move(210.0f, destX, true));
+}
+
+TEST_F(ImpassableChunkTest, UnitInsideCanMoveAndLeave)
+{
+    float destX = 185.0f;
+    EXPECT_TRUE(Move(180.0f, destX, true));
+    EXPECT_FLOAT_EQ(destX, 185.0f);
+
+    destX = 205.0f;
+    EXPECT_TRUE(Move(195.0f, destX, true));
+    EXPECT_FLOAT_EQ(destX, 205.0f);
+}
+
+TEST_F(ImpassableChunkTest, HelperIgnoresMovesBelowTheChunk)
+{
+    float destX = 180.0f;
+    float destY = 180.0f;
+    float destZ = -52.0f;
+    EXPECT_FALSE(_map->StopBeforeImpassable(210.0f, 180.0f, -50.0f, destX, destY, destZ));
+    EXPECT_FLOAT_EQ(destX, 180.0f);
+    EXPECT_FLOAT_EQ(destZ, -52.0f);
 }
 
 TEST_F(MapTerrainTest, GetLiquidDataIgnoresUndergroundWmoBelowTerrain)

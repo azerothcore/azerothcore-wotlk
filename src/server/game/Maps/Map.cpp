@@ -1422,10 +1422,41 @@ float Map::GetMaxHeight(float x, float y) const
     return MAX_HEIGHT;
 }
 
-bool Map::IsImpassable(float x, float y) const
+bool Map::IsImpassable(float x, float y, float z) const
 {
     if (GridTerrainData const* grid = const_cast<Map*>(this)->GetGridTerrainData(x, y))
-        return grid->isImpassable(x, y);
+        return grid->isImpassable(x, y, z);
+
+    return false;
+}
+
+bool Map::StopBeforeImpassable(float startX, float startY, float startZ, float& destX, float& destY, float& destZ) const
+{
+    float const deltaX = destX - startX;
+    float const deltaY = destY - startY;
+    float const deltaZ = destZ - startZ;
+    uint32 const steps = std::max<uint32>(1, static_cast<uint32>(std::ceil(std::hypot(deltaX, deltaY))));
+
+    // Impassable chunks only keep units out: one that is inside can move around and leave
+    bool inside = IsImpassable(startX, startY, startZ);
+    for (uint32 i = 1; i <= steps; ++i)
+    {
+        float const progress = static_cast<float>(i) / static_cast<float>(steps);
+        // On a slope the ground can be above the straight line, so the height of the destination counts too
+        float const z = std::max(startZ + deltaZ * progress, destZ);
+        bool const impassable = IsImpassable(startX + deltaX * progress, startY + deltaY * progress, z);
+        if (!impassable || inside)
+        {
+            inside = impassable;
+            continue;
+        }
+
+        float const lastClear = static_cast<float>(i - 1) / static_cast<float>(steps);
+        destX = startX + deltaX * lastClear;
+        destY = startY + deltaY * lastClear;
+        destZ = startZ + deltaZ * lastClear;
+        return true;
+    }
 
     return false;
 }
@@ -4052,8 +4083,11 @@ bool Map::CheckCollisionAndGetValidCoords(WorldObject const* source, float start
         }
     }
 
-    if (IsImpassable(destX, destY))
-        return false;
+    if (StopBeforeImpassable(startX, startY, startZ, destX, destY, destZ))
+    {
+        source->UpdateAllowedPositionZ(destX, destY, destZ);
+        collided = true;
+    }
 
     return !failOnCollision || !collided;
 }

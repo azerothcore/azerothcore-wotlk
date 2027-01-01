@@ -3,10 +3,13 @@
 #include "GridDefines.h"
 #include "Log.h"
 #include "MapDefines.h"
+#include "SharedDefines.h"
 #include <G3D/Plane.h>
 #include <G3D/Ray.h>
+#include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <limits>
 
 uint16 const holetab_h[4] = { 0x1111, 0x2222, 0x4444, 0x8888 };
 uint16 const holetab_v[4] = { 0x000F, 0x00F0, 0x0F00, 0xF000 };
@@ -62,7 +65,7 @@ TerrainMapDataReadResult GridTerrainData::Load(std::string const& mapFileName)
     if (header.holesSize && !loaded.LoadHolesData(file.get(), header.holesOffset))
         return TerrainMapDataReadResult::InvalidHoleData;
 
-    // Load impassable chunk bitmask
+    // Load impassable chunk bitmask (needs the height data loaded above)
     if (header.impassableSize || header.impassableOffset)
     {
         if (header.impassableSize != sizeof(ImpassableType) ||
@@ -280,12 +283,54 @@ bool GridTerrainData::LoadImpassableData(FILE* file, uint32 const offset)
     if (std::fseek(file, static_cast<long>(offset), SEEK_SET) != 0)
         return false;
 
-    std::unique_ptr<ImpassableType> impassable = std::make_unique<ImpassableType>();
-    if (std::fread(impassable->data(), sizeof(ImpassableType), 1, file) != 1)
+    ImpassableType impassable{};
+    if (std::fread(impassable.data(), sizeof(ImpassableType), 1, file) != 1)
         return false;
 
-    _impassableData = std::move(impassable);
+    std::unique_ptr<ImpassableBottomsType> bottoms = std::make_unique<ImpassableBottomsType>();
+    for (uint32 idx = 0; idx < bottoms->size(); ++idx)
+    {
+        bool const flagged = (impassable[idx >> 6] & (uint64(1) << (idx & 63))) != 0;
+        (*bottoms)[idx] = flagged ? getChunkMinHeight(idx / 16, idx % 16) : std::numeric_limits<float>::max();
+    }
+
+    _impassableBottoms = std::move(bottoms);
     return true;
+}
+
+float GridTerrainData::getChunkMinHeight(uint32 chunkRow, uint32 chunkCol) const
+{
+    auto const lowest = [chunkRow, chunkCol](auto const* v9)
+    {
+        auto const* v8 = v9 + V9_COUNT;
+        uint32 const firstRow = chunkRow * 8;
+        uint32 const firstCol = chunkCol * 8;
+        auto result = v9[firstRow * 129 + firstCol];
+
+        for (uint32 row = firstRow; row <= firstRow + 8; ++row)
+            for (uint32 col = firstCol; col <= firstCol + 8; ++col)
+                result = std::min(result, v9[row * 129 + col]);
+
+        for (uint32 row = firstRow; row < firstRow + 8; ++row)
+            for (uint32 col = firstCol; col < firstCol + 8; ++col)
+                result = std::min(result, v8[row * 128 + col]);
+
+        return static_cast<float>(result);
+    };
+
+    switch (_heightType)
+    {
+        case HeightDataType::Uint16:
+            return _gridHeight +
+                lowest(reinterpret_cast<uint16 const*>(_heightBuffer.get())) * _gridIntHeightMultiplier;
+        case HeightDataType::Uint8:
+            return _gridHeight +
+                lowest(reinterpret_cast<uint8 const*>(_heightBuffer.get())) * _gridIntHeightMultiplier;
+        case HeightDataType::Float:
+            return lowest(reinterpret_cast<float const*>(_heightBuffer.get()));
+        default:
+            return _gridHeight;
+    }
 }
 
 uint16 GridTerrainData::getArea(float x, float y) const
@@ -831,13 +876,12 @@ LiquidData const GridTerrainData::GetLiquidData(float x, float y, float z, float
     return liquidData;
 }
 
-bool GridTerrainData::isImpassable(float x, float y) const
+bool GridTerrainData::isImpassable(float x, float y, float z) const
 {
-    if (!_impassableData)
+    if (!_impassableBottoms)
         return false;
 
     int const lx = static_cast<int>(std::floor(16.0f * (32.0f - x / SIZE_OF_GRIDS))) & 15;
     int const ly = static_cast<int>(std::floor(16.0f * (32.0f - y / SIZE_OF_GRIDS))) & 15;
-    uint32 const idx = static_cast<uint32>(lx * 16 + ly);
-    return ((*_impassableData)[idx >> 6] & (uint64(1) << (idx & 63))) != 0;
+    return z >= (*_impassableBottoms)[lx * 16 + ly] - GROUND_HEIGHT_TOLERANCE;
 }
