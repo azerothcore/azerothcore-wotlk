@@ -30,6 +30,7 @@
 #include "Player.h"
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
+#include "Timer.h"
 #include "Transport.h"
 #include "UnitAI.h"
 #include "World.h"
@@ -38,6 +39,7 @@
 #include "WorldState.h"
 #include "WorldStatePackets.h"
 #include <chrono>
+#include <ctime>
 
 GameEventMgr* GameEventMgr::instance()
 {
@@ -404,6 +406,10 @@ void GameEventMgr::LoadEvents()
             SetHolidayEventTime(pGameEvent);
         }
     } while (result->NextRow());
+
+    // needs every holiday's main stage event loaded first
+    for (GameEventData& event : _gameEvent)
+        SetHolidayYearlyEventTime(event);
 
     LOG_INFO("server.loading", ">> Loaded {} Game Events in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
@@ -1171,7 +1177,7 @@ void GameEventMgr::LoadHolidayDates()
 
     // Step 2: Check game_event.start_time for overrides (allows custom servers to override calculated dates)
     // Only use as override if start_time year >= current year (ignore old static dates)
-    QueryResult result = WorldDatabase.Query("SELECT holiday, UNIX_TIMESTAMP(start_time) FROM game_event WHERE holiday != 0 AND start_time > '2000-12-31'");
+    QueryResult result = WorldDatabase.Query("SELECT holiday, UNIX_TIMESTAMP(start_time) FROM game_event WHERE holiday != 0 AND holidayStage != 0 AND start_time > '2000-12-31'");
 
     if (result)
     {
@@ -2100,6 +2106,45 @@ void GameEventMgr::SetHolidayEventTime(GameEventData& event)
             break;
         }
     }
+}
+
+// A yearly event linked to a holiday without a stage starts on the month, day and time of its
+// start_time within the holiday and lasts until the holiday ends, so leap years can't shift it
+void GameEventMgr::SetHolidayYearlyEventTime(GameEventData& event)
+{
+    if (event.HolidayId == HOLIDAY_NONE || event.HolidayStage || !event.Start || event.Occurence != YEAR / MINUTE)
+        return;
+
+    uint32 const holidayEventId = GetHolidayEventId(event.HolidayId);
+    if (!holidayEventId)
+        return;
+
+    GameEventData const& holidayEvent = _gameEvent[holidayEventId];
+    if (!holidayEvent.Start)
+        return;
+
+    time_t const holidayEnd = holidayEvent.Start + holidayEvent.Length * MINUTE;
+
+    std::tm const anchor = Acore::Time::TimeBreakdown(event.Start);
+    int const holidayYear = Acore::Time::TimeBreakdown(holidayEvent.Start).tm_year;
+
+    time_t start = 0;
+    for (int year = holidayYear; year <= holidayYear + 1 && start < holidayEvent.Start; ++year)
+    {
+        std::tm date = anchor;
+        date.tm_year = year;
+        date.tm_isdst = -1;
+        start = mktime(&date);
+    }
+
+    if (start < holidayEvent.Start || start >= holidayEnd)
+    {
+        LOG_ERROR("sql.sql", "`game_event` game event id ({}) has a start_time outside of holiday {}.", event.EventId, event.HolidayId);
+        return;
+    }
+
+    event.Start = start;
+    event.Length = (holidayEnd - start) / MINUTE;
 }
 
 uint32 GameEventMgr::GetHolidayEventId(uint32 holidayId) const

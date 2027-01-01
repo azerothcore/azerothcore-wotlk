@@ -162,6 +162,7 @@ private:
     bool HasCreatureActiveEventExcept(ObjectGuid::LowType creature_guid, uint16 eventId);
     bool HasGameObjectActiveEventExcept(ObjectGuid::LowType go_guid, uint16 eventId);
     void SetHolidayEventTime(GameEventData& event);
+    void SetHolidayYearlyEventTime(GameEventData& event);
 
     typedef std::list<ObjectGuid::LowType> GuidLowList;
     typedef std::list<uint32> IdList;
