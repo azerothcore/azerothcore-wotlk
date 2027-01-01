@@ -728,6 +728,11 @@ bool ScriptMgr::OnPlayerCanEquipItem(Player* player, uint8 slot, uint16& dest, I
     CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_CAN_EQUIP_ITEM, !script->OnPlayerCanEquipItem(player, slot, dest, pItem, swap, not_loading));
 }
 
+bool ScriptMgr::OnPlayerCanWieldWeaponPair(Player const* player, ItemTemplate const* mainHand, ItemTemplate const* offHand)
+{
+    CALL_ENABLED_BOOLEAN_HOOKS_WITH_DEFAULT_FALSE(PlayerScript, PLAYERHOOK_CAN_WIELD_WEAPON_PAIR, script->OnPlayerCanWieldWeaponPair(player, mainHand, offHand));
+}
+
 bool ScriptMgr::OnPlayerCanUnequipItem(Player* player, uint16 pos, bool swap)
 {
     CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_CAN_UNEQUIP_ITEM, !script->OnPlayerCanUnequipItem(player, pos, swap));

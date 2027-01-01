@@ -1381,7 +1381,12 @@ public:
     [[nodiscard]] bool IsTwoHandUsed() const
     {
         Item* mainItem = GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
-        return mainItem && mainItem->GetTemplate()->InventoryType == INVTYPE_2HWEAPON && !CanTitanGrip();
+        if (!mainItem || mainItem->GetTemplate()->InventoryType != INVTYPE_2HWEAPON || CanTitanGrip())
+            return false;
+
+        // a script-allowed weapon pair does not block the off-hand
+        Item* offItem = GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+        return !(offItem && CanWieldWeaponPair(mainItem->GetTemplate(), offItem->GetTemplate()));
     }
     void SendNewItem(Item* item, uint32 count, bool received, bool created, bool broadcast = false, bool sendChatMessage = true);
     bool BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uint32 item, uint8 count, uint8 bag, uint8 slot);
@@ -2230,6 +2235,7 @@ public:
     void SetCanBlock(bool value);
     [[nodiscard]] bool CanTitanGrip() const { return m_canTitanGrip; }
     void SetCanTitanGrip(bool value);
+    [[nodiscard]] bool CanWieldWeaponPair(ItemTemplate const* mainHand, ItemTemplate const* offHand) const; // PlayerScript::OnPlayerCanWieldWeaponPair
     [[nodiscard]] bool CanTameExoticPets() const { return IsGameMaster() || HasAuraType(SPELL_AURA_ALLOW_TAME_PET_TYPE); }
 
     void SetRegularAttackTime();

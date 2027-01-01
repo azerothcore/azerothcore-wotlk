@@ -238,6 +238,7 @@ enum PlayerHook
     PLAYERHOOK_ON_AFTER_TRAIN_SPELL,
     PLAYERHOOK_ON_GET_QUEST_MIN_LEVEL,
     PLAYERHOOK_CAN_ROLL_NEED,
+    PLAYERHOOK_CAN_WIELD_WEAPON_PAIR,
     PLAYERHOOK_END
 };
 
@@ -623,6 +624,19 @@ public:
     virtual void OnPlayerApplyAmmoBonuses(Player* /*player*/, ItemTemplate const* /*proto*/, float& /*currentAmmoDPS*/) { }
 
     [[nodiscard]] virtual bool OnPlayerCanEquipItem(Player* /*player*/, uint8 /*slot*/, uint16& /*dest*/, Item* /*pItem*/, bool /*swap*/, bool /*not_loading*/) { return true; }
+
+    /**
+     * @brief Lets a script allow a main-hand / off-hand weapon pair that the core would refuse:
+     *        a two-hander in the off-hand without Titan's Grip, or any off-hand next to a
+     *        main-hand polearm, staff or fishing pole. Asked only for such pairs.
+     *        The off-hand weapon still needs CanDualWield().
+     *
+     * @param player The player
+     * @param mainHand Template of the main-hand item
+     * @param offHand Template of the off-hand item
+     * @return true to allow the pair (default false: stock rules)
+     */
+    [[nodiscard]] virtual bool OnPlayerCanWieldWeaponPair(Player const* /*player*/, ItemTemplate const* /*mainHand*/, ItemTemplate const* /*offHand*/) { return false; }
 
     [[nodiscard]] virtual bool OnPlayerCanUnequipItem(Player* /*player*/, uint16 /*pos*/, bool /*swap*/) { return true; }
 
