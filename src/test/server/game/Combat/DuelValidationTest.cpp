@@ -17,6 +17,7 @@
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "DBCStores.h"
+#include "Duration.h"
 #include "GameTime.h"
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
@@ -448,6 +449,8 @@ TEST_F(DuelValidationTest, DuelBeginsOnlyWhenTheCountdownHasEnded)
     packet << _opponent->GetGuidValue(PLAYER_DUEL_ARBITER);
     _duelist->GetSession()->HandleDuelAcceptedOpcode(packet);
     ASSERT_EQ(_duelist->duel->State, DUEL_STATE_COUNTDOWN);
+    EXPECT_EQ(_duelist->duel->CountdownEnd, GameTime::Now() + 3s);
+    EXPECT_EQ(_opponent->duel->CountdownEnd, GameTime::Now() + 3s);
 
     // The second in which the countdown ends has begun, but the 3 seconds are not over
     time_t const now = GameTime::GetGameTime().count();
@@ -462,8 +465,7 @@ TEST_F(DuelValidationTest, DuelBeginsOnlyWhenTheCountdownHasEnded)
         EXPECT_EQ(player->GetUInt32Value(PLAYER_DUEL_TEAM), 0u);
     }
 
-    // A countdown that is over
-    SetDuel(DUEL_STATE_COUNTDOWN);
+    _duelist->duel->CountdownEnd = _opponent->duel->CountdownEnd = GameTime::Now();
     _opponent->Update(1);
 
     for (Player* player : { _duelist, _opponent })
