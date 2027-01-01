@@ -17,6 +17,7 @@
 
 #include "CalendarMgr.h"
 #include "CharacterCache.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "Guild.h"
 #include "GuildMgr.h"

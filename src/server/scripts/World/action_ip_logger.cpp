@@ -17,6 +17,7 @@
 
 #include "AccountScript.h"
 #include "Channel.h"
+#include "DatabaseEnv.h"
 #include "Group.h"
 #include "Guild.h"
 #include "Player.h"

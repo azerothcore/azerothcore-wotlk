@@ -28,6 +28,7 @@
 #include "WaypointMgr.h"
 #include <limits>
 #include <string>
+#include <tuple>
 
 typedef uint32 SAIBool;
 

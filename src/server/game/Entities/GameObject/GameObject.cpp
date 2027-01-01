@@ -21,6 +21,7 @@
 #include "CellImpl.h"
 #include "CombatLogPackets.h"
 #include "CreatureAISelector.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameObjectAI.h"
 #include "GameObjectModel.h"

@@ -20,6 +20,7 @@
 #include "CommandScript.h"
 #include "ConditionMgr.h"
 #include "DBCStores.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "Language.h"

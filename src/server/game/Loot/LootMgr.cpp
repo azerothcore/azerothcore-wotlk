@@ -19,6 +19,7 @@
 #include "ConditionMgr.h"
 #include "Containers.h"
 #include "Creature.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameObject.h"
 #include "Group.h"

@@ -18,6 +18,7 @@
 #include "Battleground.h"
 #include "BattlegroundAV.h"
 #include "Chat.h"
+#include "DatabaseEnv.h"
 #include "GameObjectAI.h"
 #include "GossipDef.h"
 #include "Group.h"

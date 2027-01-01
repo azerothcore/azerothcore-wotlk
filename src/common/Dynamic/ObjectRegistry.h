@@ -21,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 
 /** ObjectRegistry holds all registry item of the same type
  */

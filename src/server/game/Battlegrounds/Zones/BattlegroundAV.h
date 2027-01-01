@@ -21,6 +21,7 @@
 #include "Battleground.h"
 #include "BattlegroundScore.h"
 #include "WorldStateDefines.h"
+#include <tuple>
 
 #define BG_AV_CAPTIME                   240000  //4:00
 #define BG_AV_SNOWFALL_FIRSTCAP         300000  //5:00 but i also have seen 4:05

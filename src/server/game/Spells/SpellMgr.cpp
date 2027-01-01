@@ -20,6 +20,7 @@
 #include "BattlegroundIC.h"
 #include "Chat.h"
 #include "DBCStores.h"
+#include "DatabaseEnv.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "ObjectMgr.h"

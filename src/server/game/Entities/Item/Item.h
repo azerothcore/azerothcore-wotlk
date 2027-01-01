@@ -19,10 +19,13 @@
 #define AZEROTHCORE_ITEM_H
 
 #include "Common.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "Object.h"
+#include <ctime>
+#include <string>
 
 class SpellInfo;
 class Bag;

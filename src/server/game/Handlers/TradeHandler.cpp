@@ -16,6 +16,7 @@
  */
 
 #include "Chat.h"
+#include "DatabaseEnv.h"
 #include "Item.h"
 #include "Language.h"
 #include "Log.h"
