@@ -18,6 +18,7 @@
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "AuctionHouseMgr.h"
 #include "CharacterCache.h"
+#include "Common.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "GameTime.h"
@@ -69,6 +70,8 @@ public:
             BidderNotifications.emplace_back(session, packet);
         else if (opcode == SMSG_AUCTION_OWNER_NOTIFICATION)
             OwnerNotifications.emplace_back(session, packet);
+        else if (opcode == SMSG_AUCTION_LIST_PENDING_SALES)
+            PendingSaleLists.emplace_back(session, packet);
     }
 
     static void EnsureRegistered()
@@ -81,12 +84,14 @@ public:
     {
         BidderNotifications.clear();
         OwnerNotifications.clear();
+        PendingSaleLists.clear();
     }
 
     inline static AuctionNotificationCapture* Instance = nullptr;
     inline static bool Active = false;
     inline static std::vector<std::pair<WorldSession*, WorldPacket>> BidderNotifications;
     inline static std::vector<std::pair<WorldSession*, WorldPacket>> OwnerNotifications;
+    inline static std::vector<std::pair<WorldSession*, WorldPacket>> PendingSaleLists;
 };
 
 void DrainCharacterQueue()
@@ -208,6 +213,24 @@ protected:
 
         sCharacterCache->DeleteCharacterCacheEntry(p->GetGUID(), name);
         ObjectAccessor::RemoveObject<Player>(p);
+    }
+
+    // Asks for the seller's pending sales and returns the answer
+    WorldPacket RequestPendingSales()
+    {
+        AuctionNotificationCapture::PendingSaleLists.clear();
+
+        WorldPacket request(CMSG_AUCTION_LIST_PENDING_SALES, 8);
+        request << Auctioneer->GetGUID();
+        Seller->GetSession()->HandleAuctionListPendingSales(request);
+
+        if (AuctionNotificationCapture::PendingSaleLists.size() != 1)
+        {
+            ADD_FAILURE() << "Expected exactly one SMSG_AUCTION_LIST_PENDING_SALES";
+            return WorldPacket(SMSG_AUCTION_LIST_PENDING_SALES, 0);
+        }
+
+        return AuctionNotificationCapture::PendingSaleLists[0].second;
     }
 
     AuctionHouseObject* House() { return sAuctionMgr->GetAuctionsMap(TEST_FACTION_HOSTILE_TO_MONSTERS); }
@@ -423,4 +446,51 @@ TEST_F(AuctionNotificationsAndMailsTest, ExpiredAuctionWithBidderSendsSalePendin
     ASSERT_NE(soldMail, nullptr);
     EXPECT_GT(soldMail->money, 0u);
     EXPECT_EQ(soldMail->deliver_time, now + TEST_DELIVERY_DELAY);
+}
+
+// A sold auction is listed from its payment mail until that mail is delivered. The client only accepts that mail type.
+TEST_F(AuctionNotificationsAndMailsTest, PendingSalesListShowsSoldAuctionUntilPayment)
+{
+    time_t const now = GameTime::GetGameTime().count();
+    ListAuction(TEST_AUCTION_ID_FIRST, Seller->GetGUID(), 20000, 50000, NewBidder->GetGUID(),
+        TEST_RANDOM_SUFFIX_ID, now - 10);
+
+    ASSERT_EQ(House()->UpdateExpired(1), 1u);
+
+    std::string const paymentSubject = std::to_string(TEST_AUCTION_ITEM_ENTRY) + ':'
+        + std::to_string(TEST_RANDOM_SUFFIX_ID) + ':' + std::to_string(AUCTION_SUCCESSFUL) + ':'
+        + std::to_string(TEST_AUCTION_ID_FIRST) + ":1";
+
+    Mail* paymentMail = nullptr;
+    for (Mail* mail : Seller->GetMails())
+        if (mail->subject == paymentSubject)
+            paymentMail = mail;
+
+    ASSERT_NE(paymentMail, nullptr);
+
+    // The sale pending mail is in the mailbox data too, but only the payment mail is listed
+    WorldPacket pkt = RequestPendingSales();
+    ASSERT_GT(pkt.size(), sizeof(uint32));
+    EXPECT_EQ(pkt.read<uint32>(), 1u);
+
+    std::string subject;
+    std::string body;
+    pkt >> subject >> body;
+    EXPECT_EQ(subject, paymentSubject);
+    EXPECT_EQ(body, paymentMail->body);
+    EXPECT_EQ(pkt.read<uint32>(), paymentMail->messageID);
+    EXPECT_EQ(pkt.read<uint32>(), 0u);
+    EXPECT_FLOAT_EQ(pkt.read<float>(), float(TEST_DELIVERY_DELAY) / DAY);
+    EXPECT_EQ(pkt.rpos(), pkt.size());
+
+    paymentMail->state = MAIL_STATE_DELETED;
+    WorldPacket deletedPkt = RequestPendingSales();
+    ASSERT_EQ(deletedPkt.size(), sizeof(uint32));
+    EXPECT_EQ(deletedPkt.read<uint32>(), 0u);
+
+    paymentMail->state = MAIL_STATE_UNCHANGED;
+    paymentMail->deliver_time = now;
+    WorldPacket deliveredPkt = RequestPendingSales();
+    ASSERT_EQ(deliveredPkt.size(), sizeof(uint32));
+    EXPECT_EQ(deliveredPkt.read<uint32>(), 0u);
 }
