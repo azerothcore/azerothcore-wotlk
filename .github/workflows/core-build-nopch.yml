@@ -100,6 +100,18 @@ jobs:
           CXX: ${{ matrix.compiler.CXX }}
           pch: false
           testing: ${{ matrix.testing && github.event_name != 'pull_request' }}
+      # The dry run above imported the SQL, pending updates included
+      - name: Check acore_string translation placeholders
+        shell: bash
+        env:
+          MYSQL_PWD: root
+        run: |
+          mysql -u root --default-character-set=utf8mb4 --batch --raw --skip-column-names acore_world \
+            --execute="SELECT JSON_ARRAY(s.entry, l.locale, s.content_default, l.content)
+                       FROM acore_string AS s JOIN acore_string_locale AS l USING (entry)
+                       WHERE l.locale <> 'enUS' AND OCTET_LENGTH(l.content) > 0
+                       ORDER BY s.entry, l.locale" |
+            python3 apps/ci/ci-check-acore-strings.py
 
   e2e:
     name: e2e ${{ inputs.scope || 'full' }}
