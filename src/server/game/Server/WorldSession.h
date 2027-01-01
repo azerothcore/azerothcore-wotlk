@@ -29,7 +29,6 @@
 #include "DatabaseEnvFwd.h"
 #include "Define.h"
 #include "Duration.h"
-#include "GossipDef.h"
 #include "LockedQueue.h"
 #include "ObjectGuid.h"
 #include "Optional.h"
@@ -78,7 +77,9 @@ struct DeclinedName;
 struct ItemTemplate;
 struct MovementInfo;
 struct TradeStatusInfo;
+enum Difficulty : uint8;
 enum InventoryResult : uint8;
+enum Opcodes : uint16;
 
 namespace lfg
 {
