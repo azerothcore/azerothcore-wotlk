@@ -19,10 +19,11 @@
 #define AZEROTHCORE_QUEST_H
 
 #include "DBCEnums.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
 #include "Define.h"
 #include "SharedDefines.h"
 #include "WorldPacket.h"
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -296,6 +297,7 @@ public:
     [[nodiscard]] bool   IsDFQuest() const { return SpecialFlags & QUEST_SPECIAL_FLAGS_DF_QUEST; }
     [[nodiscard]] bool   IsPVPQuest() const { return Type == QUEST_TYPE_PVP; }
     [[nodiscard]] uint32 CalculateHonorGain(uint8 level) const;
+    [[nodiscard]] uint32 GetRewardReputationMask() const { return RewardReputationMask; } // bit i: the client adds no allies of RewardFactionId[i]
 
     // multiple values
     std::string ObjectiveText[QUEST_OBJECTIVES_COUNT];
@@ -362,6 +364,7 @@ protected:
     uint32 RequiredPlayerKills;
     uint32 RewardTalents;
     int32  RewardArenaPoints;
+    uint32 RewardReputationMask;
     uint32 RewardNextQuest;
     uint32 RewardXPDifficulty;
     uint32 StartItem;

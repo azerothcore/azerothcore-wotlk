@@ -15,17 +15,19 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "DBCStores.h"
 #include "Group.h"
-#include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <iterator>
 #include <memory>
@@ -513,6 +515,27 @@ TEST_P(LootRollStartMethodTest, ItemEverybodyPassesIsFreeAtOnce)
     EXPECT_EQ(allPassed[1].Slot, 1u);
 }
 
+TEST_P(LootRollStartMethodTest, PassOnLootAppliesToQuestItemsFollowingLootRules)
+{
+    AddLoot(TEST_ITEM_ID, true);
+    Warrior->SetPassOnGroupLoot(true);
+    GroupObj->StartRolls(GetParam(), Corpse);
+
+    ASSERT_EQ(GroupObj->GetRolls().size(), 1u);
+    EXPECT_EQ(GroupObj->GetRolls()[0]->playerVote.at(Warrior->GetGUID()), PASS);
+    EXPECT_EQ(GroupObj->GetRolls()[0]->totalPass, 1u);
+    EXPECT_TRUE(Sent(SMSG_LOOT_START_ROLL).empty());
+
+    std::vector<RollPacket> const passes = Sent(SMSG_LOOT_ROLL);
+    ASSERT_EQ(passes.size(), 1u);
+    EXPECT_EQ(passes[0].PlayerGuid, Warrior->GetGUID());
+    EXPECT_FALSE(passes[0].AutoPass);
+
+    SendVote(Priest, 0, ROLL_GREED);
+    EXPECT_TRUE(GroupObj->GetRolls().empty());
+    EXPECT_EQ(Sent(SMSG_LOOT_ROLL_WON).size(), 1u);
+}
+
 TEST_P(LootRollStartMethodTest, NoRollForAQuestItemWithoutASlotInTheLootWindow)
 {
     for (uint32 i = 0; i < MAX_NR_LOOT_ITEMS; ++i)
@@ -574,4 +597,64 @@ TEST_F(LootRollStartTest, NeedBeforeGreedOutsideTheDungeonFinderOffersNeedForSui
         EXPECT_EQ((started[i].VoteMask & ROLL_FLAG_TYPE_NEED) != 0, warriorCanNeed[i]) << "slot " << i;
         EXPECT_NE(started[i].VoteMask & ROLL_FLAG_TYPE_GREED, 0) << "slot " << i;
     }
+}
+
+TEST_F(LootRollStartTest, NeedBeforeGreedSkipsMembersOutsideAllowedLooters)
+{
+    Corpse->AddAllowedLooter(Warrior->GetGUID());
+    AddLoot(TEST_ITEM_ID);
+    AddLoot(TEST_ITEM_ID, true);
+
+    LootRollStartCapture::Start(Priest->GetSession());
+    GroupObj->StartRolls(NEED_BEFORE_GREED, Corpse);
+
+    std::vector<Roll const*> const rolls = GroupObj->GetRolls();
+    ASSERT_EQ(rolls.size(), 2u);
+    for (Roll const* roll : rolls)
+    {
+        EXPECT_EQ(roll->totalPlayersRolling, 1u);
+        EXPECT_TRUE(roll->playerVote.contains(Warrior->GetGUID()));
+        EXPECT_FALSE(roll->playerVote.contains(Priest->GetGUID()));
+    }
+
+    EXPECT_TRUE(Sent(SMSG_LOOT_START_ROLL).empty());
+}
+
+TEST_F(LootRollStartTest, NeedBeforeGreedSkipsMembersWithPendingBind)
+{
+    Priest->SetPendingBind(1, 60000);
+    AddLoot(TEST_ITEM_ID);
+    AddLoot(TEST_ITEM_ID, true);
+
+    LootRollStartCapture::Start(Priest->GetSession());
+    GroupObj->StartRolls(NEED_BEFORE_GREED, Corpse);
+
+    std::vector<Roll const*> const rolls = GroupObj->GetRolls();
+    ASSERT_EQ(rolls.size(), 2u);
+    for (Roll const* roll : rolls)
+    {
+        EXPECT_EQ(roll->totalPlayersRolling, 1u);
+        EXPECT_TRUE(roll->playerVote.contains(Warrior->GetGUID()));
+        EXPECT_FALSE(roll->playerVote.contains(Priest->GetGUID()));
+    }
+
+    EXPECT_TRUE(Sent(SMSG_LOOT_START_ROLL).empty());
+}
+
+TEST_F(LootRollStartTest, NeedBeforeGreedIncludesAllowedLooterOutOfRangeForQuestItem)
+{
+    Corpse->AddAllowedLooter(Warrior->GetGUID());
+    Corpse->AddAllowedLooter(Priest->GetGUID());
+    Priest->Relocate(100.0f, 0.0f, 0.0f, 0.0f);
+    AddLoot(TEST_ITEM_ID, true);
+
+    LootRollStartCapture::Start(Priest->GetSession());
+    GroupObj->StartRolls(NEED_BEFORE_GREED, Corpse);
+
+    std::vector<Roll const*> const rolls = GroupObj->GetRolls();
+    ASSERT_EQ(rolls.size(), 1u);
+    EXPECT_EQ(rolls[0]->totalPlayersRolling, 2u);
+    EXPECT_TRUE(rolls[0]->playerVote.contains(Warrior->GetGUID()));
+    EXPECT_TRUE(rolls[0]->playerVote.contains(Priest->GetGUID()));
+    EXPECT_EQ(Sent(SMSG_LOOT_START_ROLL).size(), 1u);
 }

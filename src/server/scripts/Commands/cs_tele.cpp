@@ -20,9 +20,11 @@
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "Group.h"
+#include "Language.h"
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "RBAC.h"
 
 using namespace Acore::ChatCommands;
@@ -122,7 +124,7 @@ public:
 
             std::string chrNameLink = handler->playerLink(target->GetName());
 
-            if (target->IsBeingTeleported())
+            if (target->GetMovementMgr().IsBeingTeleported())
             {
                 handler->SendErrorMessage(LANG_IS_TELEPORTED, chrNameLink.c_str());
                 return false;
@@ -139,9 +141,9 @@ public:
                 target->CleanupAfterTaxiFlight();
             }
             else // save only in non-flight case
-                target->SaveRecallPosition();
+                target->GetMovementMgr().SaveRecallPosition();
 
-            target->TeleportTo({ mapId, pos });
+            target->GetMovementMgr().TeleportTo({ mapId, pos });
         }
         else
         {
@@ -170,7 +172,7 @@ public:
         if (where.index() == 1)    // References target's homebind
         {
             if (Player* target = player->GetConnectedPlayer())
-                target->TeleportTo(target->m_homebindMapId, target->m_homebindX, target->m_homebindY, target->m_homebindZ, target->GetOrientation());
+                target->GetMovementMgr().TeleportTo(target->m_homebindMapId, target->m_homebindX, target->m_homebindY, target->m_homebindZ, target->GetOrientation());
             else
             {
                 CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_HOMEBIND);
@@ -244,7 +246,7 @@ public:
 
             std::string plNameLink = handler->GetNameLink(player);
 
-            if (player->IsBeingTeleported())
+            if (player->GetMovementMgr().IsBeingTeleported())
             {
                 handler->PSendSysMessage(LANG_IS_TELEPORTED, plNameLink);
                 continue;
@@ -261,9 +263,9 @@ public:
                 target->CleanupAfterTaxiFlight();
             }
             else // save only in non-flight case
-                target->SaveRecallPosition();
+                target->GetMovementMgr().SaveRecallPosition();
 
-            player->TeleportTo(tele->mapId, tele->position_x, tele->position_y, tele->position_z, tele->orientation);
+            player->GetMovementMgr().TeleportTo(tele->mapId, tele->position_x, tele->position_y, tele->position_z, tele->orientation);
         }
 
         return true;
@@ -298,9 +300,9 @@ public:
             player->CleanupAfterTaxiFlight();
         }
         else // save only in non-flight case
-            player->SaveRecallPosition();
+            player->GetMovementMgr().SaveRecallPosition();
 
-        player->TeleportTo(tele->mapId, tele->position_x, tele->position_y, tele->position_z, tele->orientation);
+        player->GetMovementMgr().TeleportTo(tele->mapId, tele->position_x, tele->position_y, tele->position_z, tele->orientation);
         return true;
     }
 

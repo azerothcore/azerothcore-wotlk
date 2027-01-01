@@ -21,6 +21,7 @@
 #include "CellImpl.h"
 #include "CombatLogPackets.h"
 #include "CreatureAISelector.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameObjectAI.h"
 #include "GameObjectModel.h"
@@ -28,8 +29,10 @@
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "InstanceScript.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
+#include "PlayerMovementMgr.h"
 #include "PoolMgr.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
@@ -38,6 +41,8 @@
 #include "Transport.h"
 #include "UpdateFieldFlags.h"
 #include "World.h"
+#include "WorldConfig.h"
+#include "WorldSession.h"
 #include <G3D/Box.h>
 #include <G3D/CoordinateFrame.h>
 #include <G3D/Quat.h>
@@ -2011,7 +2016,7 @@ void GameObject::Use(Unit* user)
                     if (itr != ChairListSlots.end())
                     {
                         itr->second = player->GetGUID(); //this slot in now used by player
-                        player->TeleportTo(GetMapId(), x_lowest, y_lowest, GetPositionZ(), GetOrientation(), TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
+                        player->GetMovementMgr().TeleportTo(GetMapId(), x_lowest, y_lowest, GetPositionZ(), GetOrientation(), TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
                         player->SetStandState(UNIT_STAND_STATE_SIT_LOW_CHAIR + info->chair.height);
                         return;
                     }
@@ -2047,7 +2052,7 @@ void GameObject::Use(Unit* user)
                     if (info->goober.eventId)
                     {
                         LOG_DEBUG("maps.script", "Goober ScriptStart id {} for GO entry {} (spawnId {}).", info->goober.eventId, GetEntry(), m_spawnId);
-                        GetMap()->ScriptsStart(sEventScripts, info->goober.eventId, player, this);
+                        GetMap()->TriggerEvent(info->goober.eventId, player, this);
                         EventInform(info->goober.eventId);
                     }
 
@@ -2121,7 +2126,7 @@ void GameObject::Use(Unit* user)
 
                 if (info->camera.eventID)
                 {
-                    GetMap()->ScriptsStart(sEventScripts, info->camera.eventID, player, this);
+                    GetMap()->TriggerEvent(info->camera.eventID, player, this);
                     EventInform(info->camera.eventID);
                 }
 
@@ -2443,7 +2448,7 @@ void GameObject::Use(Unit* user)
                 Player* player = user->ToPlayer();
 
                 // fallback, will always work
-                player->TeleportTo(GetMapId(), GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation(), TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
+                player->GetMovementMgr().TeleportTo(GetMapId(), GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation(), TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
 
                 WorldPacket data(SMSG_ENABLE_BARBER_SHOP, 0);
                 player->SendDirectMessage(&data);
@@ -2712,6 +2717,7 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
             break;
         case GO_DESTRUCTIBLE_DAMAGED:
             {
+                GetMap()->TriggerEvent(m_goInfo->building.damagedEvent, eventInvoker, this);
                 EventInform(m_goInfo->building.damagedEvent);
 
                 sScriptMgr->OnGameObjectDamaged(this, eventInvoker);
@@ -2744,6 +2750,7 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
             {
                 sScriptMgr->OnGameObjectDestroyed(this, eventInvoker);
 
+                GetMap()->TriggerEvent(m_goInfo->building.destroyedEvent, eventInvoker, this);
                 EventInform(m_goInfo->building.destroyedEvent);
 
                 if (BattlegroundMap* bgMap = GetMap()->ToBattlegroundMap())
@@ -2774,6 +2781,7 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
             }
         case GO_DESTRUCTIBLE_REBUILDING:
             {
+                GetMap()->TriggerEvent(m_goInfo->building.rebuildingEvent, eventInvoker, this);
                 EventInform(m_goInfo->building.rebuildingEvent);
                 RemoveGameObjectFlag(GO_FLAG_DAMAGED | GO_FLAG_DESTROYED);
 
@@ -3057,6 +3065,11 @@ void GameObject::SetLootRecipient(Map* map)
 
 bool GameObject::IsLootAllowedFor(Player const* player) const
 {
+    if (player->HasPendingBind())
+    {
+        return false;
+    }
+
     if (!m_lootRecipient && !m_lootRecipientGroup)
     {
         return true;
@@ -3065,11 +3078,6 @@ bool GameObject::IsLootAllowedFor(Player const* player) const
     if (player->GetGUID() == m_lootRecipient)
     {
         return true;
-    }
-
-    if (player->HasPendingBind())
-    {
-        return false;
     }
 
     // if we dont have a group we arent the recipient

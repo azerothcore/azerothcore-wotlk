@@ -26,6 +26,7 @@
 #include "ScriptDefines/GuildScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 // After game headers: IntegrationTestFixture.h pulls in using namespace testing (clashes with Field).
 #include "IntegrationTestFixture.h"
@@ -305,7 +306,7 @@ TEST_F(PlayerDurabilityRepairTest, DiscountedRepairCostRoundsToNearest)
 // Rate.RepairCost scales the price the client shows: 838 x 2.
 TEST_F(PlayerDurabilityRepairTest, RepairCostRateAppliesToClientPrice)
 {
-    ON_CALL(*GetWorldMock(), getRate(RATE_REPAIRCOST)).WillByDefault(Return(2.0f));
+    ON_CALL(*GetWorldMock(), getFloatConfig(RATE_REPAIRCOST)).WillByDefault(Return(2.0f));
     Item* chest = AddDamagedChest(2);
     ASSERT_NE(chest, nullptr);
 

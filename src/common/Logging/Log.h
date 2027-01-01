@@ -18,13 +18,17 @@
 #ifndef _LOG_H__
 #define _LOG_H__
 
-#include "IoContext.h"
 #include "Define.h"
+#include "IoContext.h"
 #include "LogCommon.h"
 #include "StringFormat.h"
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
-#include <memory>
 
 class Appender;
 class Logger;
@@ -46,9 +50,19 @@ Appender* CreateAppender(uint8 id, std::string const& name, LogLevel level, Appe
     return new AppenderImpl(id, name, level, flags, extraArgs);
 }
 
-class Log
+class AC_COMMON_API Log
 {
-typedef std::unordered_map<std::string, Logger> LoggerMap;
+    typedef std::unordered_map<std::string, Logger> LoggerMap;
+
+    struct StringViewHash
+    {
+        using is_transparent = void;
+
+        std::size_t operator()(std::string_view sv) const noexcept
+        {
+            return std::hash<std::string_view>{}(sv);
+        }
+    };
 
 private:
     Log();
@@ -66,11 +80,21 @@ public:
     void LoadFromConfig();
     void LoadAdditionalFromConfig();
     void Close();
-    [[nodiscard]] bool ShouldLog(std::string const& type, LogLevel level) const;
+
+    [[nodiscard]] static LogLevel GetHighestLogLevel() { return _highestLogLevel.load(std::memory_order_relaxed); }
+
+    [[nodiscard]] bool ShouldLog(std::string_view type, LogLevel level) const
+    {
+        if (level > _highestLogLevel.load(std::memory_order_relaxed))
+            return false;
+
+        return ShouldLogImpl(type, level);
+    }
+
     bool SetLogLevel(std::string const& name, int32 level, bool isLogger = true);
 
     template<typename... Args>
-    inline void outMessage(std::string const& filter, LogLevel const level, Acore::FormatStringView fmt, Args&&... args)
+    inline void outMessage(std::string_view filter, LogLevel const level, Acore::FormatStringView fmt, Args&&... args)
     {
         _outMessage(filter, level, Acore::StringFormat(fmt, std::forward<Args>(args)...));
     }
@@ -79,9 +103,7 @@ public:
     void outCommand(uint32 account, Acore::FormatStringView fmt, Args&&... args)
     {
         if (!ShouldLog("commands.gm", LOG_LEVEL_INFO))
-        {
             return;
-        }
 
         _outCommand(Acore::StringFormat(fmt, std::forward<Args>(args)...), std::to_string(account));
     }
@@ -101,7 +123,9 @@ private:
     static std::string GetTimestampStr();
     void write(std::unique_ptr<LogMessage>&& msg) const;
 
-    [[nodiscard]] Logger const* GetLoggerByType(std::string const& type) const;
+    [[nodiscard]] bool ShouldLogImpl(std::string_view type, LogLevel level) const;
+    void RecomputeHighestLogLevel();
+    [[nodiscard]] Logger const* GetLoggerByType(std::string_view type) const;
     Appender* GetAppenderByName(std::string_view name);
     uint8 NextAppenderId();
     void CreateAppenderFromConfig(std::string const& name);
@@ -109,14 +133,14 @@ private:
     void ReadAppendersFromConfig();
     void ReadLoggersFromConfig();
     void RegisterAppender(uint8 index, AppenderCreatorFn appenderCreateFn);
-    void _outMessage(std::string const& filter, LogLevel level, std::string_view message);
+    void _outMessage(std::string_view filter, LogLevel level, std::string_view message);
     void _outCommand(std::string_view message, std::string_view param1);
 
     std::unordered_map<uint8, AppenderCreatorFn> appenderFactory;
     std::unordered_map<uint8, std::unique_ptr<Appender>> appenders;
-    std::unordered_map<std::string, std::unique_ptr<Logger>> loggers;
+    std::unordered_map<std::string, std::unique_ptr<Logger>, StringViewHash, std::equal_to<>> loggers;
     uint8 AppenderId;
-    LogLevel highestLogLevel;
+    static std::atomic<LogLevel> _highestLogLevel;
 
     std::string m_logsDir;
     std::string m_logsTimestamp;
@@ -130,11 +154,12 @@ private:
 #ifdef PERFORMANCE_PROFILING
 #define LOG_MESSAGE_BODY(filterType__, level__, ...) ((void)0)
 #else
-#define LOG_MESSAGE_BODY(filterType__, level__, ...)                        \
-        do                                                              \
-        {                                                               \
-            if (sLog->ShouldLog(filterType__, level__))                 \
-                sLog->outMessage(filterType__, level__, __VA_ARGS__); \
+#define LOG_MESSAGE_BODY(filterType__, level__, ...)                                          \
+        do                                                                                    \
+        {                                                                                     \
+            LogLevel const logLevel__ = level__;                                              \
+            if (logLevel__ <= Log::GetHighestLogLevel() && sLog->ShouldLog(filterType__, logLevel__)) \
+                sLog->outMessage(filterType__, logLevel__, __VA_ARGS__);                      \
         } while (0)
 #endif
 

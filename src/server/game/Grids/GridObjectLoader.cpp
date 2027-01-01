@@ -57,9 +57,11 @@ void GridObjectLoader::LoadCreatures(CellGuidSet const& guid_set, Map* map)
         if (Vehicle* vehicle = obj->GetVehicleKit())
             vehicle->Reset();
 
-        if (!obj->IsMoveInLineOfSightDisabled() && obj->GetDefaultMovementType() == IDLE_MOTION_TYPE && !obj->isNeedNotify(NOTIFY_VISIBILITY_CHANGED | NOTIFY_AI_RELOCATION))
+        if (obj->GetDefaultMovementType() == IDLE_MOTION_TYPE &&
+            !obj->isNeedNotify(NOTIFY_VISIBILITY_CHANGED | NOTIFY_AI_RELOCATION))
         {
-            if (obj->IsAlive() && !obj->HasUnitState(UNIT_STATE_SIGHTLESS) && obj->HasReactState(REACT_AGGRESSIVE) && !obj->IsImmuneToNPC())
+            if (obj->IsAlive() && !obj->HasUnitState(UNIT_STATE_SIGHTLESS) &&
+                obj->HasReactState(REACT_AGGRESSIVE) && !obj->IsImmuneToNPC())
             {
                 // call MoveInLineOfSight for nearby grid creatures
                 Acore::AIRelocationNotifier notifier(*obj);

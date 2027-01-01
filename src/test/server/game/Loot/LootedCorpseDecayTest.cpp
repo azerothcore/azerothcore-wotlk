@@ -20,7 +20,6 @@
 #include "GameTime.h"
 #include "Group.h"
 #include "GroupMgr.h"
-#include "IntegrationTestFixture.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -36,6 +35,7 @@
 #include "WorldConfig.h"
 #include "WorldMock.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <ctime>
@@ -83,7 +83,7 @@ protected:
     void SetUp() override
     {
         IntegrationTestFixture::SetUp();
-        ON_CALL(*GetWorldMock(), getRate(RATE_CORPSE_DECAY_LOOTED)).WillByDefault(Return(0.5f));
+        ON_CALL(*GetWorldMock(), getFloatConfig(RATE_CORPSE_DECAY_LOOTED)).WillByDefault(Return(0.5f));
 
         Looter = CreateTestPlayer(9501, "Looter");
         Watcher = CreateTestPlayer(9502, "Watcher");

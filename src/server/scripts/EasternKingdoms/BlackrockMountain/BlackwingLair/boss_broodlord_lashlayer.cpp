@@ -65,6 +65,9 @@ struct boss_broodlord : public BossAI
     void JustEngagedWith(Unit* who) override
     {
         BossAI::JustEngagedWith(who);
+        if (me->IsInEvadeMode())
+            return;
+
         Talk(SAY_AGGRO);
 
         events.ScheduleEvent(EVENT_CLEAVE, 8s);

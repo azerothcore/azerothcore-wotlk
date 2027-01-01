@@ -16,6 +16,7 @@
  */
 
 #include "ObjectMgr.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "gtest/gtest.h"
 

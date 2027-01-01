@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "Group.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"

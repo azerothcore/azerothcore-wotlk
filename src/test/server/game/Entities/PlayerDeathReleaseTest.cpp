@@ -19,17 +19,22 @@
 #include "Battleground.h"
 #include "BattlegroundAB.h"
 #include "BattlegroundMgr.h"
+#include "CellImpl.h"
 #include "Corpse.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "GameGraveyard.h"
+#include "MapMgr.h"
 #include "MovementGenerator.h"
+#include "ObjectAccessor.h"
 #include "Opcodes.h"
+#include "PassiveAI.h"
 #include "ScriptDefines/AllBattlegroundScript.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
@@ -51,6 +56,7 @@ constexpr uint32 GRAVEYARD_NEAR      = 990001;
 constexpr uint32 GRAVEYARD_FAR       = 990002;
 constexpr uint32 GRAVEYARD_SCRIPTED  = 990003;
 constexpr uint32 GRAVEYARD_HORDE     = 990004;
+constexpr uint32 GRAVEYARD_EBON_HOLD = 1369;
 
 struct SentPacket
 {
@@ -65,7 +71,10 @@ public:
 
     void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
     {
-        if (Active && (packet.GetOpcode() == SMSG_DEATH_RELEASE_LOC || packet.GetOpcode() == SMSG_PRE_RESURRECT))
+        if (Active && (packet.GetOpcode() == SMSG_DEATH_RELEASE_LOC ||
+                       packet.GetOpcode() == SMSG_PRE_RESURRECT ||
+                       packet.GetOpcode() == SMSG_FORCED_DEATH_UPDATE ||
+                       packet.GetOpcode() == SMSG_PET_SPELLS))
             Packets.push_back({ session, packet });
     }
 
@@ -91,6 +100,21 @@ public:
 
     inline static bool Active = false;
     inline static uint32 Calls = 0;
+};
+
+// Collects the bones in the visited cells
+struct BonesCollector
+{
+    std::vector<Corpse*> Bones;
+
+    void Visit(CorpseMapType& corpses)
+    {
+        for (GridReference<Corpse>& ref : corpses)
+            Bones.push_back(ref.GetSource());
+    }
+
+    template<class T>
+    void Visit(GridRefMgr<T>&) { }
 };
 
 class PlayerDeathReleaseTest : public IntegrationTestFixture
@@ -140,6 +164,7 @@ protected:
 
         Actor = CreatePlayer(9901, "ReleaseActor");
         Viewer = CreatePlayer(9902, "ReleaseViewer");
+        ObjectAccessor::AddObject<Player>(Actor);
         Actor->GetObjectVisibilityContainer().GetVisiblePlayersMap()[Viewer->GetGUID()] = Viewer;
 
         DeathPacketCapture::Packets.clear();
@@ -159,7 +184,18 @@ protected:
             delete corpse;
         }
 
+        for (TestCreature* summon : _summons)
+        {
+            summon->RemoveCharmedBy(nullptr);
+            summon->GetObjectVisibilityContainer().CleanVisibilityReferences();
+            GetTestMap()->GetObjectsStore().Remove<Creature>(summon->GetGUID());
+        }
+        _summons.clear();
+
+        Actor->SetMover(Actor);
+        Actor->GetObjectVisibilityContainer().CleanVisibilityReferences();
         Actor->GetObjectVisibilityContainer().GetVisiblePlayersMap().clear();
+        ObjectAccessor::RemoveObject<Player>(Actor);
         Actor->SetBattlegroundId(0, BATTLEGROUND_TYPE_NONE, 0, false, false, TEAM_NEUTRAL);
 
         if (Bg)
@@ -175,6 +211,8 @@ protected:
             Graveyards().erase(id);
         }
 
+        const_cast<MapEntry*>(GetTestMap()->GetEntry())->linked_zone = 0;
+        sAreaTableStore.SetEntry(TEST_ZONE_ID, nullptr);
         IntegrationTestFixture::TearDown();
     }
 
@@ -211,6 +249,40 @@ protected:
         // Relocate marks the zone as outdated
         player->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
         return player;
+    }
+
+    void ExpectReleaseLeavesNoBones()
+    {
+        // Deleting a corpse queues a statement
+        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+        // Corpses are saved to the database elsewhere
+        GetTestMap()->SetMapType(MAP_BATTLEGROUND);
+        ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_DEATH_BONES_BG_OR_ARENA)).WillByDefault(Return(true));
+        // Bones only appear in a loaded grid
+        GetTestMap()->LoadGrid(Actor->GetPositionX(), Actor->GetPositionY());
+        // The map has no terrain to read the zone from
+        const_cast<MapEntry*>(GetTestMap()->GetEntry())->linked_zone = TEST_ZONE_ID;
+
+        Die();
+        Actor->BuildPlayerRepop();
+        ASSERT_NE(Actor->GetCorpse(), nullptr);
+        WorldLocation const place = Actor->GetWorldLocation();
+
+        Actor->RepopAtGraveyard();
+        EXPECT_TRUE(Actor->IsAlive());
+
+        BonesCollector collector;
+        Cell::VisitObjects(place.GetPositionX(), place.GetPositionY(), GetTestMap(), collector, 1.0f);
+        EXPECT_TRUE(collector.Bones.empty());
+
+        for (Corpse* bones : collector.Bones)
+        {
+            GetTestMap()->RemoveCorpse(bones);
+            delete bones;
+        }
+
+        while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+            delete operation;
     }
 
     bool IsRemoveInsigniaTarget(Corpse* corpse)
@@ -267,12 +339,27 @@ protected:
         EXPECT_FLOAT_EQ(z, graveyard->z);
     }
 
+    TestCreature* SpawnSummon(ObjectGuid::LowType guidLow, uint32 entry, ObjectGuid ownerGuid)
+    {
+        TestCreature* creature = CreateTestCreature(guidLow, entry, TEST_FACTION_HOSTILE_TO_MONSTERS);
+        creature->SetEntry(entry);
+        creature->SetOwnerGUID(ownerGuid);
+        creature->Relocate(100.0f, 100.0f, 0.0f, 0.0f);
+        creature->InitCharmInfo();
+        creature->AIM_Initialize(new NullCreatureAI(creature));
+        GetTestMap()->GetObjectsStore().Insert<Creature>(creature->GetGUID(), creature);
+        Actor->GetObjectVisibilityContainer().LinkWorldObjectVisibility(creature);
+        _summons.push_back(creature);
+        return creature;
+    }
+
     TestPlayer* Actor = nullptr;
     TestPlayer* Viewer = nullptr;
     std::unique_ptr<Battleground> Bg;
 
 private:
     std::vector<std::pair<uint32, TeamId>> _graveyards;
+    std::vector<TestCreature*> _summons;
 };
 }
 
@@ -284,6 +371,91 @@ TEST_F(PlayerDeathReleaseTest, DeathSendsTheReleasePosition)
     ASSERT_EQ(sent.size(), 1u);
     ExpectReleasePosition(sent[0], GRAVEYARD_NEAR);
     EXPECT_TRUE(Sent(Viewer, SMSG_DEATH_RELEASE_LOC).empty());
+}
+
+// An area can have a graveyard for each team, in any order
+TEST_F(PlayerDeathReleaseTest, AnAreaCanHaveAGraveyardForEachTeam)
+{
+    constexpr uint32 TEST_AREA_ID = 990010;
+    sGraveyard->AddGraveyardLink(GRAVEYARD_HORDE, TEST_AREA_ID, TEAM_HORDE, false);
+    sGraveyard->AddGraveyardLink(GRAVEYARD_FAR, TEST_AREA_ID, TEAM_ALLIANCE, false);
+
+    GraveyardStruct const* alliance = sGraveyard->GetClosestGraveyard(0, 100.0f, 100.0f, 0.0f, TEAM_ALLIANCE,
+        TEST_AREA_ID, TEST_ZONE_ID);
+    GraveyardStruct const* horde = sGraveyard->GetClosestGraveyard(0, 100.0f, 100.0f, 0.0f, TEAM_HORDE,
+        TEST_AREA_ID, TEST_ZONE_ID);
+
+    sGraveyard->RemoveGraveyardLink(GRAVEYARD_HORDE, TEST_AREA_ID, TEAM_HORDE, false);
+    sGraveyard->RemoveGraveyardLink(GRAVEYARD_FAR, TEST_AREA_ID, TEAM_ALLIANCE, false);
+
+    ASSERT_NE(alliance, nullptr);
+    EXPECT_EQ(alliance->ID, GRAVEYARD_FAR);
+    ASSERT_NE(horde, nullptr);
+    EXPECT_EQ(horde->ID, GRAVEYARD_HORDE);
+}
+
+// nearCorpse takes zone and area from the corpse's position, not the ghost's
+TEST_F(PlayerDeathReleaseTest, NearCorpseUsesTheAreaOfTheCorpse)
+{
+    constexpr uint32 TEST_AREA_ID = 65002;
+    constexpr uint32 GRAVEYARD_AREA = 990005;
+
+    auto* area = new AreaTableEntry{};
+    area->ID = TEST_AREA_ID;
+    area->zone = TEST_ZONE_ID;
+    sAreaTableStore.SetEntry(TEST_AREA_ID, area);
+
+    GraveyardStruct& areaGraveyard = Graveyards()[GRAVEYARD_AREA];
+    areaGraveyard.ID = GRAVEYARD_AREA;
+    areaGraveyard.Map = 0;
+    areaGraveyard.x = 800.0f;
+    areaGraveyard.y = 100.0f;
+    areaGraveyard.z = 5.0f;
+    sGraveyard->AddGraveyardLink(GRAVEYARD_AREA, TEST_AREA_ID, TEAM_ALLIANCE, false);
+
+    // Map::GetAreaId falls back to linked_zone without map files; instanceable skips DB loads in CreateBaseMap
+    MapEntry* mapEntry = const_cast<MapEntry*>(sMapStore.LookupEntry(0));
+    uint32 const oldMapType = mapEntry->map_type;
+    uint32 const oldLinkedZone = mapEntry->linked_zone;
+    mapEntry->map_type = MAP_BATTLEGROUND;
+    mapEntry->linked_zone = TEST_AREA_ID;
+
+    // Corpses are saved to the database elsewhere
+    GetTestMap()->SetMapType(MAP_BATTLEGROUND);
+    Die();
+    Actor->BuildPlayerRepop();
+
+    // Move the ghost out of the area into the surrounding zone
+    Actor->Relocate(500.0f, 100.0f, 0.0f, 0.0f);
+    Actor->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
+
+    GraveyardStruct const* nearCorpse = sGraveyard->GetClosestGraveyard(Actor, TEAM_ALLIANCE, true);
+    GraveyardStruct const* nearGhost = sGraveyard->GetClosestGraveyard(Actor, TEAM_ALLIANCE, false);
+    uint32 const nearCorpseId = nearCorpse ? nearCorpse->ID : 0;
+    uint32 const nearGhostId = nearGhost ? nearGhost->ID : 0;
+
+    sMapMgr->UnloadAll();
+    mapEntry->map_type = oldMapType;
+    mapEntry->linked_zone = oldLinkedZone;
+    sAreaTableStore.SetEntry(TEST_AREA_ID, nullptr);
+    sGraveyard->RemoveGraveyardLink(GRAVEYARD_AREA, TEST_AREA_ID, TEAM_ALLIANCE, false);
+    Graveyards().erase(GRAVEYARD_AREA);
+
+    EXPECT_EQ(nearCorpseId, GRAVEYARD_AREA);
+    EXPECT_EQ(nearGhostId, GRAVEYARD_SCRIPTED);
+}
+
+// The graveyard on the ground below Acherus is not only for death knights
+TEST_F(PlayerDeathReleaseTest, EveryClassUsesTheEbonHoldGraveyard)
+{
+    AddGraveyard(GRAVEYARD_EBON_HOLD, 120.0f, TEAM_NEUTRAL);
+    ASSERT_NE(Actor->getClass(), CLASS_DEATH_KNIGHT);
+
+    Die();
+
+    std::vector<WorldPacket> const sent = Sent(Actor, SMSG_DEATH_RELEASE_LOC);
+    ASSERT_EQ(sent.size(), 1u);
+    ExpectReleasePosition(sent[0], GRAVEYARD_EBON_HOLD);
 }
 
 TEST_F(PlayerDeathReleaseTest, OnlyTheReleaseAsksTheGraveyardHook)
@@ -350,6 +522,25 @@ TEST_F(PlayerDeathReleaseTest, ReleaseTellsObserversToDropMissiles)
     sent[0] >> guid.ReadAsPacked();
     EXPECT_EQ(guid, Actor->GetGUID());
     EXPECT_EQ(Sent(Actor, SMSG_PRE_RESURRECT).size(), 1u);
+}
+
+TEST_F(PlayerDeathReleaseTest, ReleaseInAnUnreachableAreaLeavesNoBones)
+{
+    auto* area = new AreaTableEntry{};
+    area->ID = TEST_ZONE_ID;
+    area->flags = AREA_FLAG_NEED_FLY;
+    area->area_name[LOCALE_enUS] = "";
+    sAreaTableStore.SetEntry(TEST_ZONE_ID, area);
+
+    ExpectReleaseLeavesNoBones();
+}
+
+TEST_F(PlayerDeathReleaseTest, ReleaseBelowTheMapLeavesNoBones)
+{
+    Actor->Relocate(100.0f, 100.0f, -1000.0f, 0.0f);
+    Actor->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
+
+    ExpectReleaseLeavesNoBones();
 }
 
 TEST_F(PlayerDeathReleaseTest, ResurrectionWithoutReleaseTellsEveryoneToDropMissiles)
@@ -427,6 +618,82 @@ TEST_F(PlayerDeathReleaseTest, BonesKeepTheFlagsOfTheCorpse)
         GetTestMap()->RemoveCorpse(bones);
         delete bones;
     }
+
+    while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+        delete operation;
+}
+
+TEST_F(PlayerDeathReleaseTest, RisenAllyEndResetsReleaseTimerOutdoorsOnly)
+{
+    constexpr uint32 NPC_RISEN_ALLY = 30230;
+    constexpr uint32 NPC_RISEN_GHOUL = 26125;
+    constexpr uint32 REMAINING_MS = 120 * IN_MILLISECONDS;
+
+    Die();
+    Actor->SetDeathTimerForTest(REMAINING_MS);
+
+    // Other creatures do not reset the timer
+    TestCreature* otherCreature = SpawnSummon(9910, NPC_RISEN_GHOUL, Actor->GetGUID());
+    Actor->SetViewpoint(otherCreature, true);
+    DeathPacketCapture::Packets.clear();
+    Actor->SetViewpoint(otherCreature, false);
+    EXPECT_EQ(Actor->GetDeathTimer(), REMAINING_MS);
+    EXPECT_TRUE(Sent(Actor, SMSG_FORCED_DEATH_UPDATE).empty());
+
+    // Instances do not count the release timer, so ending Raise Ally there does not reset or notify
+    TestCreature* risenAlly = SpawnSummon(9912, NPC_RISEN_ALLY, Actor->GetGUID());
+    GetTestMap()->SetIsDungeon(true);
+    Actor->SetViewpoint(risenAlly, true);
+    DeathPacketCapture::Packets.clear();
+    Actor->SetViewpoint(risenAlly, false);
+    EXPECT_EQ(Actor->GetDeathTimer(), REMAINING_MS);
+    EXPECT_TRUE(Sent(Actor, SMSG_FORCED_DEATH_UPDATE).empty());
+
+    // Outdoors: ending Raise Ally resets the 6-minute timer and notifies the client before clearing the control bar
+    GetTestMap()->SetIsDungeon(false);
+    ASSERT_TRUE(risenAlly->SetCharmedBy(Actor, CHARM_TYPE_POSSESS));
+    DeathPacketCapture::Packets.clear();
+    risenAlly->RemoveCharmedBy(Actor);
+
+    EXPECT_EQ(Actor->GetDeathTimer(), 6u * MINUTE * IN_MILLISECONDS);
+    std::vector<WorldPacket> const forcedUpdates = Sent(Actor, SMSG_FORCED_DEATH_UPDATE);
+    ASSERT_EQ(forcedUpdates.size(), 1u);
+    EXPECT_EQ(forcedUpdates[0].size(), 0u);
+
+    auto forcedIt = std::find_if(DeathPacketCapture::Packets.begin(), DeathPacketCapture::Packets.end(),
+        [this](SentPacket const& sent)
+        {
+            return sent.Session == Actor->GetSession() && sent.Packet.GetOpcode() == SMSG_FORCED_DEATH_UPDATE;
+        });
+    auto barClearIt = std::find_if(DeathPacketCapture::Packets.begin(), DeathPacketCapture::Packets.end(),
+        [this](SentPacket const& sent)
+        {
+            return sent.Session == Actor->GetSession() && sent.Packet.GetOpcode() == SMSG_PET_SPELLS;
+        });
+    ASSERT_NE(forcedIt, DeathPacketCapture::Packets.end());
+    ASSERT_NE(barClearIt, DeathPacketCapture::Packets.end());
+    EXPECT_LT(forcedIt, barClearIt);
+}
+
+TEST_F(PlayerDeathReleaseTest, ReleaseSkipsRisenAllyTimerReset)
+{
+    constexpr uint32 NPC_RISEN_ALLY = 30230;
+    constexpr uint32 REMAINING_MS = 120 * IN_MILLISECONDS;
+
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
+    TestCreature* risenAlly = SpawnSummon(9913, NPC_RISEN_ALLY, Actor->GetGUID());
+
+    // Releasing spirit clears the release timer before ghoul cleanup so ending the ghoul does not restart it
+    Die();
+    Actor->SetDeathTimerForTest(REMAINING_MS);
+    Actor->SetViewpoint(risenAlly, true);
+    Actor->BuildPlayerRepop();
+    EXPECT_EQ(Actor->GetDeathTimer(), 0u);
+
+    DeathPacketCapture::Packets.clear();
+    Actor->SetViewpoint(risenAlly, false);
+    EXPECT_EQ(Actor->GetDeathTimer(), 0u);
+    EXPECT_TRUE(Sent(Actor, SMSG_FORCED_DEATH_UPDATE).empty());
 
     while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
         delete operation;

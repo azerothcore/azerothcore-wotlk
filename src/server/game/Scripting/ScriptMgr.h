@@ -24,20 +24,30 @@
 #include "Battleground.h"
 #include "ChatCommand.h"
 #include "Common.h"
+#include "Creature.h"
 #include "DBCStores.h"
 #include "DynamicObject.h"
+#include "Errors.h"
 #include "GameEventMgr.h"
-#include "Group.h"
-#include "InstanceScript.h"
-#include "LFGMgr.h"
+#include "LFG.h"
 #include "Log.h"
+#include "ObjectGuid.h"
 #include "PetDefines.h"
 #include "SharedDefines.h"
 #include "Tuples.h"
 #include "Weather.h"
 #include "World.h"
 #include <atomic>
+#include <chrono>
+#include <functional>
 #include <list>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 // Add support old api modules
 #include "AllScriptsObjects.h"
@@ -249,6 +259,9 @@ public: /* GameObjectScript */
 public: /* AreaTriggerScript */
     bool OnAreaTrigger(Player* player, AreaTrigger const* trigger);
 
+public: /* EventScript */
+    void OnEventTrigger(WorldObject* object, WorldObject* invoker, uint32 eventId);
+
 public: /* BattlegroundScript */
     Battleground* CreateBattleground(BattlegroundTypeId typeId);
 
@@ -434,6 +447,7 @@ public: /* PlayerScript */
     bool OnPlayerCanCastItemUseSpell(Player* player, Item* item, SpellCastTargets const& targets, uint8 cast_count, uint32 glyphIndex);
     void OnPlayerApplyAmmoBonuses(Player* player, ItemTemplate const* proto, float& currentAmmoDPS);
     bool OnPlayerCanEquipItem(Player* player, uint8 slot, uint16& dest, Item* pItem, bool swap, bool not_loading);
+    bool OnPlayerCanConsumeAmmo(Player* player, uint32 itemEntry);
     bool OnPlayerCanUnequipItem(Player* player, uint16 pos, bool swap);
     bool OnPlayerCanUseItem(Player* player, ItemTemplate const* proto, InventoryResult& result);
     bool OnPlayerCanSaveEquipNewItem(Player* player, Item* item, uint16 pos, bool update);
@@ -581,7 +595,9 @@ public: /* UnitScript */
     bool CanSetPhaseMask(Unit const* unit, uint32 newPhaseMask, bool update);
     bool IsCustomBuildValuesUpdate(Unit const* unit, uint8 updateType, ByteBuffer& fieldBuffer, Player const* target, uint16 index);
     bool ShouldTrackValuesUpdatePosByIndex(Unit const* unit, uint8 updateType, uint16 index);
+    [[nodiscard]] bool HasEnabledShouldTrackValuesUpdatePosByIndex() const;
     void OnPatchValuesUpdate(Unit const* unit, ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target);
+    [[nodiscard]] bool HasEnabledOnPatchValuesUpdate() const;
     void OnUnitUpdate(Unit* unit, uint32 diff);
     void OnDisplayIdChange(Unit* unit, uint32 displayId);
     void OnUnitEnterEvadeMode(Unit* unit, uint8 why);
@@ -591,7 +607,7 @@ public: /* UnitScript */
     void OnUnitSetShapeshiftForm(Unit* unit, uint8 form);
 
 public: /* MovementHandlerScript */
-    void OnPlayerMove(Player* player, MovementInfo movementInfo, uint32 opcode);
+    void OnPlayerMove(Player* player, MovementInfo const& movementInfo, uint32 opcode);
 
 public: /* AllCreatureScript */
     //listener function (OnAllCreatureUpdate) is called by OnCreatureUpdate

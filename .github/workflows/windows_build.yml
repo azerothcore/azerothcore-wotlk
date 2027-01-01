@@ -20,6 +20,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  actions: write
+  contents: read
+
 jobs:
   windows-build:
     strategy:
@@ -27,17 +31,59 @@ jobs:
       matrix:
         os: [windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
     name: ${{ matrix.os }}
     env:
       BOOST_ROOT: C:\local\boost_1_87_0
+      CCACHE_DIR: ${{ github.workspace }}\var\ccache
+      # One build takes about 450 MB, most of it precompiled headers. The rest is room
+      # for the restored files that a build replaces, those are removed before saving.
+      CCACHE_MAXSIZE: 900M
+      CCACHE_COMPRESSLEVEL: 3
+      # Without it every miss also runs the preprocessor over all headers, because that
+      # can't use the precompiled one.
+      CCACHE_DEPEND: true
     if: |
       github.repository == 'azerothcore/azerothcore-wotlk'
       && !github.event.pull_request.draft
       && (github.ref == 'refs/heads/master' || contains(github.event.pull_request.labels.*.name, 'run-build') || github.event.label.name == 'run-build')
     steps:
       - uses: actions/checkout@v7
-      - name: ccache
-        uses: hendrikmuhs/ccache-action@v1.2.13
+      - name: Restore ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          # Unique per run so master re-saves the cache every run (see the linux-build action)
+          key: ccache:${{ matrix.os }}:${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            ccache:${{ matrix.os }}:${{ github.ref_name }}-
+            ccache:${{ matrix.os }}
+      # The runner image has a ccache too, but MSVC precompiled headers need a recent one:
+      # older versions can restore a stale header.
+      - name: Install ccache
+        shell: pwsh
+        env:
+          CCACHE_VERSION: 4.14.4
+          CCACHE_SHA256: e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = "ccache-$env:CCACHE_VERSION-windows-x86_64"
+          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+          $request = @{
+              Uri               = "https://github.com/ccache/ccache/releases/download/v$env:CCACHE_VERSION/$name.zip"
+              OutFile           = $zip
+              MaximumRetryCount = 3
+              RetryIntervalSec  = 15
+          }
+          Invoke-WebRequest @request
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($hash -ne $env:CCACHE_SHA256) { throw "Unexpected ccache checksum $hash." }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP -Force
+          $dir = Join-Path $env:RUNNER_TEMP $name
+          & (Join-Path $dir 'ccache.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'ccache does not run.' }
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "BUILD_START=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       # Cache the fetched Boost + MySQL client so we don't re-download ~350 MB
       # and re-run the Boost installer on every run. The Test-Path guards in
       # "Configure OS" short-circuit the install work when these are restored.
@@ -140,8 +186,53 @@ jobs:
           }
           "OPENSSL_ROOT_DIR=$opensslRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Using OpenSSL at $opensslRoot"
+      # CMake ignores compiler launchers such as ccache with the Visual Studio generator,
+      # so build with Ninja, which needs the MSVC environment set up first.
       - name: Build
+        id: build
+        shell: cmd
+        env:
+          AC_CCACHE: true
+          CCACHE_LOGFILE: ${{ runner.temp }}\ccache.log
+          CMAKE_GENERATOR: Ninja
+          # conf/dist/config.sh sets clang, which only the Visual Studio generator ignores
+          CCUSTOMOPTIONS: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+          # What the Visual Studio generator adds on top of the flags from CMake
+          CFLAGS: -D_MBCS -Zc:inline
+          CXXFLAGS: -D_MBCS -Zc:inline
+          CTOOLS_BUILD: all
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          where cl || exit /b 1
+          "%ProgramFiles%\Git\bin\bash.exe" ./acore.sh compiler build
+      - name: ccache results
+        if: always() && steps.build.outcome != 'skipped'
         shell: bash
         run: |
-          export CTOOLS_BUILD=all
-          ./acore.sh compiler build
+          ccache -svv || true
+          grep -o 'Result: .*' "$RUNNER_TEMP/ccache.log" | sort | uniq -c | sort -nr || true
+      # Files this build used have a newer timestamp than its start, also the restored ones.
+      # Keeping others could fill the cache, and ccache then deletes the precompiled headers.
+      - name: Remove unused files from ccache
+        if: github.ref == 'refs/heads/master'
+        shell: bash
+        run: ccache --evict-older-than "$(($(date +%s) - BUILD_START))s" || true
+      - name: Stop cancelled build
+        if: cancelled() && github.ref == 'refs/heads/master' && steps.build.outcome != 'skipped'
+        shell: pwsh
+        run: Get-Process ninja, ccache, cl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+      # master only and also for unfinished builds (see the linux-build action)
+      - name: Save ccache
+        if: always() && github.ref == 'refs/heads/master' && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@v6
+        id: save_ccache
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache:${{ matrix.os }}:${{ github.ref_name }}-${{ github.run_id }}
+      - name: Delete old ccache
+        if: always() && steps.save_ccache.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY: ccache:${{ matrix.os }}:${{ github.ref_name }}-${{ github.run_id }}
+        run: bash apps/ci/ci-delete-old-ccache.sh

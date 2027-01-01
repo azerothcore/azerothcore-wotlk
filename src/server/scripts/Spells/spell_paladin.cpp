@@ -155,7 +155,6 @@ enum PaladinProcSpells
     SPELL_PALADIN_HOLY_POWER_SPELL_POWER         = 28793,
     SPELL_PALADIN_HOLY_POWER_MP5                 = 28795,
     SPELL_PALADIN_HOLY_MENDING                   = 64891,
-    SPELL_PALADIN_GLYPH_OF_DIVINITY              = 54939,
     SPELL_PALADIN_GLYPH_OF_DIVINITY_PROC         = 54986,
     SPELL_PALADIN_HEART_OF_THE_CRUSADER_EFF_R1   = 21183,
     SPELL_PALADIN_JUDGEMENTS_OF_THE_JUST_PROC    = 68055,
@@ -937,6 +936,8 @@ class spell_pal_holy_shock : public SpellScript
                 if (!caster->isInFront(target))
                     return SPELL_FAILED_UNIT_NOT_INFRONT;
             }
+            else if (!caster->IsValidAssistTarget(target))
+                return SPELL_FAILED_BAD_TARGETS;
         }
         else
             return SPELL_FAILED_BAD_TARGETS;
@@ -1055,12 +1056,6 @@ class spell_pal_lay_on_hands : public SpellScript
             });
     }
 
-    bool Load() override
-    {
-        _manaAmount = 0;
-        return true;
-    }
-
     void HandleMaxHealthHeal(SpellEffIndex /*effIndex*/)
     {
         Unit* caster = GetCaster();
@@ -1087,31 +1082,17 @@ class spell_pal_lay_on_hands : public SpellScript
                 if (target->HasAnyAuras(SPELL_PALADIN_FORBEARANCE, SPELL_PALADIN_AVENGING_WRATH_MARKER, SPELL_PALADIN_IMMUNE_SHIELD_MARKER))
                     return SPELL_FAILED_TARGET_AURASTATE;
 
-        // Xinef: Glyph of Divinity
-        if (Unit* target = GetExplTargetUnit())
-            if (target->HasActivePowerType(POWER_MANA))
-                _manaAmount = target->GetPower(POWER_MANA);
-
         return SPELL_CAST_OK;
     }
 
     void HandleScript()
     {
         Unit* caster = GetCaster();
-        Unit* target = GetHitUnit();
-        if (caster == target)
+        if (caster == GetHitUnit())
         {
             caster->CastSpell(caster, SPELL_PALADIN_FORBEARANCE, true);
             caster->CastSpell(caster, SPELL_PALADIN_AVENGING_WRATH_MARKER, true);
             caster->CastSpell(caster, SPELL_PALADIN_IMMUNE_SHIELD_MARKER, true);
-        }
-        // Xinef: Glyph of Divinity
-        else if (target && caster->HasAura(SPELL_PALADIN_GLYPH_OF_DIVINITY) &&
-            GetSpellInfo()->Id != SPELL_PALADIN_LAY_ON_HANDS_R1 && _manaAmount > 0) // excluding first rank
-        {
-            _manaAmount = target->GetPower(POWER_MANA) - _manaAmount;
-            if (_manaAmount > 0)
-                caster->CastCustomSpell(54986 /*Energize*/, SPELLVALUE_BASE_POINT1, _manaAmount, caster, true);
         }
     }
 
@@ -1121,8 +1102,6 @@ class spell_pal_lay_on_hands : public SpellScript
         AfterHit += SpellHitFn(spell_pal_lay_on_hands::HandleScript);
         OnEffectHitTarget += SpellEffectFn(spell_pal_lay_on_hands::HandleMaxHealthHeal, EFFECT_0, SPELL_EFFECT_HEAL_MAX_HEALTH);
     }
-
-    int32 _manaAmount;
 };
 
 // 31789 - Righteous Defense
@@ -1748,7 +1727,7 @@ class spell_pal_glyph_of_divinity : public AuraScript
         if (caster == eventInfo.GetActionTarget())
             return;
 
-        int32 amount = GetSpellInfo()->Effects[EFFECT_1].CalcValue() * 2;
+        int32 amount = spellInfo->Effects[EFFECT_1].CalcValue() * 2;
         caster->CastCustomSpell(SPELL_PALADIN_GLYPH_OF_DIVINITY_PROC, SPELLVALUE_BASE_POINT1, amount, nullptr, true, nullptr, aurEff);
     }
 

@@ -34,13 +34,17 @@
 #include "Position.h"
 #include "SpellDefines.h"
 #include "UnitDefines.h"
-#include "UpdateData.h"
 #include "UpdateFields.h"
 #include "UpdateMask.h"
+#include <cstddef>
+#include <cstring>
+#include <list>
 #include <memory>
 #include <set>
 #include <sstream>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 class ALEEventProcessor;
 
@@ -573,6 +577,7 @@ public:
     virtual void SendMessageToSet(WorldPacket const* data, bool self) const;
     virtual void SendMessageToSetInRange(WorldPacket const* data, float dist, bool self) const;
     virtual void SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const;
+    [[nodiscard]] virtual bool HasBroadcastRecipients(Player const* skipped_rcvr) const;
 
     virtual uint8 getLevelForTarget(WorldObject const* /*target*/) const { return 1; }
 
@@ -603,7 +608,7 @@ public:
             worker(kvPair.second);
     }
 
-    void DestroyForVisiblePlayers();
+    void DestroyForVisiblePlayers(bool onDeath = false);
 
     void SendObjectDeSpawnAnim(ObjectGuid guid);
 
@@ -666,9 +671,10 @@ public:
     void BuildUpdate(UpdateDataMapType& data_map) override;
     void GetCreaturesWithEntryInRange(std::list<Creature*>& creatureList, float radius, uint32 entry);
 
-    void SetPositionDataUpdate();
+    void SetPositionDataUpdate(bool updateCharmed = true);
     void UpdatePositionData();
     [[nodiscard]] bool IsPositionDataUpdatePending() const { return _updatePositionData; }
+    [[nodiscard]] uint32 GetLastPositionDataPhaseMask() const { return _lastPositionDataPhaseMask; }
 
     bool AddToObjectUpdate() override;
     void RemoveFromObjectUpdate() override;
@@ -801,6 +807,7 @@ protected:
     std::string m_name;
     bool m_isActive;
     VisibilityDistanceType _visibilityDistanceOverrideType;
+    uint32 _lastPositionDataPhaseMask;
     ZoneScript* m_zoneScript;
 
     virtual void ProcessPositionDataChanged(PositionFullTerrainStatus const& data);

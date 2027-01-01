@@ -144,14 +144,14 @@ TEST_F(PowerRegenTest, RageOutOfCombatDecayAndFlatModifier)
     player->Regenerate(POWER_RAGE);
     EXPECT_EQ(player->GetPower(POWER_RAGE), 950u);
 
-    ON_CALL(*GetWorldMock(), getRate(RATE_POWER_RAGE_LOSS)).WillByDefault(Return(2.0f));
+    ON_CALL(*GetWorldMock(), getFloatConfig(RATE_POWER_RAGE_LOSS)).WillByDefault(Return(2.0f));
     player->UpdateAllStats();
     EXPECT_FLOAT_EQ(player->GetFloatValue(rageFlatField), -12.5f);
     EXPECT_FLOAT_EQ(player->GetFloatValue(rageIntField), 0.0f);
     player->Regenerate(POWER_RAGE);
     EXPECT_EQ(player->GetPower(POWER_RAGE), 900u);
 
-    ON_CALL(*GetWorldMock(), getRate(RATE_POWER_RAGE_LOSS)).WillByDefault(Return(1.0f));
+    ON_CALL(*GetWorldMock(), getFloatConfig(RATE_POWER_RAGE_LOSS)).WillByDefault(Return(1.0f));
     auto slowRageInfo = BuildAuraSpell(9051001, SPELL_AURA_MOD_POWER_REGEN_PERCENT, -50, POWER_RAGE);
     Aura* slowRage = player->AddAura(slowRageInfo.get(), MAX_EFFECT_MASK, player);
     ASSERT_NE(slowRage, nullptr);
@@ -184,12 +184,12 @@ TEST_F(PowerRegenTest, RunicPowerOutOfCombatDecayAndFlatModifier)
     player->Regenerate(POWER_RUNIC_POWER);
     EXPECT_EQ(player->GetPower(POWER_RUNIC_POWER), 950u);
 
-    ON_CALL(*GetWorldMock(), getRate(RATE_POWER_RUNICPOWER_LOSS)).WillByDefault(Return(0.5f));
+    ON_CALL(*GetWorldMock(), getFloatConfig(RATE_POWER_RUNICPOWER_LOSS)).WillByDefault(Return(0.5f));
     player->UpdateAllStats();
     EXPECT_FLOAT_EQ(player->GetFloatValue(rpFlatField), 6.25f);
     EXPECT_FLOAT_EQ(player->GetFloatValue(rpIntField), 0.0f);
 
-    ON_CALL(*GetWorldMock(), getRate(RATE_POWER_RUNICPOWER_LOSS)).WillByDefault(Return(1.0f));
+    ON_CALL(*GetWorldMock(), getFloatConfig(RATE_POWER_RUNICPOWER_LOSS)).WillByDefault(Return(1.0f));
     auto butcheryInfo = BuildAuraSpell(9051002, SPELL_AURA_MOD_POWER_REGEN, 20, POWER_RUNIC_POWER);
     Aura* butchery = player->AddAura(butcheryInfo.get(), MAX_EFFECT_MASK, player);
     ASSERT_NE(butchery, nullptr);
@@ -231,7 +231,7 @@ TEST_F(PowerRegenTest, PetFocusRegenAndFlatModifier)
     EXPECT_FLOAT_EQ(pet->GetFloatValue(focusFlatField), 0.0f);
     EXPECT_FLOAT_EQ(pet->GetFloatValue(focusIntField), 0.0f);
 
-    ON_CALL(*GetWorldMock(), getRate(RATE_POWER_FOCUS)).WillByDefault(Return(2.0f));
+    ON_CALL(*GetWorldMock(), getFloatConfig(RATE_POWER_FOCUS)).WillByDefault(Return(2.0f));
     pet->UpdateAllStats();
     EXPECT_FLOAT_EQ(pet->GetFloatValue(focusFlatField), 5.0f);
     EXPECT_FLOAT_EQ(pet->GetFloatValue(focusIntField), 5.0f);

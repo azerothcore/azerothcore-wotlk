@@ -18,11 +18,13 @@
 #include "AccountMgr.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "Language.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "Realm.h"
 #include "TicketMgr.h"
+#include "World.h"
 
 using namespace Acore::ChatCommands;
 

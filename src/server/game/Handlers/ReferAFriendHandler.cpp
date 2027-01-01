@@ -15,6 +15,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "BattlegroundMgr.h"
+#include "Log.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -63,4 +65,5 @@ void WorldSession::HandleAcceptGrantLevel(WorldPacket& recvData)
 
     other->SetGrantableLevels(other->GetGrantableLevels() - 1);
     _player->GiveLevel(_player->GetLevel() + 1);
+    sBattlegroundMgr->RemovePlayerFromAllQueues(_player, PVP_QUEUE_REMOVAL_GRANT_LEVEL);
 }

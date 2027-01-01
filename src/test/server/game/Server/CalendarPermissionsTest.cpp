@@ -24,12 +24,12 @@
 #include "GameTime.h"
 #include "Guild.h"
 #include "GuildMgr.h"
-#include "IntegrationTestFixture.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <map>
 #include <memory>

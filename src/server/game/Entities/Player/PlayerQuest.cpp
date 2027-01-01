@@ -17,6 +17,7 @@
 
 #include "ConditionMgr.h"
 #include "CreatureAI.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
@@ -24,19 +25,45 @@
 #include "GitRevision.h"
 #include "GossipDef.h"
 #include "Group.h"
+#include "Item.h"
 #include "Mail.h"
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "PoolMgr.h"
 #include "QuestPackets.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <cmath>
 #include <iterator>
+
+namespace
+{
+void SendQuestGiverQuestFailed(Player* player, uint32 questId, InventoryResult reason)
+{
+    WorldPackets::Quest::QuestGiverQuestFailed questFailed;
+    questFailed.QuestId = questId;
+    questFailed.FailureReason = reason;
+    player->SendDirectMessage(questFailed.Write());
+}
+
+// Such an item is kept when the quest is accepted or abandoned
+bool IsSourceItemQuestStarter(Quest const* quest)
+{
+    uint32 srcItemId = quest->GetSrcItemId();
+    if (!srcItemId)
+        return false;
+
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(srcItemId);
+    return proto && proto->StartQuest == quest->GetQuestId();
+}
+}
 
 /*********************************************************/
 /***                    QUEST SYSTEM                   ***/
@@ -179,11 +206,12 @@ void Player::SendPreparedQuest(ObjectGuid guid)
             else
             {
                 GossipTextOption const& option = gossiptext->Options[0];
-                qe = option.Emotes[0];
+                BroadcastText const* bct = sObjectMgr->GetBroadcastText(option.BroadcastTextID);
+                qe = ObjectMgr::GetGossipTextEmotes(option, bct)[0];
 
                 LocaleConstant locale = GetSession()->GetSessionDbLocaleIndex();
 
-                if (BroadcastText const* bct = sObjectMgr->GetBroadcastText(option.BroadcastTextID))
+                if (bct)
                 {
                     title = bct->GetText(locale, GENDER_MALE, true);
 
@@ -277,6 +305,9 @@ bool Player::CanAddQuest(Quest const* quest, bool msg)
     if (srcitem > 0)
     {
         uint32 count = quest->GetSrcItemCount();
+        if (IsSourceItemQuestStarter(quest) && GetItemCount(srcitem, true))
+            return true;
+
         ItemPosCountVec dest;
         InventoryResult msg2 = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, srcitem, count);
 
@@ -285,8 +316,9 @@ bool Player::CanAddQuest(Quest const* quest, bool msg)
             return true;
         else if (msg2 != EQUIP_ERR_OK)
         {
-            SendEquipError(msg2, nullptr, nullptr, srcitem);
-            PlayDirectSound(QUEST_SOUND_FAILURE, this); // Play failure sound
+            if (msg)
+                SendQuestGiverQuestFailed(this, quest->GetQuestId(), msg2);
+
             return false;
         }
     }
@@ -445,22 +477,24 @@ void Player::AddQuestAndCheckCompletion(Quest const* quest, Object* questGiver)
         case TYPEID_ITEM:
         case TYPEID_CONTAINER:
         {
-            Item* item = (Item*)questGiver;
+            Item* item = static_cast<Item*>(questGiver);
             sScriptMgr->OnQuestAccept(this, item, quest);
 
-            // destroy not required for quest finish quest starting item
-            bool destroyItem = true;
-            for (int i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
+            if (quest->GetSrcItemId() != item->GetEntry())
             {
-                if (quest->RequiredItemId[i] == item->GetEntry() && item->GetTemplate()->MaxCount > 0)
+                bool destroyItem = true;
+                for (int i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
                 {
-                    destroyItem = false;
-                    break;
+                    if (quest->RequiredItemId[i] == item->GetEntry() && item->GetTemplate()->MaxCount > 0)
+                    {
+                        destroyItem = false;
+                        break;
+                    }
                 }
-            }
 
-            if (destroyItem)
-                DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+                if (destroyItem)
+                    DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+            }
 
             break;
         }
@@ -497,7 +531,9 @@ bool Player::CanRewardQuest(Quest const* quest, uint32 reward, bool msg)
             InventoryResult res = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, quest->RewardChoiceItemId[reward], quest->RewardChoiceItemCount[reward]);
             if (res != EQUIP_ERR_OK)
             {
-                SendEquipError(res, nullptr, nullptr, quest->RewardChoiceItemId[reward]);
+                if (msg)
+                    SendQuestGiverQuestFailed(this, quest->GetQuestId(), res);
+
                 return false;
             }
         }
@@ -512,7 +548,9 @@ bool Player::CanRewardQuest(Quest const* quest, uint32 reward, bool msg)
                 InventoryResult res = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, quest->RewardItemId[i], quest->RewardItemIdCount[i]);
                 if (res != EQUIP_ERR_OK)
                 {
-                    SendEquipError(res, nullptr, nullptr, quest->RewardItemId[i]);
+                    if (msg)
+                        SendQuestGiverQuestFailed(this, quest->GetQuestId(), res);
+
                     return false;
                 }
             }
@@ -674,8 +712,9 @@ void Player::IncompleteQuest(uint32 quest_id)
 
         SetQuestStatus(quest_id, QUEST_STATUS_INCOMPLETE);
 
+        // an explored area stays done when another objective is lost
         uint16 log_slot = FindQuestSlot(quest_id);
-        if (log_slot < MAX_QUEST_LOG_SIZE)
+        if (log_slot < MAX_QUEST_LOG_SIZE && !m_QuestStatus[quest_id].Explored)
             RemoveQuestSlotState(log_slot, QUEST_STATE_COMPLETE);
 
         // Xinef: area auras may change on quest completion!
@@ -689,7 +728,7 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
 {
     //this THING should be here to protect code from quest, which cast on player far teleport as a reward
     //should work fine, cause far teleport will be executed in Player::Update()
-    SetMustDelayTeleport(true);
+    _movementMgr->SetMustDelayTeleport(true);
 
     uint32 quest_id = quest->GetQuestId();
 
@@ -908,7 +947,7 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     SendQuestGiverStatusMultiple();
 
     //lets remove flag for delayed teleports
-    SetMustDelayTeleport(false);
+    _movementMgr->SetMustDelayTeleport(false);
 
     // Xinef: area auras may change on quest completion!
     UpdateZoneDependentAuras(GetZoneId());
@@ -991,19 +1030,47 @@ void Player::FailQuestsOnDeath()
     }
 }
 
+namespace
+{
+bool IsItemNeededByOtherLoggedQuest(Player const* player, uint32 itemId, uint32 excludeQuestId)
+{
+    for (uint8 i = 0; i < MAX_QUEST_LOG_SIZE; ++i)
+    {
+        uint32 otherQuestId = player->GetQuestSlotQuestId(i);
+        if (!otherQuestId || otherQuestId == excludeQuestId)
+            continue;
+
+        Quest const* otherQuest = sObjectMgr->GetQuestTemplate(otherQuestId);
+        if (!otherQuest)
+            continue;
+
+        if (otherQuest->GetSrcItemId() == itemId)
+            return true;
+
+        for (uint8 j = 0; j < QUEST_ITEM_OBJECTIVES_COUNT; ++j)
+            if (otherQuest->RequiredItemId[j] == itemId)
+                return true;
+    }
+
+    return false;
+}
+}
+
 void Player::AbandonQuest(uint32 questId)
 {
     if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
     {
-        // It will Destroy quest items on quests abandons.
+        // Destroy quest items on quest abandon unless another logged quest needs them.
         for (uint8 i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
             if (ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(quest->RequiredItemId[i]))
-                if (quest->RequiredItemCount[i] > 0 && itemTemplate->Bonding == BIND_QUEST_ITEM)
+                if (quest->RequiredItemCount[i] > 0 && itemTemplate->Bonding == BIND_QUEST_ITEM &&
+                    !IsItemNeededByOtherLoggedQuest(this, quest->RequiredItemId[i], questId))
                     DestroyItemCount(quest->RequiredItemId[i], quest->RequiredItemCount[i], true);
 
         for (uint8 i = 0; i < QUEST_SOURCE_ITEM_IDS_COUNT; ++i)
             if (ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(quest->ItemDrop[i]))
-                if (quest->ItemDropQuantity[i] > 0 && itemTemplate->Bonding == BIND_QUEST_ITEM)
+                if (quest->ItemDropQuantity[i] > 0 && itemTemplate->Bonding == BIND_QUEST_ITEM &&
+                    !IsItemNeededByOtherLoggedQuest(this, quest->ItemDrop[i], questId))
                     DestroyItemCount(quest->ItemDrop[i], quest->ItemDropQuantity[i], true);
     }
 }
@@ -1230,7 +1297,7 @@ bool Player::SatisfyQuestStatus(Quest const* qInfo, bool msg) const
 
 bool Player::SatisfyQuestConditions(Quest const* qInfo, bool msg)
 {
-    ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_AVAILABLE, qInfo->GetQuestId());
+    ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_AVAILABLE, qInfo->GetQuestId());
     if (!sConditionMgr->IsObjectMeetToConditions(this, conditions))
     {
         if (msg)
@@ -1451,6 +1518,9 @@ bool Player::GiveQuestSourceItem(Quest const* quest)
         if (count <= 0)
             count = 1;
 
+        if (IsSourceItemQuestStarter(quest) && GetItemCount(srcitem, true))
+            return true;
+
         ItemPosCountVec dest;
         InventoryResult msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, srcitem, count);
         if (msg == EQUIP_ERR_OK)
@@ -1476,18 +1546,16 @@ bool Player::TakeQuestSourceItem(uint32 questId, bool msg)
     if (quest)
     {
         uint32 srcItemId = quest->GetSrcItemId();
-        ItemTemplate const* item = sObjectMgr->GetItemTemplate(srcItemId);
 
-        if (srcItemId > 0)
+        if (srcItemId > 0 && !IsItemNeededByOtherLoggedQuest(this, srcItemId, questId))
         {
+            if (IsSourceItemQuestStarter(quest))
+                return true;
+
             uint32 count = quest->GetSrcItemCount();
             if (count <= 0)
                 count = 1;
 
-            // exist two cases when destroy source quest item not possible:
-            // a) non un-equippable item (equipped non-empty bag, for example)
-            // b) when quest is started from an item and item also is needed in
-            // the end as RequiredItemId
             InventoryResult res = CanUnequipItems(srcItemId, count);
             if (res != EQUIP_ERR_OK)
             {
@@ -1496,13 +1564,7 @@ bool Player::TakeQuestSourceItem(uint32 questId, bool msg)
                 return false;
             }
 
-            bool destroyItem = true;
-            for (uint8 n = 0; n < QUEST_ITEM_OBJECTIVES_COUNT; ++n)
-                if (item->StartQuest == questId && srcItemId == quest->RequiredItemId[n])
-                    destroyItem = false;
-
-            if (destroyItem)
-                DestroyItemCount(srcItemId, count, true, true);
+            DestroyItemCount(srcItemId, count, true, true);
         }
     }
 
@@ -1518,7 +1580,8 @@ uint32 Player::CalculateQuestRewardXP(Quest const* quest)
     uint32 xp = uint32(quest->XPValue(level) * GetQuestRate(quest->IsDFQuest()));
 
     // handle SPELL_AURA_MOD_XP_QUEST_PCT auras
-    xp *= GetTotalAuraMultiplier(SPELL_AURA_MOD_XP_QUEST_PCT);
+    if (int32 pct = GetTotalAuraModifier(SPELL_AURA_MOD_XP_QUEST_PCT))
+        xp = uint32(std::nearbyint(float(xp) * std::max(0.0f, 1.0f + float(pct) * 0.01f)));
 
     return xp;
 }
@@ -1770,7 +1833,7 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
         if (!quest)
             continue;
 
-        ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_AVAILABLE, quest->GetQuestId());
+        ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_AVAILABLE, quest->GetQuestId());
         if (!sConditionMgr->IsObjectMeetToConditions(this, conditions))
             continue;
 
@@ -1803,7 +1866,7 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
         if (!quest)
             continue;
 
-        ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_AVAILABLE, quest->GetQuestId());
+        ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_AVAILABLE, quest->GetQuestId());
         if (!sConditionMgr->IsObjectMeetToConditions(this, conditions))
             continue;
 
@@ -1939,6 +2002,8 @@ void Player::AreaExploredOrEventHappens(uint32 questId)
                 q_status->Explored = true;
                 m_QuestStatusSave[questId] = true;
 
+                // set before the quest is complete, the client shows the area or event objective as done by this flag
+                SetQuestSlotState(log_slot, QUEST_STATE_COMPLETE);
                 SendQuestComplete(questId);
             }
         }

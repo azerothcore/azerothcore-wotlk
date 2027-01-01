@@ -481,7 +481,7 @@ int MySQLConnection::ExecuteTransactionAttempt(std::shared_ptr<TransactionBase> 
     // This is done in calling functions DatabaseWorkerPool<T>::DirectCommitTransaction and TransactionTask::Execute,
     // and not while iterating over every element.
 
-    CommitTransaction();
+    bool const committed = Execute("COMMIT");
     m_inTransaction = false;
 
     if (m_lostTransactionError)
@@ -489,6 +489,13 @@ int MySQLConnection::ExecuteTransactionAttempt(std::shared_ptr<TransactionBase> 
         LOG_ERROR("sql.sql", "Lost the connection during COMMIT. The transaction may or may not have been written, "
             "so it is not run again.");
         return std::exchange(m_lostTransactionError, 0);
+    }
+
+    if (!committed)
+    {
+        int const errorCode = m_Mysql ? static_cast<int>(GetLastError()) : -1;
+        RollbackTransaction();
+        return errorCode ? errorCode : -1;
     }
 
     return 0;

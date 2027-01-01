@@ -16,11 +16,11 @@
  */
 
 #include "Channel.h"
-#include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <vector>
 
 namespace

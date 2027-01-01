@@ -18,7 +18,6 @@
 #ifndef OUTDOOR_PVP_ZM_
 #define OUTDOOR_PVP_ZM_
 
-#include "Language.h"
 #include "OutdoorPvP.h"
 
 const uint8 OutdoorPvPZMBuffZonesNum = 5;
@@ -38,6 +37,16 @@ const uint32 ZM_GRAVEYARD_ZONE = AREA_ZANGARMARSH;
 
 // linked when the central tower is controlled
 const uint32 ZM_GRAVEYARD_ID = 969;
+
+enum OutdoorPvPZMBroadcastTexts
+{
+    TEXT_WEST_BEACON_TAKEN_ALLIANCE      = 15541,
+    TEXT_WEST_BEACON_TAKEN_HORDE         = 15543,
+    TEXT_EAST_BEACON_TAKEN_HORDE         = 15545,
+    TEXT_EAST_BEACON_TAKEN_ALLIANCE      = 15546,
+    TEXT_TWIN_SPIRE_RUINS_TAKEN_HORDE    = 15590,
+    TEXT_TWIN_SPIRE_RUINS_TAKEN_ALLIANCE = 15591
+};
 
 enum OutdoorPvPZMSpells
 {
@@ -101,26 +110,14 @@ const zm_beacon ZMBeaconInfo[ZM_NUM_BEACONS] =
 
 const uint32 ZMBeaconCaptureA[ZM_NUM_BEACONS] =
 {
-    LANG_OPVP_ZM_CAPTURE_EAST_A,
-    LANG_OPVP_ZM_CAPTURE_WEST_A
+    TEXT_EAST_BEACON_TAKEN_ALLIANCE,
+    TEXT_WEST_BEACON_TAKEN_ALLIANCE
 };
 
 const uint32 ZMBeaconCaptureH[ZM_NUM_BEACONS] =
 {
-    LANG_OPVP_ZM_CAPTURE_EAST_H,
-    LANG_OPVP_ZM_CAPTURE_WEST_H
-};
-
-const uint32 ZMBeaconLoseA[ZM_NUM_BEACONS] =
-{
-    LANG_OPVP_ZM_LOSE_EAST_A,
-    LANG_OPVP_ZM_LOSE_WEST_A
-};
-
-const uint32 ZMBeaconLoseH[ZM_NUM_BEACONS] =
-{
-    LANG_OPVP_ZM_LOSE_EAST_H,
-    LANG_OPVP_ZM_LOSE_WEST_H
+    TEXT_EAST_BEACON_TAKEN_HORDE,
+    TEXT_WEST_BEACON_TAKEN_HORDE
 };
 
 const go_type ZMCapturePoints[ZM_NUM_BEACONS] =
@@ -177,6 +174,8 @@ public:
     void ChangeState() override {}
 
     void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override;
+
+    void LinkGraveyard(TeamId teamId);
 
     void UpdateTowerState();
 

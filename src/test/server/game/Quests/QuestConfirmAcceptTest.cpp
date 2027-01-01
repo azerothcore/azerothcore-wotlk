@@ -22,6 +22,7 @@
 #include "QuestDef.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <string>

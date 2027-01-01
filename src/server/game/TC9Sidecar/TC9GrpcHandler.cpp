@@ -19,6 +19,7 @@
 #include "Bag.h"
 #include "BattlegroundMgr.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "Errors.h"
 #include "Item.h"
 #include "Log.h"

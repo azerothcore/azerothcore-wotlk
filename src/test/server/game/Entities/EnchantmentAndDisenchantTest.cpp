@@ -19,7 +19,6 @@
 #include "DBCStore.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
-#include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "ObjectAccessor.h"
@@ -36,6 +35,7 @@
 #include "UpdateFields.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <cstdlib>
 #include <gtest/gtest.h>
 #include <memory>

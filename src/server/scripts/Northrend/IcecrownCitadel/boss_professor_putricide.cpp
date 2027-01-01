@@ -17,6 +17,7 @@
 
 #include "CombatAI.h"
 #include "CreatureScript.h"
+#include "DBCStores.h"
 #include "GridNotifiers.h"
 #include "Group.h"
 #include "ObjectMgr.h"

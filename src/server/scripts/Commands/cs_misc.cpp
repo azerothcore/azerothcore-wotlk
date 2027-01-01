@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "AccountFlags.h"
 #include "AccountMgr.h"
 #include "ArenaSpectator.h"
 #include "ArenaTeamMgr.h"
@@ -25,10 +26,16 @@
 #include "CommandScript.h"
 #include "Common.h"
 #include "DBCStores.h"
+#include "DatabaseEnv.h"
 #include "GameGraveyard.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+/// @todo: this import is not necessary for compilation and marked as unused by the IDE
+//  however, for some reasons removing it would cause a damn linking issue
+//  there is probably some underlying problem with imports which should properly addressed
+//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
+#include "GridNotifiersImpl.h"
 #include "GridTerrainLoader.h"
 #include "Group.h"
 #include "GuildMgr.h"
@@ -46,6 +53,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "PlayerCommand.h"
+#include "PlayerMovementMgr.h"
 #include "PoolMgr.h"
 #include "RBAC.h"
 #include "Realm.h"
@@ -56,14 +64,9 @@
 #include "Tokenize.h"
 #include "Transport.h"
 #include "WeatherMgr.h"
+#include "WorldConfig.h"
 #include "WorldSessionMgr.h"
 #include <unordered_set>
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 constexpr auto SPELL_STUCK = 7355;
 constexpr auto SPELL_FREEZE = 9454;
@@ -286,7 +289,7 @@ public:
                 break;
             }
 
-            if (!plr->IsInWorld() || !plr->FindMap() || plr->IsBeingTeleported())
+            if (!plr->IsInWorld() || !plr->FindMap() || plr->GetMovementMgr().IsBeingTeleported())
             {
                 error = 2;
                 break;
@@ -861,7 +864,7 @@ public:
                 _player->CleanupAfterTaxiFlight();
             }
             else // save only in non-flight case
-                _player->SaveRecallPosition();
+                _player->GetMovementMgr().SaveRecallPosition();
 
             if (Transport* transport = targetPlayer->GetTransport())
             {
@@ -887,12 +890,12 @@ public:
 
                 transport->AddPassenger(_player, false);
 
-                if (_player->TeleportTo(transport->GetMapId(), worldX, worldY, worldZ + 0.25f, worldO, TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_GM_MODE, targetPlayer))
+                if (_player->GetMovementMgr().TeleportTo(transport->GetMapId(), worldX, worldY, worldZ + 0.25f, worldO, TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_GM_MODE, targetPlayer))
                     _player->SetPhaseMask(targetPlayer->GetPhaseMask() | 1, false);
             }
             else
             {
-                if (_player->TeleportTo(targetPlayer->GetMapId(), targetPlayer->GetPositionX(), targetPlayer->GetPositionY(), targetPlayer->GetPositionZ() + 0.25f, _player->GetOrientation(), TELE_TO_GM_MODE, targetPlayer))
+                if (_player->GetMovementMgr().TeleportTo(targetPlayer->GetMapId(), targetPlayer->GetPositionX(), targetPlayer->GetPositionY(), targetPlayer->GetPositionZ() + 0.25f, _player->GetOrientation(), TELE_TO_GM_MODE, targetPlayer))
                     _player->SetPhaseMask(targetPlayer->GetPhaseMask() | 1, false);
             }
         }
@@ -925,10 +928,10 @@ public:
             // save only in non-flight case
             else
             {
-                _player->SaveRecallPosition();
+                _player->GetMovementMgr().SaveRecallPosition();
             }
 
-            _player->TeleportTo(map, x, y, z, _player->GetOrientation());
+            _player->GetMovementMgr().TeleportTo(map, x, y, z, _player->GetOrientation());
         }
 
         return true;
@@ -1238,7 +1241,7 @@ public:
             return false;
         }
 
-        if (targetPlayer->IsBeingTeleported())
+        if (targetPlayer->GetMovementMgr().IsBeingTeleported())
         {
             handler->SendErrorMessage(LANG_IS_TELEPORTED, handler->playerLink(target->GetName()));
             return false;
@@ -1251,7 +1254,7 @@ public:
             targetPlayer->CleanupAfterTaxiFlight();
         }
 
-        targetPlayer->TeleportTo(targetPlayer->m_recallMap, targetPlayer->m_recallX, targetPlayer->m_recallY, targetPlayer->m_recallZ, targetPlayer->m_recallO);
+        targetPlayer->GetMovementMgr().TeleportTo(targetPlayer->GetMovementMgr().GetRecallPosition());
         return true;
     }
 
@@ -1398,7 +1401,7 @@ public:
 
         if (location->empty() || *location == "inn")
         {
-            player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
+            player->GetMovementMgr().TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
             return true;
         }
 
@@ -1410,7 +1413,7 @@ public:
 
         if (*location == "startzone")
         {
-            player->TeleportTo(player->GetStartPosition());
+            player->GetMovementMgr().TeleportTo(player->GetStartPosition());
             return true;
         }
 
@@ -1491,7 +1494,9 @@ public:
         }
 
         Player* player = handler->GetSession()->GetPlayer();
-        uint32 zone_id = player->GetZoneId();
+        uint32 zone_id = 0;
+        uint32 area_id = 0;
+        player->GetZoneAndAreaId(zone_id, area_id);
 
         GraveyardStruct const* graveyard = sGraveyard->GetClosestGraveyard(player, teamId);
 
@@ -1499,7 +1504,14 @@ public:
         {
             uint32 graveyardId = graveyard->ID;
 
-            GraveyardData const* data = sGraveyard->FindGraveyardData(graveyardId, zone_id);
+            uint32 linkedId = area_id;
+            GraveyardData const* data = sGraveyard->FindGraveyardData(graveyardId, linkedId);
+            if (!data || !data->IsNeutralOrFriendlyToTeam(teamId))
+            {
+                linkedId = zone_id;
+                data = sGraveyard->FindGraveyardData(graveyardId, linkedId);
+            }
+
             if (!data)
             {
                 handler->SendErrorMessage(LANG_COMMAND_GRAVEYARDERROR, graveyardId);
@@ -1521,7 +1533,7 @@ public:
                 team_name = handler->GetAcoreString(LANG_COMMAND_GRAVEYARD_ALLIANCE);
             }
 
-            handler->PSendSysMessage(LANG_COMMAND_GRAVEYARDNEAREST, graveyardId, team_name, zone_id);
+            handler->PSendSysMessage(LANG_COMMAND_GRAVEYARDNEAREST, graveyardId, team_name, linkedId);
         }
         else
         {
@@ -2236,7 +2248,7 @@ public:
             handler->PSendSysMessage(LANG_ACCOUNT_FLAGS_PINFO);
             for (uint8 i = 0; i < MAX_ACCOUNT_FLAG; i++)
                 if (accountFlags & (uint32(1) << i))
-                    handler->PSendSysMessage(LANG_SUBCMDS_LIST_ENTRY, accountFlagNames[i].full);
+                    handler->PSendSysMessage(LANG_SUBCMDS_LIST_ENTRY, accountFlagNames[i].Full);
         }
 
         // Output VI. LANG_PINFO_ACC_LASTLOGIN

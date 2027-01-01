@@ -22,15 +22,20 @@
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "Chat.h"
+#include "Creature.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "Group.h"
-#include "Language.h"
+#include "Guild.h"
 #include "LFGMgr.h"
+#include "Language.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -40,11 +45,8 @@ void WorldSession::HandleBattlemasterHelloOpcode(WorldPacket& recvData)
     recvData >> guid;
     LOG_DEBUG("network", "WORLD: Recvd CMSG_BATTLEMASTER_HELLO Message from ({})", guid.ToString());
 
-    Creature* unit = GetPlayer()->GetMap()->GetCreature(guid);
+    Creature* unit = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_BATTLEMASTER);
     if (!unit)
-        return;
-
-    if (!unit->IsBattleMaster())                             // it's not battlemaster
         return;
 
     unit->PauseMovementForInteraction();
@@ -223,29 +225,35 @@ void WorldSession::HandleBattlemasterJoinOpcode(WorldPacket& recvData)
         if (!grp || grp->GetLeaderGUID() != _player->GetGUID())
             return;
 
-        grp->DoForAllMembers([&err, bgQueueTypeId, bgQueueTypeIdRandom, bgTypeId](Player* member)
+        ObjectGuid blockerGuid;
+        grp->DoForAllMembers([&err, &blockerGuid, bgQueueTypeId, bgQueueTypeIdRandom, bgTypeId](Player* member)
         {
             if (member->InBattlegroundQueueForBattlegroundQueueType(bgQueueTypeIdRandom)) // queued for random bg, so can't queue for anything else
             {
                 err = ERR_IN_RANDOM_BG;
+                blockerGuid.Clear();
             }
             else if (member->InBattlegroundQueue() && bgTypeId == BATTLEGROUND_RB) // already in queue, so can't queue for random
             {
                 err = ERR_IN_NON_RANDOM_BG;
+                blockerGuid.Clear();
             }
             else if (member->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_2v2) ||
                 member->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_3v3) ||
                 member->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_5v5)) // can't be already queued for arenas
             {
                 err = ERR_BATTLEGROUND_QUEUED_FOR_RATED;
+                blockerGuid.Clear();
             }
             else if (member->InBattlegroundQueueForBattlegroundQueueType(bgQueueTypeId)) // queued for this bg
             {
                 err = ERR_BATTLEGROUND_NONE;
+                blockerGuid.Clear();
             }
             else if (!member->GetBGAccessByLevel(bgTypeId))
             {
                 err = ERR_BATTLEGROUND_JOIN_TIMED_OUT;
+                blockerGuid = member->GetGUID();
             }
 
             if (err < 0)
@@ -256,15 +264,16 @@ void WorldSession::HandleBattlemasterJoinOpcode(WorldPacket& recvData)
 
         if (err > 0)
         {
-            err = grp->CanJoinBattlegroundQueue(bg, bgQueueTypeId, 0, bg->GetMaxPlayersPerTeam(), false, 0);
+            err = grp->CanJoinBattlegroundQueue(bg, bgQueueTypeId, 0, bg->GetMaxPlayersPerTeam(), false, 0,
+                &blockerGuid);
         }
 
         if (err <= 0)
         {
-            grp->DoForAllMembers([err](Player* member)
+            grp->DoForAllMembers([err, blockerGuid](Player* member)
             {
                 WorldPacket data;
-                sBattlegroundMgr->BuildGroupJoinedBattlegroundPacket(&data, err);
+                sBattlegroundMgr->BuildGroupJoinedBattlegroundPacket(&data, err, blockerGuid);
                 member->SendDirectMessage(&data);
             });
 
@@ -417,7 +426,7 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPacket& recvData)
 
     // GetCharm() validates the charmed unit still exists and clears a stale reference,
     // unlike GetCharmGUID(); a despawned vehicle must not permanently block BG entry.
-    if (_player->GetCharm() || _player->IsInCombat())
+    if (action && (_player->GetCharm() || _player->IsInCombat()))
     {
         ChatHandler(_player->GetSession()).SendNotification(LANG_YOU_IN_COMBAT);
         return;
@@ -593,10 +602,17 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPacket& recvData)
             if (!player)
                 continue;
 
+            // The members of a group can have this queue in different slots
+            uint32 memberSlot = player->GetBattlegroundQueueIndex(bgQueueTypeId);
+
+            // The first removal already took the others of a rated group out of the queue and told them
+            if (memberSlot >= PLAYER_MAX_BATTLEGROUND_QUEUES)
+                continue;
+
             bgQueue.RemovePlayer(playerGuid, true);
             player->RemoveBattlegroundQueueId(bgQueueTypeId);
 
-            sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bg, queueSlot, STATUS_NONE, 0, 0, 0, TEAM_NEUTRAL);
+            sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bg, memberSlot, STATUS_NONE, 0, 0, 0, TEAM_NEUTRAL);
             player->SendDirectMessage(&data);
 
             LOG_DEBUG("bg.battleground", "Battleground: player {} {} left queue for bgtype {}, queue type {}.", player->GetName(), playerGuid.ToString(), bg->GetBgTypeID(), bgQueueTypeId);
@@ -645,6 +661,11 @@ void WorldSession::HandleBattlefieldLeaveOpcode(WorldPacket& recvData)
 
 void WorldSession::HandleBattlefieldStatusOpcode(WorldPacket& /*recvData*/)
 {
+    // The client also forgets its guild bank tabs on a UI reload and asks for this right after.
+    if (Guild* guild = _player->GetGuild())
+        if (Guild::Member* member = guild->GetMember(_player->GetGUID()))
+            member->ResetSyncedBankTabs();
+
     // requested at login and on map change
     // send status for current queues and current bg
 
@@ -724,8 +745,7 @@ void WorldSession::HandleBattlemasterJoinArena(WorldPacket& recvData)
         return;
 
     // find creature by guid
-    Creature* unit = GetPlayer()->GetMap()->GetCreature(guid);
-    if (!unit || !unit->IsBattleMaster())
+    if (!GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_BATTLEMASTER))
         return;
 
     // get arena type
@@ -871,15 +891,20 @@ void WorldSession::HandleBattlemasterJoinArena(WorldPacket& recvData)
             previousOpponents = at->GetPreviousOpponents();
         }
 
-        err = grp->CanJoinBattlegroundQueue(bgt, bgQueueTypeId, arenatype, arenatype, (bool)isRated, arenaslot);
+        ObjectGuid blockerGuid;
+        err = grp->CanJoinBattlegroundQueue(bgt, bgQueueTypeId, arenatype, arenatype, (bool)isRated, arenaslot,
+            &blockerGuid);
 
         // Check queue group members
         if (err)
         {
-            grp->DoForAllMembers([&bgQueue, &err](Player* member)
+            grp->DoForAllMembers([&bgQueue, &err, &blockerGuid](Player* member)
             {
                 if (bgQueue.IsPlayerInvitedToRatedArena(member->GetGUID()))
+                {
                     err = ERR_BATTLEGROUND_JOIN_FAILED;
+                    blockerGuid = member->GetGUID();
+                }
             });
         }
 
@@ -911,7 +936,7 @@ void WorldSession::HandleBattlemasterJoinArena(WorldPacket& recvData)
 
             if (err <= 0)
             {
-                sBattlegroundMgr->BuildGroupJoinedBattlegroundPacket(&data, err);
+                sBattlegroundMgr->BuildGroupJoinedBattlegroundPacket(&data, err, blockerGuid);
                 member->SendDirectMessage(&data);
                 continue;
             }

@@ -19,10 +19,16 @@
 #define ACORE_CALENDARMGR_H
 
 #include "Common.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "ObjectGuid.h"
 #include "WorldPacket.h"
+#include <ctime>
+#include <deque>
+#include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 class Player;
 
@@ -320,10 +326,14 @@ public:
 
     uint32 GetPlayerNumPending(ObjectGuid guid);
 
-    void AddEvent(CalendarEvent* calendarEvent, CalendarSendEventType sendType);
+    // A member of the guild of the event signed up without being invited by somebody else
+    static bool IsGuildSignup(CalendarEvent const& calendarEvent, CalendarInvite const& invite);
+
+    void AddEvent(CalendarEvent* calendarEvent, CalendarSendEventType sendType,
+        CharacterDatabaseTransaction trans = nullptr);
     CalendarEventStore::iterator RemoveEvent(uint64 eventId, ObjectGuid remover);
     CalendarEventStore::iterator RemoveEvent(CalendarEvent* calendarEvent, ObjectGuid remover, CalendarEventStore::const_iterator* currIt = nullptr);
-    void UpdateEvent(CalendarEvent* calendarEvent);
+    void UpdateEvent(CalendarEvent* calendarEvent, CharacterDatabaseTransaction trans = nullptr);
 
     void AddInvite(CalendarEvent* calendarEvent, CalendarInvite* invite, CharacterDatabaseTransaction trans = nullptr);
     void RemoveInvite(uint64 inviteId, uint64 eventId, ObjectGuid remover);

@@ -19,7 +19,6 @@
 #define _CHATCOMMAND_HELPERS_H_
 
 #include "Define.h"
-#include "Language.h"
 #include "StringFormat.h"
 #include <optional>
 #include <string>
@@ -27,6 +26,8 @@
 #include <variant>
 
 class ChatHandler;
+
+enum AcoreStrings : uint32;
 
 namespace Acore::Impl::ChatCommands
 {
@@ -126,6 +127,16 @@ namespace Acore::Impl::ChatCommands
     {
         return Acore::StringFormat(GetAcoreString(handler, which), std::forward<Ts>(args)...);
     }
+
+    // texts for the argument parsing templates, defined in the .cpp so that no header needs Language.h
+    AC_GAME_API std::string GetEitherText(ChatHandler const* handler);
+    AC_GAME_API std::string GetOrText(ChatHandler const* handler);
+    AC_GAME_API std::string GetInvalidUtf8Error(ChatHandler const* handler);
+    AC_GAME_API std::string GetInvalidLinkDataError(ChatHandler const* handler);
+    AC_GAME_API std::string GetInvalidValueError(ChatHandler const* handler, std::string_view value,
+        std::string_view typeName);
+    AC_GAME_API std::string GetExactSequenceError(ChatHandler const* handler, std::string_view expected,
+        std::string_view actual);
 }
 
 #endif

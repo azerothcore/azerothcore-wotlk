@@ -18,13 +18,28 @@
 #include "ReputationMgr.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
+#include "Language.h"
 #include "ObjectMgr.h"
 #include "Optional.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <array>
+
+std::array<uint32, MAX_REPUTATION_RANK> const ReputationRankStrIndex =
+{
+    LANG_REP_HATED,
+    LANG_REP_HOSTILE,
+    LANG_REP_UNFRIENDLY,
+    LANG_REP_NEUTRAL,
+    LANG_REP_FRIENDLY,
+    LANG_REP_HONORED,
+    LANG_REP_REVERED,
+    LANG_REP_EXALTED
+};
 
 const int32 ReputationMgr::PointsInRank[MAX_REPUTATION_RANK] = {36000, 3000, 3000, 3000, 6000, 12000, 21000, 1000};
 const int32 ReputationMgr::Reputation_Cap    =  42999;
@@ -288,7 +303,11 @@ void ReputationMgr::Initialize()
             if (newFaction.Flags & FACTION_FLAG_VISIBLE)
                 ++_visibleFactionCount;
 
-            UpdateRankCounters(REP_HOSTILE, GetBaseRank(factionEntry));
+            ReputationRank baseRank = GetBaseRank(factionEntry);
+            if (baseRank <= REP_HOSTILE)
+                newFaction.Flags |= FACTION_FLAG_AT_WAR;
+
+            UpdateRankCounters(REP_HOSTILE, baseRank);
 
             _factions[newFaction.ReputationListID] = newFaction;
         }
@@ -387,7 +406,7 @@ bool ReputationMgr::SetOneFactionReputation(FactionEntry const* factionEntry, fl
 
         if (incremental)
         {
-            stand *= sWorld->getRate(RATE_REPUTATION_GAIN);
+            stand *= sWorld->getFloatConfig(RATE_REPUTATION_GAIN);
         }
 
         int32 standing = 0;
@@ -430,7 +449,8 @@ bool ReputationMgr::SetOneFactionReputation(FactionEntry const* factionEntry, fl
             itr->second.needSend = true;
             itr->second.needSave = true;
 
-            SetVisible(&itr->second);
+            // The client shows the faction when it gets the standing, and then reports its rank only once
+            SetVisible(&itr->second, (itr->second.Flags & FACTION_FLAG_HIDDEN) != 0);
 
             if (new_rank <= REP_HOSTILE)
                 SetAtWar(&itr->second, true);
@@ -483,7 +503,7 @@ void ReputationMgr::SetVisible(FactionEntry const* factionEntry)
     SetVisible(&itr->second);
 }
 
-void ReputationMgr::SetVisible(FactionState* faction)
+void ReputationMgr::SetVisible(FactionState* faction, bool sendPacket /*= true*/)
 {
     // always invisible or hidden faction can't be make visible
     // except if faction has FACTION_FLAG_SPECIAL
@@ -500,7 +520,8 @@ void ReputationMgr::SetVisible(FactionState* faction)
 
     ++_visibleFactionCount;
 
-    SendVisible(faction);
+    if (sendPacket)
+        SendVisible(faction);
 }
 
 void ReputationMgr::SetAtWar(RepListID repListID, bool on)
@@ -511,6 +532,9 @@ void ReputationMgr::SetAtWar(RepListID repListID, bool on)
 
     // always invisible or hidden faction can't change war state
     if (itr->second.Flags & (FACTION_FLAG_INVISIBLE_FORCED | FACTION_FLAG_HIDDEN))
+        return;
+
+    if (!on && (_player->IsInCombat() || GetRank(sFactionStore.AssertEntry(itr->second.ID)) <= REP_HOSTILE))
         return;
 
     SetAtWar(&itr->second, on);
@@ -599,16 +623,13 @@ void ReputationMgr::LoadFromDB(PreparedQueryResult result)
                 if (dbFactionFlags & FACTION_FLAG_INACTIVE)
                     SetInactive(faction, true);              // have internal checks for visibility requirement
 
+                // The saved state replaces the one of a new character
+                SetAtWar(faction, false);
+
                 if (dbFactionFlags & FACTION_FLAG_AT_WAR)  // DB at war
                 {
                     // Xinef: dont set at war for friendly hidden reputations
                     SetAtWar(faction, bool(!(dbFactionFlags & FACTION_FLAG_HIDDEN) || GetRank(factionEntry) < REP_NEUTRAL)); // have internal checks for FACTION_FLAG_PEACE_FORCED
-                }
-                else                                        // DB not at war
-                {
-                    // allow remove if visible (and then not FACTION_FLAG_INVISIBLE_FORCED or FACTION_FLAG_HIDDEN)
-                    if (faction->Flags & FACTION_FLAG_VISIBLE)
-                        SetAtWar(faction, false);            // have internal checks for FACTION_FLAG_PEACE_FORCED
                 }
 
                 // set atWar for hostile

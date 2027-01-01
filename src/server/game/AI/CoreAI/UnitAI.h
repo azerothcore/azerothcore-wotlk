@@ -200,7 +200,7 @@ protected:
     Unit* const me;
 public:
     explicit UnitAI(Unit* unit) : me(unit) {}
-    virtual ~UnitAI() {}
+    virtual ~UnitAI();
 
     virtual bool CanAIAttack(Unit const* /*target*/) const { return true; }
     virtual void AttackStart(Unit* /*target*/);    /// @brief Use to start attacking a target. Called just before JustEngagedWith()

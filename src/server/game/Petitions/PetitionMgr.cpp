@@ -17,6 +17,7 @@
 
 #include "PetitionMgr.h"
 #include "DatabaseEnv.h"
+#include "Item.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -219,6 +220,17 @@ void PetitionMgr::RemoveSignaturesByPlayerAndType(ObjectGuid playerGuid, uint8 t
         if (signItr != itr->second.signatureMap.end())
             itr->second.signatureMap.erase(signItr);
     }
+}
+
+void PetitionMgr::SyncCharterSignatures(Item* charter, Player* owner) const
+{
+    if (!charter)
+        return;
+
+    Signatures const* signatures = GetSignature(charter->GetGUID());
+    uint32 const count = signatures ? uint32(signatures->signatureMap.size()) : 0;
+    // The client reads a charter's signature count from enchantment slot 0 duration.
+    charter->SetEnchantmentDuration(PERM_ENCHANTMENT_SLOT, count, owner);
 }
 
 uint32 PetitionMgr::GeneratePetitionId()

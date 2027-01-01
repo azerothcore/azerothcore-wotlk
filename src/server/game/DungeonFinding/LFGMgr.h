@@ -29,6 +29,9 @@
 #include <utility>
 
 class Group;
+class LFGDungeonCooldownTest;
+class LFGProposalAndRewardTest;
+class LFGRaidBrowserAndLevelsTest;
 class Player;
 class Quest;
 class WorldLocation;
@@ -340,15 +343,20 @@ namespace lfg
         uint8 dps;
     };
 
+    // Money and XP are the ones for the current level of the player: create it before the player gets the reward
     struct LfgPlayerRewardData
     {
-        LfgPlayerRewardData(uint32 random, uint32 current, bool _done, Quest const* _quest):
-            rdungeonEntry(random), sdungeonEntry(current), done(_done), quest(_quest) { }
+        LfgPlayerRewardData(Player* player, uint32 random, uint32 current, bool _done, Quest const* _quest);
         uint32 rdungeonEntry;
         uint32 sdungeonEntry;
         bool done;
         Quest const* quest;
+        uint32 money;
+        uint32 xp;
     };
+
+    // Shown XP of a dungeon reward: none for a player who gets money instead or is at the level cap of the account
+    uint32 GetDungeonRewardXP(Player* player, Quest const* quest);
 
     // Reward info
     struct LfgReward
@@ -439,6 +447,9 @@ namespace lfg
     class LFGMgr
     {
         friend class LFGQueueJoinTest;
+        friend class ::LFGDungeonCooldownTest;
+        friend class ::LFGProposalAndRewardTest;
+        friend class ::LFGRaidBrowserAndLevelsTest;
 
     private:
         LFGMgr();
@@ -605,6 +616,8 @@ namespace lfg
         bool AllQueued(Lfg5Guids const& check);
         /// Checks if given roles match, modifies given roles map with new roles
         static uint8 CheckGroupRoles(LfgRolesMap& groles);
+        /// Removes the roles that the class of the player can't have
+        static uint8 FilterClassRoles(Player const* player, uint8 roles);
         /// Checks if given players are ignoring each other
         static bool HasIgnore(ObjectGuid guid1, ObjectGuid guid2);
         /// Sends queue status to player
@@ -632,6 +645,9 @@ namespace lfg
         // Proposals
         void RemoveProposal(LfgProposalContainer::iterator itProposal, LfgUpdateType type);
         void MakeNewGroup(LfgProposal const& proposal);
+
+        // Vote kick
+        void CheckBoot(ObjectGuid gguid);
 
         // Generic
         LFGQueue& GetQueue(ObjectGuid guid);
@@ -677,7 +693,9 @@ namespace lfg
         // Dungeon cooldown system - prevents same dungeon being assigned in a row
         typedef std::unordered_map<uint32 /*dungeonId*/, TimePoint /*completionTime*/> LfgDungeonCooldownMap;
         typedef std::unordered_map<ObjectGuid /*playerGuid*/, LfgDungeonCooldownMap> LfgDungeonCooldownContainer;
+        static constexpr uint32 DUNGEON_COOLDOWN_CLEANUP_INTERVAL = MINUTE * IN_MILLISECONDS;
         LfgDungeonCooldownContainer DungeonCooldownStore;  ///< Stores dungeon cooldowns per player
+        uint32 _dungeonCooldownCleanupTimer{0};
         void AddDungeonCooldown(ObjectGuid guid, uint32 dungeonId);
         void CleanupDungeonCooldowns();
         [[nodiscard]] Seconds GetDungeonCooldownDuration() const;

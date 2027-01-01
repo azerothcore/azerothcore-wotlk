@@ -20,6 +20,7 @@
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "DisableMgr.h"
+#include "MoveSpline.h"
 #include "MoveSplineInit.h"
 
 void HomeMovementGenerator<Creature>::DoInitialize(Creature* owner)

@@ -27,6 +27,8 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include <algorithm>
+#include <iterator>
 
 namespace lfg
 {
@@ -62,6 +64,7 @@ namespace lfg
                 {
                     LOG_DEBUG("lfg", "CLEAR bestCompatible: {}, because of: {}", itr->second.bestCompatible.toString(), guid.ToString());
                     itr->second.bestCompatible.clear();
+                    _needsBestCompatibleScan = true;
                 }
             }
             else
@@ -78,6 +81,12 @@ namespace lfg
             LOG_DEBUG("lfg", "ERASE QueueDataStore for: {}", guid.ToString());
             LOG_DEBUG("lfg", "ERASE QueueDataStore for: {}, itDelete: {},{},{}", guid.ToString(), itDelete->second.dps, itDelete->second.healers, itDelete->second.tanks);
             QueueDataStore.erase(itDelete);
+            if (QueueDataStore.empty())
+            {
+                _earliestJoinTime.reset();
+                _needsBestCompatibleScan = false;
+                _hasUnresolvedEmptyBestCompatible = false;
+            }
             LOG_DEBUG("lfg", "ERASE QueueDataStore for: {} SUCCESS", guid.ToString());
         }
     }
@@ -108,6 +117,8 @@ namespace lfg
     {
         LOG_DEBUG("lfg", "JOINED AddQueueData: {}", guid.ToString());
         QueueDataStore[guid] = LfgQueueData(joinTime, dungeons, rolesMap);
+        _earliestJoinTime = _earliestJoinTime ? std::min(*_earliestJoinTime, joinTime) : joinTime;
+        _needsBestCompatibleScan = true;
         AddToQueue(guid);
     }
 
@@ -116,7 +127,15 @@ namespace lfg
         LOG_DEBUG("lfg", "LEFT RemoveQueueData: {}", guid.ToString());
         LfgQueueDataContainer::iterator it = QueueDataStore.find(guid);
         if (it != QueueDataStore.end())
+        {
             QueueDataStore.erase(it);
+            if (QueueDataStore.empty())
+            {
+                _earliestJoinTime.reset();
+                _needsBestCompatibleScan = false;
+                _hasUnresolvedEmptyBestCompatible = false;
+            }
+        }
     }
 
     void LFGQueue::UpdateWaitTimeAvg(int32 waitTime, uint32 dungeonId)
@@ -150,27 +169,50 @@ namespace lfg
     void LFGQueue::RemoveFromCompatibles(ObjectGuid guid)
     {
         LOG_DEBUG("lfg", "COMPATIBLES REMOVE for: {}", guid.ToString());
-        for (LfgCompatibleContainer::iterator it = CompatibleList.begin(); it != CompatibleList.end(); ++it)
-            if (it->hasGuid(guid))
-            {
-                LOG_DEBUG("lfg", "Removed Compatible: {}, because of: {}", it->toString(), guid.ToString());
-                it->clear(); // set to 0, this will be removed while iterating in FindNewGroups
-            }
-        for (LfgCompatibleContainer::iterator itr = CompatibleTempList.begin(); itr != CompatibleTempList.end(); )
+        for (Lfg5Guids& entry : CompatibleList)
         {
-            LfgCompatibleContainer::iterator it = itr++;
-            if (it->hasGuid(guid))
+            if (entry.hasGuid(guid))
             {
-                LOG_DEBUG("lfg", "Erased Temp Compatible: {}, because of: {}", it->toString(), guid.ToString());
-                CompatibleTempList.erase(it);
+                LOG_DEBUG("lfg", "Removed Compatible: {}, because of: {}", entry.toString(), guid.ToString());
+                entry.clear(); // set to 0, this will be compacted before/after scans
+                _hasEmptyCompatibles = true;
             }
         }
+
+        std::erase_if(CompatibleTempList, [guid](Lfg5Guids const& entry)
+        {
+            if (entry.hasGuid(guid))
+            {
+                LOG_DEBUG("lfg", "Erased Temp Compatible: {}, because of: {}", entry.toString(), guid.ToString());
+                return true;
+            }
+
+            return false;
+        });
     }
 
     void LFGQueue::AddToCompatibles(Lfg5Guids const& key)
     {
         LOG_DEBUG("lfg", "COMPATIBLES ADD: {}", key.toString());
         CompatibleTempList.push_back(key);
+    }
+
+    void LFGQueue::CompactCompatibles()
+    {
+        if (!_hasEmptyCompatibles)
+            return;
+
+        std::erase_if(CompatibleList, [](Lfg5Guids const& entry)
+        {
+            if (entry.empty())
+            {
+                LOG_DEBUG("lfg", "ERASE from CompatibleList");
+                return true;
+            }
+
+            return false;
+        });
+        _hasEmptyCompatibles = false;
     }
 
     uint8 LFGQueue::FindGroups()
@@ -187,8 +229,17 @@ namespace lfg
 
             FindNewGroups(newGuid);
 
-            CompatibleList.splice((pushCompatiblesToFront ? CompatibleList.begin() : CompatibleList.end()), CompatibleTempList);
-            CompatibleTempList.clear();
+            if (!CompatibleTempList.empty())
+            {
+                LfgCompatibleContainer::iterator insertPos =
+                    pushCompatiblesToFront ? CompatibleList.begin() : CompatibleList.end();
+                CompatibleList.insert(insertPos, std::make_move_iterator(CompatibleTempList.begin()),
+                    std::make_move_iterator(CompatibleTempList.end()));
+                CompatibleTempList.clear();
+                ++_compatiblesGeneration;
+                if (_hasUnresolvedEmptyBestCompatible)
+                    _needsBestCompatibleScan = true;
+            }
 
             return newGroupsProcessed; // pussywizard: only one per update, shouldn't be a problem
         }
@@ -204,18 +255,22 @@ namespace lfg
 
         LOG_DEBUG("lfg", "FIND NEW GROUPS for: {}", newGuid.ToString());
 
+        CompactCompatibles();
+
         // we have to take into account that FindNewGroups is called every X minutes if number of compatibles is low!
         // build set of already present compatibles for this guid
         std::set<Lfg5Guids> currentCompatibles;
-        for (Lfg5GuidsList::iterator it = CompatibleList.begin(); it != CompatibleList.end(); ++it)
-            if (it->hasGuid(newGuid))
+        for (Lfg5Guids& entry : CompatibleList)
+        {
+            if (entry.hasGuid(newGuid))
             {
                 // unset roles here so they are not copied, restore after insertion
-                LfgRolesMap* r = it->roles;
-                it->roles = nullptr;
-                currentCompatibles.insert(*it);
-                it->roles = r;
+                LfgRolesMap* r = entry.roles;
+                entry.roles = nullptr;
+                currentCompatibles.insert(entry);
+                entry.roles = r;
             }
+        }
 
         LfgCompatibility selfCompatibility = LFG_COMPATIBILITY_PENDING;
         if (currentCompatibles.empty())
@@ -225,18 +280,16 @@ namespace lfg
                 return selfCompatibility;
         }
 
-        for (Lfg5GuidsList::iterator it = CompatibleList.begin(); it != CompatibleList.end(); )
+        for (std::size_t i = 0; i < CompatibleList.size(); ++i)
         {
-            Lfg5GuidsList::iterator itr = it++;
-            if (itr->empty())
-            {
-                LOG_DEBUG("lfg", "ERASE from CompatibleList");
-                CompatibleList.erase(itr);
+            if (CompatibleList[i].empty())
                 continue;
-            }
-            LfgCompatibility compatibility = CheckCompatibility(*itr, newGuid, foundMask, foundCount, currentCompatibles);
+
+            LfgCompatibility compatibility =
+                CheckCompatibility(CompatibleList[i], newGuid, foundMask, foundCount, currentCompatibles);
             if (compatibility == LFG_COMPATIBLES_MATCH)
                 return LFG_COMPATIBLES_MATCH;
+
             if ((foundMask & 0x3FFF3FFF3FFF3FFF) == 0x3FFF3FFF3FFF3FFF) // each combination of dps+heal+tank already found 4 times
                 break;
         }
@@ -301,6 +354,7 @@ namespace lfg
             uint8 roleCheckResult = LFGMgr::CheckGroupRoles(roles);
             strGuids.addRoles(roles);
             itQueue->second.bestCompatible.clear(); // this may be left after a failed proposal (not cleared, because UpdateQueueTimers would try to generate it with every update)
+            _needsBestCompatibleScan = true;
             //UpdateBestCompatibleInQueue(itQueue, strGuids);
             AddToCompatibles(strGuids);
             if (roleCheckResult && roleCheckResult <= 15)
@@ -487,46 +541,93 @@ namespace lfg
             m_QueueStatusTimer += diff;
 
         LOG_DEBUG("lfg", "UPDATE UpdateQueueTimers");
-        for (Lfg5GuidsList::iterator it = CompatibleList.begin(); it != CompatibleList.end(); )
-        {
-            Lfg5GuidsList::iterator itr = it++;
-            if (itr->empty())
-            {
-                LOG_DEBUG("lfg", "UpdateQueueTimers ERASE compatible");
-                CompatibleList.erase(itr);
-            }
-        }
+        CompactCompatibles();
+
+        if (QueueDataStore.empty())
+            return;
 
         if (!sendQueueStatus)
         {
+            bool const checkTimeouts = _earliestJoinTime && (currTime - *_earliestJoinTime > 2 * HOUR);
+            bool const checkBestCompatible = _needsBestCompatibleScan ||
+                (_hasUnresolvedEmptyBestCompatible && _lastCheckedGeneration != _compatiblesGeneration);
+
+            if (!checkTimeouts && !checkBestCompatible)
+                return;
+
+            if (checkBestCompatible)
+            {
+                _needsBestCompatibleScan = false;
+                _lastCheckedGeneration = _compatiblesGeneration;
+            }
+
+            std::optional<time_t> nextEarliestJoinTime;
+            bool anyUnresolvedEmpty = false;
+
             for (LfgQueueDataContainer::iterator itQueue = QueueDataStore.begin(); itQueue != QueueDataStore.end(); )
             {
-                if (currTime - itQueue->second.joinTime > 2 * HOUR)
+                if (checkTimeouts && currTime - itQueue->second.joinTime > 2 * HOUR)
                 {
                     ObjectGuid guid = itQueue->first;
                     QueueDataStore.erase(itQueue++);
                     sLFGMgr->LeaveAllLfgQueues(guid, true);
                     continue;
                 }
-                if (itQueue->second.bestCompatible.empty())
+
+                if (checkTimeouts)
+                {
+                    nextEarliestJoinTime = nextEarliestJoinTime ?
+                        std::min(*nextEarliestJoinTime, itQueue->second.joinTime) : itQueue->second.joinTime;
+                }
+
+                if (checkBestCompatible && itQueue->second.bestCompatible.empty())
                 {
                     uint32 numOfCompatibles = FindBestCompatibleInQueue(itQueue);
-                    if (numOfCompatibles /*must be positive, because proposals don't delete QueueQueueData*/ && currTime - itQueue->second.lastRefreshTime >= 60 && numOfCompatibles < (5 - itQueue->second.bestCompatible.roles->size()) * 25)
+                    // must be positive, because proposals don't delete QueueDataStore
+                    if (numOfCompatibles && currTime - itQueue->second.lastRefreshTime >= 60 &&
+                        numOfCompatibles < (5 - itQueue->second.bestCompatible.roles->size()) * 25)
                     {
                         itQueue->second.lastRefreshTime = currTime;
                         AddToQueue(itQueue->first, false);
                     }
+
+                    if (itQueue->second.bestCompatible.empty())
+                        anyUnresolvedEmpty = true;
                 }
+
                 ++itQueue;
             }
+
+            if (checkTimeouts)
+                _earliestJoinTime = nextEarliestJoinTime;
+
+            if (checkBestCompatible)
+                _hasUnresolvedEmptyBestCompatible = anyUnresolvedEmpty;
+
             return;
         }
+
+        bool const checkBestCompatible = _needsBestCompatibleScan ||
+            (_hasUnresolvedEmptyBestCompatible && _lastCheckedGeneration != _compatiblesGeneration);
+        if (checkBestCompatible)
+        {
+            _needsBestCompatibleScan = false;
+            _lastCheckedGeneration = _compatiblesGeneration;
+        }
+
+        bool anyUnresolvedEmpty = false;
 
         // LOG_TRACE("lfg", "Updating queue timers...");
         for (LfgQueueDataContainer::iterator itQueue = QueueDataStore.begin(); itQueue != QueueDataStore.end(); ++itQueue)
         {
             LfgQueueData& queueinfo = itQueue->second;
             uint32 dungeonId = (*queueinfo.dungeons.begin());
+            if (!sLFGMgr->IsLfgGroup(itQueue->first) && !queueinfo.roles.empty())
+            {
+                LfgDungeonSet const& selectedDungeons = sLFGMgr->GetSelectedDungeons(queueinfo.roles.begin()->first);
+                if (!selectedDungeons.empty())
+                    dungeonId = *selectedDungeons.begin();
+            }
             uint32 queuedTime = uint32(currTime - queueinfo.joinTime);
             uint8 role = PLAYER_ROLE_NONE;
             int32 waitTime = -1;
@@ -558,10 +659,12 @@ namespace lfg
                     break;
             }
 
-            if (queueinfo.bestCompatible.empty())
+            if (checkBestCompatible && queueinfo.bestCompatible.empty())
             {
                 LOG_DEBUG("lfg", "found empty bestCompatible");
                 FindBestCompatibleInQueue(itQueue);
+                if (queueinfo.bestCompatible.empty())
+                    anyUnresolvedEmpty = true;
             }
 
             LfgQueueStatusData queueData(dungeonId, waitTime, wtAvg, wtTank, wtHealer, wtDps, queuedTime, queueinfo.tanks, queueinfo.healers, queueinfo.dps);
@@ -571,11 +674,15 @@ namespace lfg
                 LFGMgr::SendLfgQueueStatus(pguid, queueData);
             }
         }
+
+        if (checkBestCompatible)
+            _hasUnresolvedEmptyBestCompatible = anyUnresolvedEmpty;
     }
 
     time_t LFGQueue::GetJoinTime(ObjectGuid guid)
     {
-        return QueueDataStore[guid].joinTime;
+        LfgQueueDataContainer::const_iterator itr = QueueDataStore.find(guid);
+        return itr != QueueDataStore.end() ? itr->second.joinTime : time_t(GameTime::GetGameTime().count());
     }
 
     uint32 LFGQueue::FindBestCompatibleInQueue(LfgQueueDataContainer::iterator itrQueue)
