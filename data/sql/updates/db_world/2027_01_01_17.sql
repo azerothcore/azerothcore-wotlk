@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_16 -> 2027_01_01_17
 -- Summons that are skipped while the creature is there, the Zol'Maz Gate and the water wells
 DELETE FROM `event_scripts` WHERE `id` IN (466, 467, 468, 747, 3839, 10554, 11206, 15014, 16103, 18014, 18940, 19410, 20723, 21997);
 
