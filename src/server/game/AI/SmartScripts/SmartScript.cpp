@@ -1233,9 +1233,17 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_CALL_KILLEDMONSTER:
         {
+            auto const giveCredit = [&e](Player* player)
+            {
+                if (e.action.killedMonster.onlyPlayer)
+                    player->KilledMonsterCredit(e.action.killedMonster.creature);
+                else
+                    player->RewardPlayerAndGroupAtEvent(e.action.killedMonster.creature, player);
+            };
+
             if (trigger && IsPlayer(unit))
             {
-                unit->ToPlayer()->RewardPlayerAndGroupAtEvent(e.action.killedMonster.creature, unit);
+                giveCredit(unit->ToPlayer());
                 LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_CALL_KILLEDMONSTER: (trigger == true) Player {}, Killcredit: {}",
                           unit->GetGUID().ToString(), e.action.killedMonster.creature);
             }
@@ -1246,7 +1254,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 
                 if (Player* player = me->GetLootRecipient())
                 {
-                    player->RewardPlayerAndGroupAtEvent(e.action.killedMonster.creature, player);
+                    giveCredit(player);
                     LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_CALL_KILLEDMONSTER: Player {}, Killcredit: {}",
                               player->GetGUID().ToString(), e.action.killedMonster.creature);
                 }
@@ -1262,7 +1270,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     if (!player)
                         continue;
 
-                    player->RewardPlayerAndGroupAtEvent(e.action.killedMonster.creature, player);
+                    giveCredit(player);
                     LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_CALL_KILLEDMONSTER: Player {}, Killcredit: {}",
                               target->GetGUID().ToString(), e.action.killedMonster.creature);
                 }

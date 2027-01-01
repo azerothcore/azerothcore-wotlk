@@ -1827,7 +1827,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
 
             return IsSAIBoolValid(e, e.action.summonCreature.attackInvoker);
         case SMART_ACTION_CALL_KILLEDMONSTER:
-            if (!IsCreatureValid(e, e.action.killedMonster.creature))
+            if (!IsCreatureValid(e, e.action.killedMonster.creature) || !IsSAIBoolValid(e, e.action.killedMonster.onlyPlayer))
                 return false;
             break;
         case SMART_ACTION_UPDATE_TEMPLATE:

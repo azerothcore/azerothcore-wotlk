@@ -579,7 +579,7 @@ enum SMART_ACTION
     SMART_ACTION_RANDOM_PHASE                       = 30,     // PhaseId1, PhaseId2, PhaseId3...
     SMART_ACTION_RANDOM_PHASE_RANGE                 = 31,     // PhaseMin, PhaseMax
     SMART_ACTION_RESET_GOBJECT                      = 32,     //
-    SMART_ACTION_CALL_KILLEDMONSTER                 = 33,     // CreatureId,
+    SMART_ACTION_CALL_KILLEDMONSTER                 = 33,     // CreatureId, onlyPlayer (0/1) - don't credit the group of the player
     SMART_ACTION_SET_INST_DATA                      = 34,     // Field, Data
     SMART_ACTION_SET_INST_DATA64                    = 35,     // Field,
     SMART_ACTION_UPDATE_TEMPLATE                    = 36,     // Entry, UpdateLevel
@@ -949,6 +949,7 @@ struct SmartAction
         struct
         {
             uint32 creature;
+            SAIBool onlyPlayer;
         } killedMonster;
 
         struct
