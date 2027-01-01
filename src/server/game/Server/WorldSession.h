@@ -73,7 +73,9 @@ struct DeclinedName;
 struct ItemTemplate;
 struct MovementInfo;
 struct TradeStatusInfo;
+enum Difficulty : uint8;
 enum InventoryResult : uint8;
+enum Opcodes : uint16;
 
 namespace lfg
 {
