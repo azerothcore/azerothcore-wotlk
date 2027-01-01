@@ -85,11 +85,6 @@ jobs:
               CXX: g++-15
             # The only gcc build of the unit tests, too slow to run on PRs
             testing: true
-          - os: ubuntu-26.04
-            compiler:
-              CC: clang-21
-              CXX: clang++-21
-            testing: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 230
     name: ${{ matrix.os }}-${{ matrix.compiler.CC }}-nopch
@@ -102,6 +97,25 @@ jobs:
           CXX: ${{ matrix.compiler.CXX }}
           pch: false
           testing: ${{ matrix.testing && github.event_name != 'pull_request' }}
+
+  # PRs get clang-21 from the pch build. With the run-build label they also get
+  # this one, from the next push on.
+  build-clang-21:
+    name: ubuntu-26.04-clang-21-nopch
+    runs-on: ubuntu-26.04
+    timeout-minutes: 230
+    if: |
+      github.repository == 'azerothcore/azerothcore-wotlk'
+      && !github.event.pull_request.draft
+      && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-build'))
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/linux-build
+        with:
+          CC: clang-21
+          CXX: clang++-21
+          pch: false
+          testing: false
 
   e2e:
     name: e2e ${{ inputs.scope || 'full' }}

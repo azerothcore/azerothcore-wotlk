@@ -21,7 +21,8 @@ The report is pasted into the PR, so the review must be pinned to a commit: unco
   review before asking for review or merge; that starts the core builds, plus the modules build and
   codestyle checks whose paths the diff touches. Dashboard CI, also limited to its own paths, waits
   for the next push. Windows, macOS, tools and Docker builds need the `run-build` label and start
-  only on a push or on adding the label once the PR is ready.
+  only on a push or on adding the label once the PR is ready. The clang-21 nopch build needs that
+  label too and starts from the next push. PRs that only touch `data/sql/` skip the pch builds.
 
 ## PR description
 

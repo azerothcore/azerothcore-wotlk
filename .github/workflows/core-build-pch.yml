@@ -22,6 +22,8 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/FUNDING.yml'
       - '.github/labeler.yml'
+      # nopch-build still imports the SQL and starts the servers with it
+      - 'data/sql/**'
 
 concurrency:
   # One concurrency group per workflow + ref.
