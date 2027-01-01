@@ -18,9 +18,9 @@
 #include "CreatureScript.h"
 #include "LootStore.h"
 #include "ScriptedCreature.h"
+#include "SpellMgr.h"
 #include "TaskScheduler.h"
 #include "gruuls_lair.h"
-#include "SpellMgr.h"
 
 enum HighKingMaulgar
 {

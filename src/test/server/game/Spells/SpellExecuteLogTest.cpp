@@ -323,11 +323,11 @@ protected:
 
         for (uint32 lootId : _addedSpellLoots)
         {
-            auto it = LootTemplates_Spell.m_LootTemplates.find(lootId);
-            if (it != LootTemplates_Spell.m_LootTemplates.end())
+            auto it = LootTemplates_Spell._lootTemplates.find(lootId);
+            if (it != LootTemplates_Spell._lootTemplates.end())
             {
                 delete it->second;
-                LootTemplates_Spell.m_LootTemplates.erase(it);
+                LootTemplates_Spell._lootTemplates.erase(it);
             }
         }
         _addedSpellLoots.clear();
@@ -350,7 +350,7 @@ protected:
             lootTemplate->AddEntry(storeItem);
         }
 
-        LootTemplates_Spell.m_LootTemplates[spellId] = lootTemplate;
+        LootTemplates_Spell._lootTemplates[spellId] = lootTemplate;
         _addedSpellLoots.push_back(spellId);
     }
 

@@ -34,7 +34,7 @@ class LootStore
 {
 public:
     explicit LootStore(char const* name, char const* entryName, bool ratesAllowed)
-        : m_name(name), m_entryName(entryName), m_ratesAllowed(ratesAllowed) {}
+        : _name(name), _entryName(entryName), _ratesAllowed(ratesAllowed) {}
 
     virtual ~LootStore() { Clear(); }
 
@@ -46,18 +46,22 @@ public:
     void ReportUnusedIds(LootIdSet const& ids_set) const;
     void ReportNonExistingId(uint32 lootId) const;
     void ReportNonExistingId(uint32 lootId, char const* ownerType, uint32 ownerId) const;
-    void ReportInvalidCount(uint32 lootId, char const* ownerType, uint32 ownerId, uint32 itemId, uint8 minCount, uint8 maxCount) const;
+    void ReportInvalidCount(uint32 lootId, char const* ownerType, uint32 ownerId, uint32 itemId,
+        uint8 minCount, uint8 maxCount) const;
 
-    [[nodiscard]] bool HaveLootFor(uint32 loot_id) const { return m_LootTemplates.find(loot_id) != m_LootTemplates.end(); }
+    [[nodiscard]] bool HaveLootFor(uint32 loot_id) const
+    {
+        return _lootTemplates.find(loot_id) != _lootTemplates.end();
+    }
     [[nodiscard]] bool HaveQuestLootFor(uint32 loot_id) const;
     bool HaveQuestLootForPlayer(uint32 loot_id, Player const* player) const;
 
     [[nodiscard]] LootTemplate const* GetLootFor(uint32 loot_id) const;
     [[nodiscard]] LootTemplate* GetLootForConditionFill(uint32 loot_id) const;
 
-    [[nodiscard]] char const* GetName() const { return m_name; }
-    [[nodiscard]] char const* GetEntryName() const { return m_entryName; }
-    [[nodiscard]] bool IsRatesAllowed() const { return m_ratesAllowed; }
+    [[nodiscard]] char const* GetName() const { return _name; }
+    [[nodiscard]] char const* GetEntryName() const { return _entryName; }
+    [[nodiscard]] bool IsRatesAllowed() const { return _ratesAllowed; }
 
     friend class LootTemplateCollectItemIdsTest;
     friend class LootQuestReferenceTest;
@@ -67,15 +71,15 @@ protected:
     uint32 LoadLootTable();
     void Clear();
 private:
-    LootTemplateMap m_LootTemplates;
-    char const* m_name;
-    char const* m_entryName;
-    bool m_ratesAllowed;
+    LootTemplateMap _lootTemplates;
+    char const* _name;
+    char const* _entryName;
+    bool _ratesAllowed;
 };
 
 class LootTemplate
 {
-    class LootGroup;                                       // A set of loot definitions for items (refs are not allowed inside)
+    class LootGroup;                        // A set of loot definitions for items (refs are not allowed inside)
     typedef std::vector<LootGroup*> LootGroups;
 
 public:
@@ -112,8 +116,8 @@ private:
                                        std::set<LootTemplate const*>& visited);
     void CollectItemIds(std::set<uint32>& itemIds, std::set<LootTemplate const*>& visited) const;
 
-    LootStoreItemList Entries;                          // not grouped only
-    LootGroups        Groups;                           // groups have own (optimised) processing, grouped entries go there
+    LootStoreItemList _entries;             // not grouped only
+    LootGroups        _groups;              // groups have own (optimised) processing, grouped entries go there
 
     // Objects of this class must never be copied, we are storing pointers in container
     LootTemplate(LootTemplate const&);
