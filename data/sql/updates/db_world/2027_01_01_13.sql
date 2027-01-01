@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_12 -> 2027_01_01_13
 -- Correct Korean translations that drop or shift the arguments the core passes, by entry and locale.
 -- 496 koKR: Remove-item output has 3 of 6 values in a different order, so the item ID is shown as the player.
 UPDATE `acore_string_locale`

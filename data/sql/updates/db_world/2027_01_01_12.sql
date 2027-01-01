@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_11 -> 2027_01_01_12
 -- Correct German translations that drop or shift the arguments the core passes, by entry and locale.
 -- 101 deDE: .gps position output drops the map navigation mesh availability flag.
 UPDATE `acore_string_locale`

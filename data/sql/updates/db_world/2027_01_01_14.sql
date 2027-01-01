@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_13 -> 2027_01_01_14
 -- Correct Chinese translations that drop or shift the arguments the core passes, by entry and locale.
 -- 130 zhCN: Faction change output stops after flags and drops npcflag and dyflag.
 UPDATE `acore_string_locale`
