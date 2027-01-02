@@ -4406,7 +4406,7 @@ bool Spell::_cast(bool skipCheck)
                         // Spell will be casted at completing the trade. Silently ignore at this place
                         my_trade->SetSpell(m_spellInfo->Id, m_CastItem);
                         SendCastResult(SPELL_FAILED_DONT_REPORT);
-                        SendInterrupted(0);
+                        SendInterrupted(SPELL_FAILED_DONT_REPORT, true);
 
                         finish(false);
                         SetExecutedCurrently(false);

@@ -21,12 +21,14 @@
 #include "Language.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
+#include "ObjectDefines.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
 #include "Spell.h"
+#include "SpellDefines.h"
 #include "SpellMgr.h"
 #include "TC9Sidecar.h"
 #include "World.h"
@@ -302,7 +304,8 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
     my_trade->SetAccepted(true);
 
     TradeStatusInfo info;
-    if (!_player->IsWithinDistInMap(trader, TRADE_DISTANCE, false))
+    // Match the client's 3D center-to-center trade range.
+    if (!_player->IsWithinDistInMap(trader, TRADE_DISTANCE, true, false, false))
     {
         info.Status = TRADE_STATUS_TARGET_TO_FAR;
         SendTradeStatus(info);
@@ -395,6 +398,10 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
         Spell* his_spell = nullptr;
         SpellCastTargets his_targets;
 
+        // Report cast errors if a staged trade spell fails its final check.
+        constexpr TriggerCastFlags tradeSpellFlags =
+            TriggerCastFlags(TRIGGERED_FULL_MASK & ~TRIGGERED_DONT_REPORT_CAST_ERROR);
+
         // not accept if spell can't be casted now (cheating)
         if (uint32 my_spell_id = my_trade->GetSpell())
         {
@@ -411,15 +418,17 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
                 return;
             }
 
-            my_spell = new Spell(_player, spellInfo, TRIGGERED_FULL_MASK);
+            my_spell = new Spell(_player, spellInfo, tradeSpellFlags);
             my_spell->m_CastItem = castItem;
             my_targets.SetTradeItemTarget(_player);
             my_spell->m_targets = my_targets;
 
-            SpellCastResult res = my_spell->CheckCast(true);
+            uint32 param1 = 0;
+            uint32 param2 = 0;
+            SpellCastResult res = my_spell->CheckCast(true, &param1, &param2);
             if (res != SPELL_CAST_OK)
             {
-                my_spell->SendCastResult(res);
+                my_spell->SendCastResult(res, &param1, &param2);
 
                 clearAcceptTradeMode(my_trade, his_trade);
                 clearAcceptTradeMode(myItems, hisItems);
@@ -446,15 +455,17 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
                 return;
             }
 
-            his_spell = new Spell(trader, spellInfo, TRIGGERED_FULL_MASK);
+            his_spell = new Spell(trader, spellInfo, tradeSpellFlags);
             his_spell->m_CastItem = castItem;
             his_targets.SetTradeItemTarget(trader);
             his_spell->m_targets = his_targets;
 
-            SpellCastResult res = his_spell->CheckCast(true);
+            uint32 param1 = 0;
+            uint32 param2 = 0;
+            SpellCastResult res = his_spell->CheckCast(true, &param1, &param2);
             if (res != SPELL_CAST_OK)
             {
-                his_spell->SendCastResult(res);
+                his_spell->SendCastResult(res, &param1, &param2);
 
                 clearAcceptTradeMode(my_trade, his_trade);
                 clearAcceptTradeMode(myItems, hisItems);
@@ -880,7 +891,8 @@ void WorldSession::HandleInitiateTradeOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    if (!pOther->IsWithinDistInMap(_player, TRADE_DISTANCE, false))
+    // Match the client's 3D center-to-center trade range.
+    if (!pOther->IsWithinDistInMap(_player, TRADE_DISTANCE, true, false, false))
     {
         info.Status = TRADE_STATUS_TARGET_TO_FAR;
         SendTradeStatus(info);
