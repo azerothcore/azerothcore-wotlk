@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <list>
 #include <map>
+#include <string>
 #include <sys/stat.h>
 #include <vector>
 
@@ -58,7 +59,7 @@ typedef struct
 std::vector<map_id> map_ids;
 uint32 map_count;
 char output_path[128] = ".";
-char input_path[1024] = ".";
+std::string input_path = ".";
 bool hasInputPathParam = false;
 bool preciseVectorData = false;
 std::unordered_map<std::string, WMODoodadData> WmoDoodads;
@@ -235,31 +236,25 @@ void ParsMapFiles()
 void getGamePath()
 {
 #ifdef _WIN32
-    strcpy(input_path, "Data\\");
+    input_path = "Data\\";
 #else
-    strcpy(input_path, "Data/");
+    input_path = "Data/";
 #endif
 }
 
-bool scan_patches(char* scanmatch, std::vector<std::string>& pArchiveNames)
+bool scan_patches(std::string const& scanmatch, std::vector<std::string>& pArchiveNames)
 {
-    int i;
-    char path[512];
-
-    for (i = 1; i <= 99; i++)
+    for (int i = 1; i <= 99; i++)
     {
+        std::string path = scanmatch;
         if (i != 1)
-        {
-            sprintf(path, "%s-%d.MPQ", scanmatch, i);
-        }
-        else
-        {
-            sprintf(path, "%s.MPQ", scanmatch);
-        }
+            path += "-" + std::to_string(i);
+
+        path += ".MPQ";
 #ifdef __linux__
-        if (FILE* h = fopen64(path, "rb"))
+        if (FILE* h = fopen64(path.c_str(), "rb"))
 #else
-        if (FILE* h = fopen(path, "rb"))
+        if (FILE* h = fopen(path.c_str(), "rb"))
 #endif
         {
             fclose(h);
@@ -276,9 +271,8 @@ bool fillArchiveNameVector(std::vector<std::string>& pArchiveNames)
     if (!hasInputPathParam)
         getGamePath();
 
-    printf("\nGame path: %s\n", input_path);
+    printf("\nGame path: %s\n", input_path.c_str());
 
-    char path[512];
     string in_path(input_path);
     std::vector<std::string> locales, searchLocales;
 
@@ -326,13 +320,7 @@ bool fillArchiveNameVector(std::vector<std::string>& pArchiveNames)
 
     // now, scan for the patch levels in the core dir
     printf("Scanning patch levels from data directory.\n");
-    int ret = snprintf(path, 512, "%spatch", input_path);
-    if (ret < 0)
-    {
-        printf("Error when formatting string");
-        return false;
-    }
-    if (!scan_patches(path, pArchiveNames))
+    if (!scan_patches(input_path + "patch", pArchiveNames))
         return (false);
 
     // now, scan for the patch levels in locale dirs
@@ -341,13 +329,7 @@ bool fillArchiveNameVector(std::vector<std::string>& pArchiveNames)
     for (auto & locale : locales)
     {
         printf("Locale: %s\n", locale.c_str());
-        int ret2 = snprintf(path, 512, "%s%s/patch-%s", input_path, locale.c_str(), locale.c_str());
-        if (ret2 < 0)
-        {
-            printf("Error when formatting string");
-            return false;
-        }
-        if (scan_patches(path, pArchiveNames))
+        if (scan_patches(input_path + locale + "/patch-" + locale, pArchiveNames))
             foundOne = true;
     }
 
@@ -379,9 +361,10 @@ bool processArgv(int argc, char** argv, char const* versionString)
             if ((i + 1) < argc)
             {
                 hasInputPathParam = true;
-                strcpy(input_path, argv[i + 1]);
-                if (input_path[strlen(input_path) - 1] != '\\' && input_path[strlen(input_path) - 1] != '/')
-                    strcat(input_path, "/");
+                input_path = argv[i + 1];
+                if (!input_path.ends_with('\\') && !input_path.ends_with('/'))
+                    input_path += '/';
+
                 ++i;
             }
             else
@@ -470,7 +453,7 @@ int main(int argc, char** argv)
 
     if (gOpenArchives.empty())
     {
-        printf("FATAL ERROR: None MPQ archive found by path '%s'. Use -d option with proper path.\n", input_path);
+        printf("FATAL ERROR: None MPQ archive found by path '%s'. Use -d option with proper path.\n", input_path.c_str());
         return 1;
     }
 
