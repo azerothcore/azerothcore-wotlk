@@ -57,6 +57,7 @@
 #include "Vehicle.h"
 #include "World.h"
 #include "WorldConfig.h"
+#include <algorithm>
 #include <array>
 #include <boost/regex.hpp>
 #include <cstddef>
@@ -9476,13 +9477,29 @@ std::unordered_set<uint32> ObjectMgr::GetCreatureEntriesWithQuestGiverSpawn() co
         SpawnGroupRollData const* roll = GetSpawnGroupRollData(data.spawnGroupId, SPAWN_TYPE_CREATURE);
         if (roll && !roll->entries.empty())
         {
+            uint32 members = 0;
+            auto range = GetSpawnDataForGroup(data.spawnGroupId);
+            for (auto itr = range.first; itr != range.second; ++itr)
+                if (itr->second->type == SPAWN_TYPE_CREATURE)
+                    ++members;
+
+            uint32 minimum = 0;
             for (SpawnGroupEntryLimit const& limit : roll->entries)
-                creatureEntries.insert(limit.entry);
+                minimum += limit.minCount;
+
+            // Minimums are filled first: once they take every member, an entry without one is never picked
+            for (SpawnGroupEntryLimit const& limit : roll->entries)
+                if (limit.minCount || minimum < members)
+                    creatureEntries.insert(limit.entry);
         }
         else if (SpawnEntryList const* choices = GetSpawnEntries(SPAWN_TYPE_CREATURE, spawnId))
         {
+            // An entry at weight 0 is never picked, unless all are: then they roll at equal odds
+            bool const hasWeight = std::any_of(choices->begin(), choices->end(),
+                [](SpawnEntryChoice const& choice) { return choice.probability > 0.0f; });
             for (SpawnEntryChoice const& choice : *choices)
-                creatureEntries.insert(choice.entry);
+                if (!hasWeight || choice.probability > 0.0f)
+                    creatureEntries.insert(choice.entry);
         }
         else
             creatureEntries.insert(data.id);
