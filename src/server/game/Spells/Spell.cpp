@@ -4253,19 +4253,18 @@ void Spell::cancel(bool bySelf)
 
             break;
         case SPELL_STATE_CASTING:
+            for (std::list<TargetInfo>::const_iterator ihit = m_UniqueTargetInfo.begin(); ihit != m_UniqueTargetInfo.end(); ++ihit)
+                if ((*ihit).missCondition == SPELL_MISS_NONE)
+                    if (Unit* unit = m_caster->GetGUID() == ihit->targetGUID ? unitCaster : ObjectAccessor::GetUnit(*m_caster, ihit->targetGUID))
+                        unit->RemoveOwnedAura(m_spellInfo->Id, m_originalCasterGUID, 0, AURA_REMOVE_BY_CANCEL);
+
+            if (unitCaster && unitCaster->IsPlayer() && m_spellInfo->IsCooldownStartedOnEvent())
+                unitCaster->ToPlayer()->GetSpellHistory()->ResetCooldown(m_spellInfo->Id, true);
+
+            SendChannelUpdate(0);
+            // ending the own channel is no failed cast for the client
             if (!bySelf)
-            {
-                for (std::list<TargetInfo>::const_iterator ihit = m_UniqueTargetInfo.begin(); ihit != m_UniqueTargetInfo.end(); ++ihit)
-                    if ((*ihit).missCondition == SPELL_MISS_NONE)
-                        if (Unit* unit = m_caster->GetGUID() == ihit->targetGUID ? unitCaster : ObjectAccessor::GetUnit(*m_caster, ihit->targetGUID))
-                            unit->RemoveOwnedAura(m_spellInfo->Id, m_originalCasterGUID, 0, AURA_REMOVE_BY_CANCEL);
-
-                if (unitCaster && unitCaster->IsPlayer() && m_spellInfo->IsCooldownStartedOnEvent())
-                    unitCaster->ToPlayer()->GetSpellHistory()->ResetCooldown(m_spellInfo->Id, true);
-
-                SendChannelUpdate(0);
                 SendInterrupted(SPELL_FAILED_INTERRUPTED);
-            }
 
             if (unitCaster && unitCaster->IsPlayer() && unitCaster->ToPlayer()->NeedSendSpectatorData())
                 ArenaSpectator::SendCommand_Spell(unitCaster->FindMap(), unitCaster->GetGUID(), "SPE", m_spellInfo->Id, bySelf ? 99998 : 99999);
@@ -4284,12 +4283,9 @@ void Spell::cancel(bool bySelf)
     if (m_selfContainer && *m_selfContainer == this)
         *m_selfContainer = nullptr;
 
-    // Do not remove current far sight object (already done in Spell::EffectAddFarsight) to prevent from reset viewpoint to player
-    if (!(bySelf && m_spellInfo->HasEffect(SPELL_EFFECT_ADD_FARSIGHT)))
-    {
-        if (unitCaster)
-            unitCaster->RemoveDynObject(m_spellInfo->Id);
-    }
+    // Keep the active far sight object while a same-spell recast is preparing
+    if (!_keepFarSightDynObject && unitCaster)
+        unitCaster->RemoveDynObject(m_spellInfo->Id);
 
     if (m_spellInfo->IsChanneled()) // if not channeled then the object for the current cast wasn't summoned yet
     {
@@ -5141,6 +5137,9 @@ void Spell::finish(bool ok)
     }
     else
     {
+        if (m_selfContainer && !_keepFarSightDynObject && m_spellInfo->HasEffect(SPELL_EFFECT_ADD_FARSIGHT))
+            unitCaster->RemoveDynObject(m_spellInfo->Id);
+
         if (unitCaster->IsPlayer())
         {
             // Xinef: Restore spell mods in case of fail cast

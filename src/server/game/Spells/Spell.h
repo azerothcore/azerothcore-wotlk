@@ -898,6 +898,7 @@ public:
     [[nodiscard]] bool DropsGlobalCooldownOnFail() const;
 
     uint32 _castResultParam = 0;    // first extra value of a cast result that a script returns
+    bool _keepFarSightDynObject = false; // keep active far sight object while a same-spell recast is preparing
     bool _fromController = false;
     bool _petCastFailedSent = false;
     SystemTimePoint _globalCooldownEnd; // of the global cooldown this spell started
