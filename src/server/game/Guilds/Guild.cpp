@@ -2829,6 +2829,18 @@ bool Guild::MemberHasTabRights(ObjectGuid guid, uint8 tabId, uint32 rights) cons
     return _MemberHasTabRights(guid, tabId, rights);
 }
 
+Optional<uint32> Guild::GetMemberRemainingRepairMoney(ObjectGuid guid) const
+{
+    Member const* member = GetMember(guid);
+    if (!member)
+        return {};
+
+    if (member->GetRankId() != GR_GUILDMASTER && !(_GetRankRights(member->GetRankId()) & GR_RIGHT_WITHDRAW_REPAIR))
+        return {};
+
+    return uint32(_GetMemberRemainingMoney(*member));
+}
+
 // Add new event log record
 inline void Guild::_LogEvent(GuildEventLogTypes eventType, ObjectGuid playerGuid1, ObjectGuid playerGuid2, uint8 newRank)
 {
