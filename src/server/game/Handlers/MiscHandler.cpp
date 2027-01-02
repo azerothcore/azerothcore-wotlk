@@ -743,8 +743,7 @@ void WorldSession::HandleResurrectResponseOpcode(WorldPacket& recv_data)
     recv_data >> guid;
     recv_data >> status;
 
-    // Xinef: Prevent resurrect with prevent resurrection aura
-    if (GetPlayer()->IsAlive() || GetPlayer()->HasPreventResurectionAura())
+    if (GetPlayer()->IsAlive())
         return;
 
     if (status == 0)
@@ -756,9 +755,13 @@ void WorldSession::HandleResurrectResponseOpcode(WorldPacket& recv_data)
     if (!GetPlayer()->isResurrectRequestedBy(guid))
         return;
 
-    if (GetPlayer()->HasResurrectRequestTimer() && !GetPlayer()->InArena() && GetPlayer()->HasCorpseReclaimDelay())
+    // Clear the pending offer so later resurrections still work, and notify the client of the refusal.
+    if (GetPlayer()->HasPreventResurectionAura() ||
+        (GetPlayer()->HasResurrectRequestTimer() && !GetPlayer()->InArena() && GetPlayer()->HasCorpseReclaimDelay()))
     {
         GetPlayer()->clearResurrectRequestData();
+        WorldPacket data(SMSG_RESURRECT_FAILED, 0);
+        SendPacket(&data);
         return;
     }
 

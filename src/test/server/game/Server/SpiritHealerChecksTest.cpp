@@ -21,29 +21,65 @@
 #include "Corpse.h"
 #include "CreatureAI.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "GameTime.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "PlayerMovementMgr.h"
 #include "ScriptDefines/AllBattlegroundScript.h"
 #include "ScriptDefines/PlayerScript.h"
+#include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
+#include "SpellAuraDefines.h"
+#include "SpellInfo.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "SpellInfoTestHelper.h"
 #include <algorithm>
+#include <cstddef>
+#include <memory>
 #include <vector>
 
 namespace
 {
 constexpr uint32 TEST_BG_INSTANCE_ID = 9876;
 constexpr uint32 TEST_SELF_RES_SPELL_ID = 20758;
+constexpr uint32 TEST_PREVENT_RES_SPELL_ID = 72351;
 constexpr uint32 TEST_SPIRIT_GUIDE_ENTRY = 31842;
 constexpr uint32 TEST_SPIRIT_HEALER_ENTRY = 6491;
 constexpr uint32 TEST_MODEL_ID = 98765;
 constexpr uint32 TEST_DISPLAY_ID = 98765;
+
+class ResurrectFailedCapture : public ServerScript
+{
+public:
+    ResurrectFailedCapture() : ServerScript("SpiritHealerChecksResurrectFailedCapture", { SERVERHOOK_ON_PACKET_SENT })
+    {
+    }
+
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (session != Session || packet.GetOpcode() != SMSG_RESURRECT_FAILED)
+            return;
+
+        PacketSizes.push_back(packet.size());
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new ResurrectFailedCapture();
+    }
+
+    inline static ResurrectFailedCapture* Instance = nullptr;
+    inline static WorldSession const* Session = nullptr;
+    inline static std::vector<std::size_t> PacketSizes;
+};
 
 class ResurrectTracker : public PlayerScript
 {
@@ -152,6 +188,7 @@ protected:
 
         ScriptRegistry<AllBattlegroundScript>::InitEnabledHooksIfNeeded(ALLBATTLEGROUNDHOOK_END);
         ResurrectTracker::EnsureRegistered();
+        ResurrectFailedCapture::EnsureRegistered();
 
         auto* modelData = new CreatureModelDataEntry{};
         modelData->Id = TEST_MODEL_ID;
@@ -198,18 +235,25 @@ protected:
 
         ResurrectTracker::ResurrectedPlayers.clear();
         ResurrectTracker::Tracking = true;
+        ResurrectFailedCapture::PacketSizes.clear();
+        ResurrectFailedCapture::Session = Actor->GetSession();
     }
 
     void TearDown() override
     {
+        ResurrectFailedCapture::Session = nullptr;
+        ResurrectFailedCapture::PacketSizes.clear();
         ResurrectTracker::Tracking = false;
         ResurrectTracker::ResurrectedPlayers.clear();
 
         if (Actor)
         {
+            Actor->RemoveAllAuras();
             Actor->SetBattlegroundId(0, BATTLEGROUND_TYPE_NONE, 0, false, false, TEAM_NEUTRAL);
             ObjectAccessor::RemoveObject<Player>(Actor);
         }
+
+        _preventResurrectSpell.reset();
 
         if (Bg)
         {
@@ -287,11 +331,28 @@ protected:
         player->GetSession()->HandleResurrectResponseOpcode(pkt);
     }
 
+    void ApplyPreventResurrectionAura()
+    {
+        _preventResurrectDuration.Duration[0] = -1;
+        _preventResurrectDuration.Duration[1] = -1;
+        _preventResurrectDuration.Duration[2] = -1;
+        _preventResurrectSpell = SpellInfoBuilder()
+            .WithId(TEST_PREVENT_RES_SPELL_ID)
+            .WithAttributesEx3(SPELL_ATTR3_ALLOW_AURA_WHILE_DEAD)
+            .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_PREVENT_RESURRECTION)
+            .BuildUnique();
+        _preventResurrectSpell->DurationEntry = &_preventResurrectDuration;
+        ASSERT_NE(Actor->AddAura(_preventResurrectSpell.get(), 0x1, Actor), nullptr);
+        ASSERT_TRUE(Actor->HasPreventResurectionAura());
+    }
+
     TestPlayer* Actor = nullptr;
     InspectableBattleground* Bg = nullptr;
 
 private:
     std::vector<TestSpiritNpc*> _npcs;
+    SpellDurationEntry _preventResurrectDuration{};
+    std::unique_ptr<SpellInfo> _preventResurrectSpell;
 };
 }
 
@@ -469,6 +530,8 @@ TEST_F(SpiritHealerChecksTest, ResurrectResponseRejectsEarlyAcceptDuringCorpseDe
     EXPECT_TRUE(ResurrectTracker::ResurrectedPlayers.empty());
     EXPECT_FALSE(Actor->GetMovementMgr().IsBeingTeleported());
     EXPECT_FALSE(Actor->isResurrectRequested());
+    ASSERT_EQ(ResurrectFailedCapture::PacketSizes.size(), 1u);
+    EXPECT_EQ(ResurrectFailedCapture::PacketSizes[0], 0u);
 }
 
 TEST_F(SpiritHealerChecksTest, ResurrectResponseAllowsAcceptWhenDelayIsZero)
@@ -512,6 +575,42 @@ TEST_F(SpiritHealerChecksTest, ResurrectResponseAllowsAcceptInArenaDuringCorpseD
     SendResurrectResponse(Actor, casterGuid, 1);
 
     EXPECT_TRUE(Actor->GetMovementMgr().IsBeingTeleported() || !ResurrectTracker::ResurrectedPlayers.empty());
+}
+
+TEST_F(SpiritHealerChecksTest, ResurrectResponseDeclineClearsOfferDuringPreventResurrection)
+{
+    MakeUnreleasedDead();
+    ObjectGuid casterGuid = ObjectGuid::Create<HighGuid::Player>(9999);
+    Actor->setResurrectRequestData(casterGuid, 0, 100.0f, 100.0f, 0.0f, 500, 500);
+    ASSERT_NO_FATAL_FAILURE(ApplyPreventResurrectionAura());
+
+    SendResurrectResponse(Actor, casterGuid, 0);
+
+    EXPECT_FALSE(Actor->isResurrectRequested());
+    EXPECT_TRUE(ResurrectTracker::ResurrectedPlayers.empty());
+    EXPECT_TRUE(ResurrectFailedCapture::PacketSizes.empty());
+}
+
+TEST_F(SpiritHealerChecksTest, ResurrectResponseAcceptClearsOfferAndNotifiesDuringPreventResurrection)
+{
+    MakeUnreleasedDead();
+    ObjectGuid casterGuid = ObjectGuid::Create<HighGuid::Player>(9999);
+    ObjectGuid otherGuid = ObjectGuid::Create<HighGuid::Player>(9998);
+    Actor->setResurrectRequestData(casterGuid, 0, 100.0f, 100.0f, 0.0f, 500, 500);
+    ASSERT_NO_FATAL_FAILURE(ApplyPreventResurrectionAura());
+
+    // A mismatched caster GUID leaves the pending offer intact.
+    SendResurrectResponse(Actor, otherGuid, 1);
+    EXPECT_TRUE(Actor->isResurrectRequestedBy(casterGuid));
+    EXPECT_TRUE(ResurrectFailedCapture::PacketSizes.empty());
+
+    SendResurrectResponse(Actor, casterGuid, 1);
+
+    EXPECT_TRUE(ResurrectTracker::ResurrectedPlayers.empty());
+    EXPECT_FALSE(Actor->GetMovementMgr().IsBeingTeleported());
+    EXPECT_FALSE(Actor->isResurrectRequested());
+    ASSERT_EQ(ResurrectFailedCapture::PacketSizes.size(), 1u);
+    EXPECT_EQ(ResurrectFailedCapture::PacketSizes[0], 0u);
 }
 
 // Spirit healer activation ghost checks
