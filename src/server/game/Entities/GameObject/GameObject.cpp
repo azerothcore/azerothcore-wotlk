@@ -750,18 +750,7 @@ void GameObject::Update(uint32 diff)
                                 // splash bobber (bobber ready now)
                                 Unit* caster = GetOwner();
                                 if (caster && caster->IsPlayer())
-                                {
-                                    SetGoState(GO_STATE_ACTIVE);
-                                    ReplaceAllGameObjectFlags(GO_FLAG_NODESPAWN);
-
-                                    UpdateData udata;
-                                    WorldPacket packet;
-                                    BuildValuesUpdateBlockForPlayer(&udata, caster->ToPlayer());
-                                    udata.BuildPacket(packet);
-                                    caster->ToPlayer()->SendDirectMessage(&packet);
-
                                     SendCustomAnim(GetGoAnimProgress());
-                                }
 
                                 m_lootState = GO_READY;                 // can be successfully open with some chance
                             }
@@ -2147,6 +2136,8 @@ void GameObject::Use(Unit* user)
                 {
                     case GO_READY:                              // ready for loot
                         {
+                            SetGoState(GO_STATE_ACTIVE);
+
                             uint32 zone, subzone;
                             GetZoneAndAreaId(zone, subzone);
 
@@ -2194,8 +2185,8 @@ void GameObject::Use(Unit* user)
                                 // fishing pool catch
                                 if (fishingHole)
                                 {
-                                    fishingHole->Use(player);
                                     SetLootState(GO_JUST_DEACTIVATED);
+                                    fishingHole->Use(player);
                                 }
                                 else
                                     player->SendLoot(GetGUID(), LOOT_FISHING);
@@ -2204,8 +2195,9 @@ void GameObject::Use(Unit* user)
                                 player->SendLoot(GetGUID(), LOOT_FISHING_JUNK);
                             break;
                         }
+                    case GO_ACTIVATED:
                     case GO_JUST_DEACTIVATED:                   // nothing to do, will be deleted at next update
-                        break;
+                        return;
                     default:
                         {
                             SetLootState(GO_JUST_DEACTIVATED);
