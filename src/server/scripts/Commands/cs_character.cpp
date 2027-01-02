@@ -19,6 +19,7 @@
 #include "AchievementMgr.h"
 #include "CharacterCache.h"
 #include "Chat.h"
+#include "ChatCommandTags.h"
 #include "CommandScript.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
