@@ -82,6 +82,25 @@
 
 namespace
 {
+    void AnnounceGroupMemberOnline(Player* player)
+    {
+        Group* group = player->GetGroup();
+        if (!group)
+            return;
+
+        group->SendUpdate();
+
+        // A player logging back into a battlefield raid still belongs to their original group
+        Group* ownGroup = player->GetOriginalGroup();
+        if (ownGroup && ownGroup != group)
+            ownGroup->SendUpdate();
+        else
+            ownGroup = group;
+
+        if (ownGroup->GetLeaderGUID() == player->GetGUID())
+            ownGroup->StopLeaderOfflineTimer();
+    }
+
     // Shared by the steps of one character creation or race/faction change; the last one to go releases the name
     // it reserved
     class CharacterChangeLock
@@ -1052,12 +1071,7 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     pCurrChar->SetInGameTime(GameTime::GetGameTimeMS().count());
 
     // announce group about member online (must be after add to player list to receive announce to self)
-    if (Group* group = pCurrChar->GetGroup())
-    {
-        group->SendUpdate();
-        if (group->GetLeaderGUID() == pCurrChar->GetGUID())
-            group->StopLeaderOfflineTimer();
-    }
+    AnnounceGroupMemberOnline(pCurrChar);
 
     // pussywizard: send instance welcome message as when entering the instance through a portal
     if (MapDifficulty const* mapDiff = GetMapDifficultyData(pCurrChar->GetMap()->GetId(), pCurrChar->GetMap()->GetDifficulty()))
@@ -1457,12 +1471,7 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
         }
     }
 
-    if (Group* group = pCurrChar->GetGroup())
-    {
-        group->SendUpdate();
-        if (group->GetLeaderGUID() == pCurrChar->GetGUID())
-            group->StopLeaderOfflineTimer();
-    }
+    AnnounceGroupMemberOnline(pCurrChar);
 
     // pussywizard: send instance welcome message as when entering the instance through a portal
     if (MapDifficulty const* mapDiff = GetMapDifficultyData(pCurrChar->GetMap()->GetId(), pCurrChar->GetMap()->GetDifficulty()))

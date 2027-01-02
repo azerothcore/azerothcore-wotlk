@@ -15,15 +15,28 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "ByteBuffer.h"
+#include "Common.h"
 #include "DatabaseEnv.h"
+#include "Define.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
+#include "SocialMgr.h"
+#include "TestPlayer.h"
+#include "WorldConfig.h"
+#include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include <algorithm>
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -128,6 +141,36 @@ void ExpectOnlyGroupList(Player* player, Group const& group)
     EXPECT_EQ(members, expected);
 }
 
+std::map<ObjectGuid, uint8> DecodeGroupListOnlineStates(CapturedPacket const& pkt, ObjectGuid& groupGuidOut)
+{
+    ByteBuffer data(pkt.Body.size());
+    if (!pkt.Body.empty())
+        data.append(pkt.Body.data(), pkt.Body.size());
+
+    uint8 groupType = 0;
+    uint8 subgroup = 0;
+    uint8 flags = 0;
+    uint8 roles = 0;
+    uint32 counter = 0;
+    uint32 otherMembers = 0;
+    data >> groupType >> subgroup >> flags >> roles >> groupGuidOut >> counter >> otherMembers;
+
+    std::map<ObjectGuid, uint8> onlineStates;
+    for (uint32 i = 0; i < otherMembers; ++i)
+    {
+        std::string name;
+        ObjectGuid guid;
+        uint8 online = 0;
+        uint8 memberGroup = 0;
+        uint8 memberFlags = 0;
+        uint8 memberRoles = 0;
+        data >> name >> guid >> online >> memberGroup >> memberFlags >> memberRoles;
+        onlineStates[guid] = online;
+    }
+
+    return onlineStates;
+}
+
 class TestGroup : public Group
 {
 public:
@@ -176,6 +219,12 @@ public:
     void AddOfflineMember(ObjectGuid guid, std::string const& name)
     {
         AddSlot(guid, name, 0);
+    }
+
+    void UntrackMember(Player* player)
+    {
+        _linkedMembers.erase(std::remove(_linkedMembers.begin(), _linkedMembers.end(), player),
+            _linkedMembers.end());
     }
 
 private:
@@ -275,6 +324,24 @@ protected:
         player->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
         ObjectAccessor::AddObject<Player>(player);
         _added.push_back(player);
+        return player;
+    }
+
+    TestPlayer* CreateLogoutPlayer(ObjectGuid::LowType guidLow, std::string const& name)
+    {
+        auto* session = new WorldSession(guidLow, std::string(name), 0, nullptr, SEC_PLAYER,
+            EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0, false, false, 0);
+        session->InitRBACDataForTest();
+
+        auto* player = new TestPlayer(session);
+        player->ForceInitValues(guidLow);
+        player->SetName(name);
+        player->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+        session->SetPlayer(player);
+        player->SetSession(session);
+        player->SetMap(GetTestMap());
+        player->AddToWorld();
+        ObjectAccessor::AddObject<Player>(player);
         return player;
     }
 
@@ -454,4 +521,87 @@ TEST_F(GroupTargetIconsAndDisbandTest, RaidTargetUpdateAllowsOfflineGroupMember)
     WorldPacket markOutsider = MakeSetTargetIconPacket(4, offlineOutsider);
     Leader->GetSession()->HandleRaidTargetUpdateOpcode(markOutsider);
     EXPECT_TRUE(party.GetTargetIcon(4).IsEmpty());
+}
+
+// Logging out while inside a battlefield raid must notify the original party that the member went offline.
+// cppcheck-suppress syntaxError
+TEST_F(GroupTargetIconsAndDisbandTest, LogoutInBattlefieldRaidUpdatesOriginalGroup)
+{
+    TestPlayer* loggingOut = CreateLogoutPlayer(90705, "WgLogout");
+    ObjectGuid const loggingOutGuid = loggingOut->GetGUID();
+
+    TestGroup origParty(GROUPTYPE_NORMAL, 90732, Leader);
+    origParty.AddCurrentMember(Leader);
+    origParty.AddOriginalMember(loggingOut);
+
+    TestGroup bfRaid(GROUPTYPE_BGRAID, 90733, Outsider, true);
+    bfRaid.AddCurrentMember(Outsider);
+    bfRaid.AddCurrentMember(loggingOut);
+
+    GroupPacketCapture::Packets.clear();
+    loggingOut->GetSession()->LogoutPlayer(false, true);
+    origParty.UntrackMember(loggingOut);
+    bfRaid.UntrackMember(loggingOut);
+
+    auto const origLists = GroupPacketCapture::ForSession(Leader->GetSession(), SMSG_GROUP_LIST);
+    ASSERT_EQ(origLists.size(), 1u);
+
+    ObjectGuid origGuid;
+    auto const origStates = DecodeGroupListOnlineStates(origLists[0], origGuid);
+    EXPECT_EQ(origGuid, origParty.GetGUID());
+    ASSERT_EQ(origStates.count(loggingOutGuid), 1u);
+    EXPECT_EQ(origStates.at(loggingOutGuid), uint8(MEMBER_STATUS_OFFLINE));
+
+    auto const bfLists = GroupPacketCapture::ForSession(Outsider->GetSession(), SMSG_GROUP_LIST);
+    ASSERT_EQ(bfLists.size(), 1u);
+
+    ObjectGuid bfGuid;
+    auto const bfStates = DecodeGroupListOnlineStates(bfLists[0], bfGuid);
+    EXPECT_EQ(bfGuid, bfRaid.GetGUID());
+    ASSERT_EQ(bfStates.count(loggingOutGuid), 1u);
+    EXPECT_EQ(bfStates.at(loggingOutGuid), uint8(MEMBER_STATUS_OFFLINE | MEMBER_STATUS_PVP));
+}
+
+// Reconnecting while inside a battlefield raid must mark the player online in their original party and stop its
+// offline leader handover timer.
+// cppcheck-suppress syntaxError
+TEST_F(GroupTargetIconsAndDisbandTest, ReconnectInBattlefieldRaidUpdatesOriginalGroupAndStopsLeaderTimer)
+{
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_GROUP_LEADER_OFFLINE_TIMER_PARTY)).WillByDefault(Return(120));
+
+    PlayerSocial social;
+    Leader->SetSocialForTest(&social);
+
+    TestGroup origParty(GROUPTYPE_NORMAL, 90734, Leader);
+    origParty.AddOriginalMember(Leader);
+    origParty.AddCurrentMember(MemberA);
+    origParty.StartLeaderOfflineTimer();
+
+    TestGroup bfRaid(GROUPTYPE_BGRAID, 90735, Outsider, true);
+    bfRaid.AddCurrentMember(Outsider);
+    bfRaid.AddCurrentMember(Leader);
+
+    GroupPacketCapture::Packets.clear();
+    Leader->GetSession()->HandlePlayerLoginToCharInWorld(Leader);
+    Leader->SetSocialForTest(nullptr);
+
+    auto const origLists = GroupPacketCapture::ForSession(MemberA->GetSession(), SMSG_GROUP_LIST);
+    ASSERT_EQ(origLists.size(), 1u);
+
+    ObjectGuid origGuid;
+    auto const origStates = DecodeGroupListOnlineStates(origLists[0], origGuid);
+    EXPECT_EQ(origGuid, origParty.GetGUID());
+    ASSERT_EQ(origStates.count(Leader->GetGUID()), 1u);
+    EXPECT_EQ(origStates.at(Leader->GetGUID()), uint8(MEMBER_STATUS_ONLINE));
+
+    // The reconnecting player only receives the active battlefield raid list, not the original party list
+    auto const leaderLists = GroupPacketCapture::ForSession(Leader->GetSession(), SMSG_GROUP_LIST);
+    ASSERT_EQ(leaderLists.size(), 1u);
+
+    ObjectGuid leaderListGuid;
+    DecodeGroupListOnlineStates(leaderLists[0], leaderListGuid);
+    EXPECT_EQ(leaderListGuid, bfRaid.GetGUID());
+
+    origParty.Update(120 * IN_MILLISECONDS);
+    EXPECT_EQ(origParty.GetLeaderGUID(), Leader->GetGUID());
 }

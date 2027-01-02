@@ -1086,7 +1086,11 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         {
             group->SendUpdate();
             // In Wintergrasp GetGroup() is the battlefield raid; the player's own group is the original one
-            Group* ownGroup = _player->GetOriginalGroup() ? _player->GetOriginalGroup() : group;
+            Group* ownGroup = _player->GetOriginalGroup();
+            if (ownGroup && ownGroup != group)
+                ownGroup->SendUpdate();
+            else
+                ownGroup = group;
 
             // In cluster mode the group service owns leadership; this node's copy must not change it
             if (!sToCloud9Sidecar->ClusterModeEnabled() && ownGroup->GetLeaderGUID() == _player->GetGUID())

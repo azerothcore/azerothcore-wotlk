@@ -49,6 +49,7 @@
 #include "WorldSession.h"
 #include <algorithm>
 #include <map>
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -433,6 +434,19 @@ namespace lfg
 
     void LFGMgr::Update(uint32 tdiff, uint8 task)
     {
+        if (task == 2)
+        {
+            std::vector<ObjectGuid> finishedGroups;
+            {
+                std::scoped_lock lock(_finishedGroupsLock);
+                finishedGroups.swap(_finishedGroups);
+            }
+
+            for (ObjectGuid gguid : finishedGroups)
+                if (Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter()))
+                    group->SendUpdate();
+        }
+
         if (!isOptionEnabled(LFG_OPTION_ENABLE_DUNGEON_FINDER | LFG_OPTION_ENABLE_RAID_BROWSER | LFG_OPTION_ENABLE_SEASONAL_BOSSES))
             return;
 
@@ -2568,6 +2582,12 @@ namespace lfg
         SetState(gguid, LFG_STATE_FINISHED_DUNGEON);
         _SaveToDB(gguid); // pussywizard
 
+        // Runs on a map thread; defer the group list update to the main-thread LFG update pass
+        {
+            std::scoped_lock lock(_finishedGroupsLock);
+            _finishedGroups.push_back(gguid);
+        }
+
         LfgGuidSet const& players = GetPlayers(gguid);
         for (LfgGuidSet::const_iterator it = players.begin(); it != players.end(); ++it)
         {
@@ -3096,6 +3116,8 @@ namespace lfg
     void LFGMgr::Clean()
     {
         QueuesStore.clear();
+        std::scoped_lock lock(_finishedGroupsLock);
+        _finishedGroups.clear();
     }
 
     bool LFGMgr::isOptionEnabled(uint32 option)
