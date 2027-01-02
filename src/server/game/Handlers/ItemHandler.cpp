@@ -203,6 +203,10 @@ InventoryResult WorldSession::SwapEquipItem(Item* pSrcItem, uint16 dest, bool su
         _player->RemoveItem(srcbag, srcslot, true);
         _player->EquipItem(eDest, pSrcItem, true);
         _player->AutoUnequipOffhandIfNeed();
+
+        if (_player->IsBankPos(src))
+            _player->UpdateQuestItemCounts();
+
         return EQUIP_ERR_OK;
     }
 
@@ -267,6 +271,10 @@ InventoryResult WorldSession::SwapEquipItem(Item* pSrcItem, uint16 dest, bool su
 
     // Xinef: Call this here after all needed items are equipped
     _player->RemoveItemDependentAurasAndCasts((Item*)nullptr);
+
+    if (_player->IsBankPos(src))
+        _player->UpdateQuestItemCounts();
+
     return EQUIP_ERR_OK;
 }
 
@@ -740,8 +748,8 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
 
                     pNewItem->SetUInt32Value(ITEM_FIELD_DURABILITY, pItem->GetUInt32Value(ITEM_FIELD_DURABILITY));
 
+                    _player->ItemRemovedQuestCheck(pItem->GetEntry(), _player->IsBankPos(pItem->GetPos()) ? 0 : packet.Count);
                     pItem->SetCount(pItem->GetCount() - packet.Count);
-                    _player->ItemRemovedQuestCheck(pItem->GetEntry(), packet.Count);
                     if (_player->IsInWorld())
                         pItem->SendUpdateToPlayer(_player);
                     pItem->SetState(ITEM_CHANGED, _player);
@@ -754,7 +762,7 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
                 }
                 else
                 {
-                    _player->ItemRemovedQuestCheck(pItem->GetEntry(), pItem->GetCount());
+                    _player->ItemRemovedQuestCheck(pItem->GetEntry(), _player->IsBankPos(pItem->GetPos()) ? 0 : pItem->GetCount());
                     _player->RemoveItem(pItem->GetBagSlot(), pItem->GetSlot(), true);
                     pItem->RemoveFromUpdateQueueOf(_player);
                     _player->AddItemToBuyBackSlot(pItem, money);
@@ -1051,6 +1059,9 @@ void WorldSession::HandleAutoStoreBagItemOpcode(WorldPackets::Item::AutoStoreBag
     _player->RemoveItem(packet.SourceBag, packet.SourceSlot, true);
     _player->StoreItem(dest, pItem, true);
     _player->UpdateTitansGrip();
+
+    if (_player->IsBankPos(src) || _player->IsBankPos(packet.DestinationBag, NULL_SLOT))
+        _player->UpdateQuestItemCounts();
 }
 
 void WorldSession::HandleSetAmmoOpcode(WorldPacket& recvData)

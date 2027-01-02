@@ -1983,8 +1983,10 @@ uint16 Player::GetReqKillOrCastCurrentCount(uint32 quest_id, int32 entry)
     return 0;
 }
 
-void Player::AdjustQuestReqItemCount(Quest const* quest, QuestStatusData& questStatusData)
+bool Player::AdjustQuestReqItemCount(Quest const* quest, QuestStatusData& questStatusData)
 {
+    bool changed = false;
+
     if (quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER))
     {
         for (uint8 i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
@@ -1992,13 +1994,19 @@ void Player::AdjustQuestReqItemCount(Quest const* quest, QuestStatusData& questS
             uint32 reqitemcount = quest->RequiredItemCount[i];
             if (reqitemcount != 0)
             {
-                uint32 curitemcount = GetItemCount(quest->RequiredItemId[i], true);
-
-                questStatusData.ItemCount[i] = std::min(curitemcount, reqitemcount);
-                m_QuestStatusSave[quest->GetQuestId()] = true;
+                // items in the bank cannot be turned in, they count once they are taken out
+                uint32 newitemcount = std::min(GetItemCount(quest->RequiredItemId[i], false), reqitemcount);
+                if (newitemcount != questStatusData.ItemCount[i])
+                {
+                    questStatusData.ItemCount[i] = newitemcount;
+                    m_QuestStatusSave[quest->GetQuestId()] = true;
+                    changed = true;
+                }
             }
         }
     }
+
+    return changed;
 }
 
 uint16 Player::FindQuestSlot(uint32 quest_id) const
@@ -2157,6 +2165,44 @@ void Player::ItemRemovedQuestCheck(uint32 entry, uint32 count)
                 }
             }
         }
+    }
+}
+
+void Player::UpdateQuestItemCounts()
+{
+    // Which items moved is not known here (a bag can change sides with its content)
+    _worldObjectUpdatePending = true;
+
+    for (uint8 i = 0; i < MAX_QUEST_LOG_SIZE; ++i)
+    {
+        uint32 questId = GetQuestSlotQuestId(i);
+        if (!questId)
+            continue;
+
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+        if (!quest || !quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER))
+            continue;
+
+        // CompleteQuest can erase this entry, do not use it after that call
+        QuestStatusData& questStatusData = m_QuestStatus[questId];
+        if (questStatusData.Status != QUEST_STATUS_INCOMPLETE && questStatusData.Status != QUEST_STATUS_COMPLETE)
+            continue;
+
+        if (AdjustQuestReqItemCount(quest, questStatusData))
+            AdditionalSavingAddMask(ADDITIONAL_SAVING_INVENTORY_AND_GOLD | ADDITIONAL_SAVING_QUEST_STATUS);
+
+        bool hasRequiredItems = true;
+        for (uint8 j = 0; j < QUEST_ITEM_OBJECTIVES_COUNT; ++j)
+            if (questStatusData.ItemCount[j] < quest->RequiredItemCount[j])
+                hasRequiredItems = false;
+
+        if (questStatusData.Status == QUEST_STATUS_INCOMPLETE)
+        {
+            if (CanCompleteQuest(questId))
+                CompleteQuest(questId);
+        }
+        else if (!hasRequiredItems)
+            IncompleteQuest(questId);
     }
 }
 

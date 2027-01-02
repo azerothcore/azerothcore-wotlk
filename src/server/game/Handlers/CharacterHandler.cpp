@@ -1252,6 +1252,9 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
         }
     }
 
+    // The saved quest item counts can be wrong
+    pCurrChar->UpdateQuestItemCounts();
+
     sScriptMgr->OnPlayerLogin(pCurrChar);
 
     if (pCurrChar->HasAtLoginFlag(AT_LOGIN_FIRST))

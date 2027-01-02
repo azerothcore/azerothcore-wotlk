@@ -91,9 +91,9 @@ void WorldSession::HandleAutoBankItemOpcode(WorldPackets::Bank::AutoBankItem& pa
     }
 
     _player->RemoveItem(packet.Bag, packet.Slot, true);
-    _player->ItemRemovedQuestCheck(item->GetEntry(), item->GetCount());
     _player->BankItem(dest, item, true);
     _player->UpdateTitansGrip();
+    _player->UpdateQuestItemCounts();
 }
 
 void WorldSession::HandleAutoStoreBankItemOpcode(WorldPackets::Bank::AutoStoreBankItem& packet)
@@ -122,8 +122,8 @@ void WorldSession::HandleAutoStoreBankItemOpcode(WorldPackets::Bank::AutoStoreBa
         }
 
         _player->RemoveItem(packet.Bag, packet.Slot, true);
-        if (Item const* storedItem = _player->StoreItem(dest, item, true))
-            _player->ItemAddedQuestCheck(storedItem->GetEntry(), storedItem->GetCount());
+        _player->StoreItem(dest, item, true);
+        _player->UpdateQuestItemCounts();
     }
     else                                                    // moving from inventory to bank
     {
@@ -136,9 +136,9 @@ void WorldSession::HandleAutoStoreBankItemOpcode(WorldPackets::Bank::AutoStoreBa
         }
 
         _player->RemoveItem(packet.Bag, packet.Slot, true);
-        _player->ItemRemovedQuestCheck(item->GetEntry(), item->GetCount());
         _player->BankItem(dest, item, true);
         _player->UpdateTitansGrip();
+        _player->UpdateQuestItemCounts();
     }
 }
 
