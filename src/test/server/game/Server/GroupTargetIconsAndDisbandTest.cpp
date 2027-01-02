@@ -15,15 +15,21 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "ByteBuffer.h"
 #include "DatabaseEnv.h"
+#include "Define.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "gtest/gtest.h"
+#include <initializer_list>
 #include <set>
 #include <string>
 #include <utility>
@@ -74,6 +80,18 @@ public:
         for (auto const& pkt : Packets)
         {
             if (pkt.Session == session && pkt.Opcode == opcode)
+                result.push_back(pkt);
+        }
+
+        return result;
+    }
+
+    static std::vector<CapturedPacket> AllForSession(WorldSession* session)
+    {
+        std::vector<CapturedPacket> result;
+        for (auto const& pkt : Packets)
+        {
+            if (pkt.Session == session)
                 result.push_back(pkt);
         }
 
@@ -131,7 +149,8 @@ void ExpectOnlyGroupList(Player* player, Group const& group)
 class TestGroup : public Group
 {
 public:
-    TestGroup(uint8 groupType, ObjectGuid::LowType groupGuidLow, Player* leader, bool isBattlefield = false)
+    TestGroup(uint8 groupType, ObjectGuid::LowType groupGuidLow, Player* leader, bool isBattlefield = false,
+        bool isBattleground = false)
     {
         m_groupType = GroupType(groupType);
         m_guid = ObjectGuid::Create<HighGuid::Group>(groupGuidLow);
@@ -139,6 +158,9 @@ public:
         m_leaderName = leader->GetName();
         if (isBattlefield)
             m_bfGroup = reinterpret_cast<Battlefield*>(0x1);
+
+        if (isBattleground)
+            m_bgGroup = reinterpret_cast<Battleground*>(0x1);
 
         if (isRaidGroup())
             _initRaidSubGroupsCounter();
@@ -157,6 +179,8 @@ public:
 
         while (GroupReference* ref = GetFirstMember())
             ref->unlink();
+
+        m_bgGroup = nullptr;
     }
 
     void AddCurrentMember(Player* player, uint8 flags = 0)
@@ -454,4 +478,171 @@ TEST_F(GroupTargetIconsAndDisbandTest, RaidTargetUpdateAllowsOfflineGroupMember)
     WorldPacket markOutsider = MakeSetTargetIconPacket(4, offlineOutsider);
     Leader->GetSession()->HandleRaidTargetUpdateOpcode(markOutsider);
     EXPECT_TRUE(party.GetTargetIcon(4).IsEmpty());
+}
+
+// Leaving a battleground raid back to a normal party sends the party's target icon list right after the group list,
+// while entering the battleground raid from a normal party sends no extra icon list.
+// cppcheck-suppress syntaxError
+TEST_F(GroupTargetIconsAndDisbandTest, LeavingBattlegroundRaidRestoresPartyTargetIcons)
+{
+    TestGroup origParty(GROUPTYPE_NORMAL, 90740, Leader);
+    origParty.AddCurrentMember(Leader);
+    origParty.AddCurrentMember(MemberA);
+    origParty.AddCurrentMember(MemberB);
+
+    ObjectGuid const markedUnit = ObjectGuid::Create<HighGuid::Unit>(1234, 90751);
+    origParty.SetTargetIcon(0, Leader->GetGUID(), markedUnit);
+    origParty.SetTargetIcon(7, Leader->GetGUID(), MemberA->GetGUID());
+
+    TestGroup bgRaid(GROUPTYPE_BGRAID, 90741, Outsider, false, true);
+    bgRaid.AddCurrentMember(Outsider);
+
+    GroupPacketCapture::Packets.clear();
+    ASSERT_TRUE(bgRaid.AddMember(Leader));
+
+    auto const enterPkts = GroupPacketCapture::AllForSession(Leader->GetSession());
+    ASSERT_EQ(enterPkts.size(), 1u);
+    EXPECT_EQ(enterPkts[0].Opcode, SMSG_GROUP_LIST);
+
+    GroupPacketCapture::Packets.clear();
+    ASSERT_TRUE(bgRaid.RemoveMember(Leader->GetGUID()));
+
+    EXPECT_EQ(Leader->GetGroup(), &origParty);
+    EXPECT_EQ(Leader->GetOriginalGroup(), nullptr);
+
+    auto const leavePkts = GroupPacketCapture::AllForSession(Leader->GetSession());
+    ASSERT_EQ(leavePkts.size(), 2u);
+    EXPECT_EQ(leavePkts[0].Opcode, SMSG_GROUP_LIST);
+    EXPECT_EQ(leavePkts[1].Opcode, MSG_RAID_TARGET_UPDATE);
+
+    auto const icons = DecodeTargetIconList(leavePkts[1]);
+    ASSERT_EQ(icons.size(), 2u);
+    EXPECT_EQ(icons[0].first, uint8(0));
+    EXPECT_EQ(icons[0].second, markedUnit);
+    EXPECT_EQ(icons[1].first, uint8(7));
+    EXPECT_EQ(icons[1].second, MemberA->GetGUID());
+    EXPECT_TRUE(GroupPacketCapture::AllForSession(MemberB->GetSession()).empty());
+}
+
+// Disbanding a battlefield raid sends the restored party's target icons right after the group list for members with
+// an original group, and sends no icon list to solo members.
+// cppcheck-suppress syntaxError
+TEST_F(GroupTargetIconsAndDisbandTest, DisbandingBattlefieldRaidRestoresNormalGroupTargetIcons)
+{
+    TestGroup origParty(GROUPTYPE_NORMAL, 90742, Leader);
+    origParty.AddCurrentMember(Leader);
+    origParty.AddCurrentMember(MemberA);
+    origParty.AddCurrentMember(MemberB);
+    origParty.SetTargetIcon(7, Leader->GetGUID(), MemberB->GetGUID());
+
+    // Disband deletes the group, so it has to be a plain Group. The battlefield pointer is never read.
+    auto* bfRaid = new Group();
+    bfRaid->SetBattlefieldGroup(reinterpret_cast<Battlefield*>(0x1));
+    ASSERT_TRUE(bfRaid->Create(Leader));
+    ASSERT_TRUE(bfRaid->AddMember(MemberA));
+    ASSERT_TRUE(bfRaid->AddMember(Outsider));
+    bfRaid->SetTargetIcon(0, Leader->GetGUID(), Outsider->GetGUID());
+
+    GroupPacketCapture::Packets.clear();
+    bfRaid->Disband();
+
+    for (Player* member : { Leader, MemberA })
+    {
+        auto const pkts = GroupPacketCapture::AllForSession(member->GetSession());
+        ASSERT_EQ(pkts.size(), 2u);
+        EXPECT_EQ(pkts[0].Opcode, SMSG_GROUP_LIST);
+        EXPECT_EQ(pkts[1].Opcode, MSG_RAID_TARGET_UPDATE);
+
+        auto const icons = DecodeTargetIconList(pkts[1]);
+        ASSERT_EQ(icons.size(), 1u);
+        EXPECT_EQ(icons[0].first, uint8(7));
+        EXPECT_EQ(icons[0].second, MemberB->GetGUID());
+    }
+
+    EXPECT_TRUE(GroupPacketCapture::ForSession(Outsider->GetSession(), MSG_RAID_TARGET_UPDATE).empty());
+    EXPECT_TRUE(GroupPacketCapture::AllForSession(MemberB->GetSession()).empty());
+}
+
+// Entering a battleground raid from a normal raid sends the battleground's target icons right after the group list,
+// while a solo player joining the same battleground raid receives no extra icon list.
+// cppcheck-suppress syntaxError
+TEST_F(GroupTargetIconsAndDisbandTest, NormalRaidEnteringBattlegroundRaidReceivesTargetIconList)
+{
+    TestGroup normalRaid(GROUPTYPE_RAID, 90743, Leader);
+    normalRaid.AddCurrentMember(Leader);
+    normalRaid.AddCurrentMember(MemberA);
+    normalRaid.SetTargetIcon(7, Leader->GetGUID(), Leader->GetGUID());
+
+    TestGroup bgRaid(GROUPTYPE_BGRAID, 90744, MemberB, false, true);
+    bgRaid.AddCurrentMember(MemberB);
+    bgRaid.SetTargetIcon(0, MemberB->GetGUID(), MemberB->GetGUID());
+
+    GroupPacketCapture::Packets.clear();
+    ASSERT_TRUE(bgRaid.AddMember(Leader));
+
+    auto const raidPkts = GroupPacketCapture::AllForSession(Leader->GetSession());
+    ASSERT_EQ(raidPkts.size(), 2u);
+    EXPECT_EQ(raidPkts[0].Opcode, SMSG_GROUP_LIST);
+    EXPECT_EQ(raidPkts[1].Opcode, MSG_RAID_TARGET_UPDATE);
+
+    auto const icons = DecodeTargetIconList(raidPkts[1]);
+    ASSERT_EQ(icons.size(), 1u);
+    EXPECT_EQ(icons[0].first, uint8(0));
+    EXPECT_EQ(icons[0].second, MemberB->GetGUID());
+
+    GroupPacketCapture::Packets.clear();
+    ASSERT_TRUE(bgRaid.AddMember(Outsider));
+
+    auto const soloPkts = GroupPacketCapture::AllForSession(Outsider->GetSession());
+    ASSERT_EQ(soloPkts.size(), 1u);
+    EXPECT_EQ(soloPkts[0].Opcode, SMSG_GROUP_LIST);
+}
+
+// Entering an unmarked battleground/battlefield raid from a normal raid sends an empty full icon list to clear old
+// marks, and being kicked back to the normal raid restores the normal raid's icons right after the group list.
+// cppcheck-suppress syntaxError
+TEST_F(GroupTargetIconsAndDisbandTest, NormalRaidEnteringEmptyBattlegroundRaidClearsTargetIcons)
+{
+    TestGroup normalRaid(GROUPTYPE_RAID, 90745, Leader);
+    normalRaid.AddCurrentMember(Leader);
+    normalRaid.AddCurrentMember(MemberA);
+    normalRaid.SetTargetIcon(7, Leader->GetGUID(), Leader->GetGUID());
+
+    auto* bfRaid = new Group();
+    bfRaid->SetBattlefieldGroup(reinterpret_cast<Battlefield*>(0x1));
+
+    GroupPacketCapture::Packets.clear();
+    ASSERT_TRUE(bfRaid->Create(Leader));
+
+    auto const createPkts = GroupPacketCapture::AllForSession(Leader->GetSession());
+    ASSERT_EQ(createPkts.size(), 2u);
+    EXPECT_EQ(createPkts[0].Opcode, SMSG_GROUP_LIST);
+    EXPECT_EQ(createPkts[1].Opcode, MSG_RAID_TARGET_UPDATE);
+    EXPECT_TRUE(DecodeTargetIconList(createPkts[1]).empty());
+
+    GroupPacketCapture::Packets.clear();
+    ASSERT_TRUE(bfRaid->AddMember(MemberA));
+
+    auto const joinPkts = GroupPacketCapture::AllForSession(MemberA->GetSession());
+    ASSERT_EQ(joinPkts.size(), 2u);
+    EXPECT_EQ(joinPkts[0].Opcode, SMSG_GROUP_LIST);
+    EXPECT_EQ(joinPkts[1].Opcode, MSG_RAID_TARGET_UPDATE);
+    EXPECT_TRUE(DecodeTargetIconList(joinPkts[1]).empty());
+
+    bfRaid->SetTargetIcon(0, Leader->GetGUID(), MemberA->GetGUID());
+
+    GroupPacketCapture::Packets.clear();
+    ASSERT_TRUE(bfRaid->RemoveMember(MemberA->GetGUID(), GROUP_REMOVEMETHOD_KICK, Leader->GetGUID()));
+
+    auto const kickPkts = GroupPacketCapture::AllForSession(MemberA->GetSession());
+    ASSERT_EQ(kickPkts.size(), 2u);
+    EXPECT_EQ(kickPkts[0].Opcode, SMSG_GROUP_LIST);
+    EXPECT_EQ(kickPkts[1].Opcode, MSG_RAID_TARGET_UPDATE);
+
+    auto const icons = DecodeTargetIconList(kickPkts[1]);
+    ASSERT_EQ(icons.size(), 1u);
+    EXPECT_EQ(icons[0].first, uint8(7));
+    EXPECT_EQ(icons[0].second, Leader->GetGUID());
+
+    bfRaid->Disband();
 }
