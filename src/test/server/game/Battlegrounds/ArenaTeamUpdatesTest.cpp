@@ -230,6 +230,7 @@ TEST_F(ArenaTeamUpdatesTest, DelMemberSendsActualQueueSlotOnDequeue)
     Queued->BracketId = BG_BRACKET_ID_FIRST;
     Queued->GroupType = BG_QUEUE_NORMAL_ALLIANCE;
     Queued->IsRated = true;
+    Queued->ArenaTeamId = TEST_ARENA_TEAM_ID;
     Queued->Players = { Captain->GetGUID(), Member->GetGUID() };
     BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(BATTLEGROUND_QUEUE_2v2);
     queue.m_QueuedGroups[BG_BRACKET_ID_FIRST][BG_QUEUE_NORMAL_ALLIANCE].push_back(Queued);

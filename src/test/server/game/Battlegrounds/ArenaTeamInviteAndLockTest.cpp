@@ -210,6 +210,8 @@ protected:
         ginfo->IsInvitedToBGInstanceGUID = 1;
         ginfo->BgTypeId = BATTLEGROUND_AA;
         ginfo->ArenaType = ARENA_TYPE_2v2;
+        ginfo->IsRated = true;
+        ginfo->ArenaTeamId = TEST_ARENA_TEAM_ID;
         ginfo->Players.emplace(player->GetGUID());
         ArenaQueue().m_QueuedPlayers[player->GetGUID()] = ginfo;
         _queued.push_back(ginfo);
