@@ -109,7 +109,15 @@ uint32 ByteBuffer::ReadPackedTime()
     lt.tm_mon = (packedDate >> 20) & 0xF;
     lt.tm_year = ((packedDate >> 24) & 0x1F) + 100;
 
-    return uint32(mktime(&lt));
+    tm fallback = lt;
+    lt.tm_isdst = -1;
+
+    time_t result = mktime(&lt);
+    // The hour skipped in spring: some platforms return an error, others move the time back
+    if (result == time_t(-1) || lt.tm_hour != fallback.tm_hour)
+        result = mktime(&fallback);
+
+    return uint32(result);
 }
 
 void ByteBuffer::append(uint8 const* src, std::size_t cnt)
