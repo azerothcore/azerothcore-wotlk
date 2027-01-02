@@ -38,6 +38,7 @@
 #include "CharacterDatabaseCleaner.h"
 #include "CharmInfo.h"
 #include "Chat.h"
+#include "CinematicMgr.h"
 #include "CombatLogPackets.h"
 #include "CombatManager.h"
 #include "Common.h"
@@ -1649,6 +1650,8 @@ void Player::RemoveFromWorld()
     ///- It will crash when updating the ObjectAccessor
     ///- The player should only be removed when logging out
     Unit::RemoveFromWorld();
+
+    _cinematicMgr.EndCinematic();
 
     if (m_uint32Values)
     {
