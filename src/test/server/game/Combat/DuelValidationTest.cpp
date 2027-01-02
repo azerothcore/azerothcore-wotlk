@@ -17,10 +17,18 @@
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "DBCStores.h"
+#include "Duration.h"
+#include "GameTime.h"
+#include "MotionMaster.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
+#include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/PlayerScript.h"
+#include "UpdateFields.h"
 #include "Vehicle.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
 #include <gtest/gtest.h>
@@ -428,4 +436,43 @@ TEST_F(DuelValidationTest, DeathOfRiderCancelsMountedDuel)
     EXPECT_TRUE(_mount->IsAlive());
     EXPECT_EQ(DuelResultCapture::Result, DUEL_INTERRUPTED);
     EXPECT_EQ(_duelist->duel, nullptr);
+}
+
+TEST_F(DuelValidationTest, DuelBeginsOnlyWhenTheCountdownHasEnded)
+{
+    GameTime::UpdateGameTimers();
+    _duelist->GetMotionMaster()->Initialize();
+    _opponent->GetMotionMaster()->Initialize();
+    SetDuel(DUEL_STATE_CHALLENGED);
+
+    WorldPacket packet(CMSG_DUEL_ACCEPTED, 8);
+    packet << _opponent->GetGuidValue(PLAYER_DUEL_ARBITER);
+    _duelist->GetSession()->HandleDuelAcceptedOpcode(packet);
+    ASSERT_EQ(_duelist->duel->State, DUEL_STATE_COUNTDOWN);
+    EXPECT_EQ(_duelist->duel->CountdownEnd, GameTime::Now() + 3s);
+    EXPECT_EQ(_opponent->duel->CountdownEnd, GameTime::Now() + 3s);
+
+    // The second in which the countdown ends has begun, but the 3 seconds are not over
+    time_t const now = GameTime::GetGameTime().count();
+    _duelist->duel->StartTime = _opponent->duel->StartTime = now - 1;
+    _duelist->Update(1);
+    _opponent->Update(1);
+
+    for (Player* player : { _duelist, _opponent })
+    {
+        ASSERT_NE(player->duel, nullptr);
+        EXPECT_EQ(player->duel->State, DUEL_STATE_COUNTDOWN);
+        EXPECT_EQ(player->GetUInt32Value(PLAYER_DUEL_TEAM), 0u);
+    }
+
+    _duelist->duel->CountdownEnd = _opponent->duel->CountdownEnd = GameTime::Now();
+    _opponent->Update(1);
+
+    for (Player* player : { _duelist, _opponent })
+    {
+        ASSERT_NE(player->duel, nullptr);
+        EXPECT_EQ(player->duel->State, DUEL_STATE_IN_PROGRESS);
+        EXPECT_EQ(player->duel->StartTime, now);
+        EXPECT_NE(player->GetUInt32Value(PLAYER_DUEL_TEAM), 0u);
+    }
 }
