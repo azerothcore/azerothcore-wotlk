@@ -2223,6 +2223,13 @@ public:
 
     void BuildUpdate(UpdateDataMapType& data_map) override;
 
+    /// @brief Drops the cached values update, for an update built outside of the normal object update.
+    void InvalidateValuesUpdateCache()
+    {
+        if (!_valuesUpdateCache.empty())
+            _valuesUpdateCache.clear();
+    }
+
 protected:
     explicit Unit();
 
@@ -2354,11 +2361,6 @@ private:
 
     void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers const& posPointers, uint32 posOffset,
         Player* target, uint32 visibleFlag);
-    void InvalidateValuesUpdateCache()
-    {
-        if (!_valuesUpdateCache.empty())
-            _valuesUpdateCache.clear();
-    }
 
     [[nodiscard]] float processDummyAuras(float TakenTotalMod) const;
 

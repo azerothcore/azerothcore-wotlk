@@ -111,6 +111,7 @@
 #include "Trainer.h"
 #include "Transport.h"
 #include "Unit.h"
+#include "UnitDefines.h"
 #include "UpdateData.h"
 #include "UpdateFields.h"
 #include "Util.h"
@@ -11772,10 +11773,35 @@ void Player::UpdateGroupVisibility()
 {
     UpdateObjectVisibility();
 
+    auto markGroupSpellClick = [](WorldObject* worldObject)
+    {
+        Creature* creature = worldObject->ToCreature();
+        if (!creature || !creature->HasNpcFlag(UNIT_NPC_FLAG_SPELLCLICK))
+            return;
+
+        SpellClickInfoMapBounds clickPair = sObjectMgr->GetSpellClickInfoMapBounds(creature->GetEntry());
+        for (auto itr = clickPair.first; itr != clickPair.second; ++itr)
+        {
+            if (itr->second.userType == SPELL_CLICK_USER_PARTY || itr->second.userType == SPELL_CLICK_USER_RAID)
+            {
+                creature->ForceValuesUpdateAtIndex(UNIT_NPC_FLAGS);
+                return;
+            }
+        }
+    };
+
+    if (IsInWorld())
+        DoForAllVisibleWorldObjects(markGroupSpellClick);
+
     // Group members see each other's pets and summons through stealth and invisibility
     for (Unit* controlled : m_Controlled)
-        if (controlled->IsInWorld())
-            controlled->UpdateObjectVisibility();
+    {
+        if (!controlled->IsInWorld())
+            continue;
+
+        markGroupSpellClick(controlled);
+        controlled->UpdateObjectVisibility();
+    }
 }
 
 void Player::SendInitialPacketsBeforeAddToMap()
