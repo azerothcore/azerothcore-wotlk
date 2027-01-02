@@ -926,18 +926,61 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
         }
 
         // Pick new leader if necessary
-        bool validLeader = true;
         if (m_leaderGuid == guid)
         {
-            validLeader = false;
+            bool leaderChanged = false;
             for (member_witerator itr = m_memberSlots.begin(); itr != m_memberSlots.end(); ++itr)
             {
                 if (ObjectAccessor::FindConnectedPlayer(itr->guid))
                 {
                     ChangeLeader(itr->guid);
-                    validLeader = true;
+                    leaderChanged = true;
                     break;
                 }
+            }
+
+            // When nobody is online, keep leadership on a remaining member so the saved group stays valid
+            if (!leaderChanged && !isLFGGroup() && !isBGGroup() && !isBFGroup() &&
+                !sToCloud9Sidecar->ClusterModeEnabled() && m_memberSlots.size() >= 2u)
+            {
+                member_witerator newLeaderSlot = m_memberSlots.begin();
+                ObjectGuid const oldLeaderGuid = m_leaderGuid;
+
+                CharacterDatabasePreparedStatement* stmt =
+                    CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_LEADER);
+                stmt->SetData(0, newLeaderSlot->guid.GetCounter());
+                stmt->SetData(1, GetGUID().GetCounter());
+
+                if (newLeaderSlot->flags & MEMBER_FLAG_ASSISTANT)
+                {
+                    ToggleGroupMemberFlag(newLeaderSlot, MEMBER_FLAG_ASSISTANT, false);
+
+                    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+                    trans->Append(stmt);
+
+                    CharacterDatabasePreparedStatement* flagStmt =
+                        CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_MEMBER_FLAG);
+                    flagStmt->SetData(0, newLeaderSlot->flags);
+                    flagStmt->SetData(1, newLeaderSlot->guid.GetCounter());
+                    trans->Append(flagStmt);
+
+                    CharacterDatabase.CommitTransaction(trans);
+                }
+                else
+                    CharacterDatabase.Execute(stmt);
+
+                sInstanceSaveMgr->PlayerCreateBoundInstancesMaps(newLeaderSlot->guid);
+                sInstanceSaveMgr->CopyBinds(oldLeaderGuid, newLeaderSlot->guid);
+
+                if (player)
+                    player->RemovePlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
+
+                m_leaderGuid = newLeaderSlot->guid;
+                m_leaderName = newLeaderSlot->name;
+
+                StartLeaderOfflineTimer();
+
+                sScriptMgr->OnGroupChangeLeader(this, m_leaderGuid, oldLeaderGuid);
             }
         }
 
@@ -948,13 +991,6 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
         sScriptMgr->OnGroupRemoveMember(this, guid, method, kicker, reason);
 
         SendUpdate();
-
-        if (!validLeader)
-        {
-            // pussywizard: temp do nothing, something causes crashes in MakeNewGroup
-            //Disband();
-            //return false;
-        }
 
         if (isLFGGroup() && GetMembersCount() == 1)
         {
@@ -968,7 +1004,8 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
             }
         }
 
-        if (m_memberMgr.getSize() < ((isLFGGroup() || isBGGroup() || isBFGroup()) ? 1u : 2u))
+        // Count offline members too for normal parties and raids; keep online-only check for LFG, BG and BF groups
+        if ((isLFGGroup() || isBGGroup() || isBFGroup()) ? (m_memberMgr.getSize() < 1u) : (GetMembersCount() < 2u))
         {
             Disband();
             return false;
