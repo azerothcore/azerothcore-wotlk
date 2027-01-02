@@ -401,7 +401,7 @@ void OpcodeTable::Initialize()
     /*0x10E*/ DEFINE_HANDLER(CMSG_SPLIT_ITEM,                                                       STATUS_LOGGEDIN,   PROCESS_INPLACE,        &WorldSession::HandleSplitItemOpcode                    );
     /*0x10F*/ DEFINE_HANDLER(CMSG_AUTOEQUIP_ITEM_SLOT,                                              STATUS_LOGGEDIN,   PROCESS_INPLACE,        &WorldSession::HandleAutoEquipItemSlotOpcode            );
     /*0x110*/ DEFINE_HANDLER(CMSG_UNCLAIM_LICENSE,                                                  STATUS_NEVER,      PROCESS_INPLACE,        &WorldSession::Handle_NULL                              );
-    /*0x111*/ DEFINE_HANDLER(CMSG_DESTROYITEM,                                                      STATUS_LOGGEDIN,   PROCESS_INPLACE,        &WorldSession::HandleDestroyItemOpcode                  );
+    /*0x111*/ DEFINE_HANDLER(CMSG_DESTROYITEM,                                                      STATUS_LOGGEDIN,   PROCESS_THREADUNSAFE,   &WorldSession::HandleDestroyItemOpcode                  );
     /*0x112*/ DEFINE_SERVER_OPCODE_HANDLER(SMSG_INVENTORY_CHANGE_FAILURE,                           STATUS_NEVER);
     /*0x113*/ DEFINE_SERVER_OPCODE_HANDLER(SMSG_OPEN_CONTAINER,                                     STATUS_NEVER);
     /*0x114*/ DEFINE_HANDLER(CMSG_INSPECT,                                                          STATUS_LOGGEDIN,   PROCESS_INPLACE,        &WorldSession::HandleInspectOpcode                      );

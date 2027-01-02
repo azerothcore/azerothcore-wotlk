@@ -43,6 +43,7 @@
 #include "Guild.h"
 #include "InstanceSaveMgr.h"
 #include "Item.h"
+#include "ItemTemplate.h"
 #include "Language.h"
 #include "LFGMgr.h"
 #include "Log.h"
@@ -3194,6 +3195,26 @@ void Player::DestroyItem(uint8 bag, uint8 slot, bool update)
             CharacterDatabase.Execute(stmt);
         }
 
+        if (ItemTemplate const* pProto = pItem->GetTemplate(); pProto && pProto->HasFlag(ITEM_FLAG_PETITION))
+        {
+            if (Petition const* petition = sPetitionMgr->GetPetition(pItem->GetGUID()))
+            {
+                CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+
+                CharacterDatabasePreparedStatement* stmt =
+                    CharacterDatabase.GetPreparedStatement(CHAR_DEL_PETITION_BY_ID);
+                stmt->SetData(0, petition->petitionId);
+                trans->Append(stmt);
+
+                stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PETITION_SIGNATURE_BY_ID);
+                stmt->SetData(0, petition->petitionId);
+                trans->Append(stmt);
+
+                CharacterDatabase.CommitTransaction(trans);
+                sPetitionMgr->RemovePetition(pItem->GetGUID());
+            }
+        }
+
         RemoveEnchantmentDurations(pItem);
         RemoveItemDurations(pItem);
 
@@ -6295,7 +6316,12 @@ Item* Player::_LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint3
             }
 
             if (!remove && proto->HasFlag(ITEM_FLAG_PETITION))
-                sPetitionMgr->SyncCharterSignatures(item, this);
+            {
+                if (!sPetitionMgr->GetPetition(item->GetGUID()))
+                    remove = true;
+                else
+                    sPetitionMgr->SyncCharterSignatures(item, this);
+            }
         }
         else
         {

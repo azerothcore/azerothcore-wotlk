@@ -25,25 +25,38 @@
 #include "Opcodes.h"
 #include "PetitionMgr.h"
 #include "Player.h"
+#include "PreparedStatement.h"
 #include "QueryResult.h"
+#include "SQLOperation.h"
 #include "ScriptDefines/ArenaTeamScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
+#include "Transaction.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace
 {
 constexpr uint32 TEST_GUILD_PETITION_ID = 91310;
 constexpr uint32 TEST_ARENA_PETITION_ID = 91311;
+constexpr uint32 TEST_NON_CHARTER_ENTRY = 5864;
+
+struct QueuedStatement
+{
+    uint32 Index = 0;
+    uint32 FirstParam = 0;
+};
 
 class EnchantTimeUpdateCapture : public ServerScript
 {
@@ -53,10 +66,13 @@ public:
 
     void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
     {
-        if (!Capturing || session != Session)
+        if (!Capturing)
             return;
 
-        if (packet.GetOpcode() == SMSG_ITEM_ENCHANT_TIME_UPDATE)
+        if (packet.GetOpcode() == SMSG_PETITION_SIGN_RESULTS)
+            ++SignResultCount;
+
+        if (session == Session && packet.GetOpcode() == SMSG_ITEM_ENCHANT_TIME_UPDATE)
             ++EnchantTimeUpdateCount;
     }
 
@@ -70,12 +86,81 @@ public:
     inline static WorldSession* Session = nullptr;
     inline static bool Capturing = false;
     inline static uint32 EnchantTimeUpdateCount = 0;
+    inline static uint32 SignResultCount = 0;
 };
 
 void DrainQueuedCharacterOperations()
 {
     while (SQLOperation* op = CharacterDatabase.PopQueuedOperationForTest())
         delete op;
+}
+
+std::vector<QueuedStatement> CollectQueuedStatements()
+{
+    std::vector<QueuedStatement> result;
+    while (SQLOperation* op = CharacterDatabase.PopQueuedOperationForTest())
+    {
+        std::unique_ptr<SQLOperation> guard(op);
+        if (auto const* txTask = dynamic_cast<TransactionTask const*>(op))
+        {
+            for (SQLElementData const& elem : txTask->GetTransactionForTest()->GetQueriesForTest())
+            {
+                if (elem.type != SQL_ELEMENT_PREPARED)
+                    continue;
+
+                if (PreparedStatementBase const* stmt = std::get<PreparedStatementBase*>(elem.element))
+                {
+                    uint32 firstParam = 0;
+                    if (auto const& params = stmt->GetParameters(); !params.empty())
+                    {
+                        if (uint32 const* val = std::get_if<uint32>(&params[0].data))
+                            firstParam = *val;
+                    }
+
+                    result.push_back({ stmt->GetIndex(), firstParam });
+                }
+            }
+        }
+        else if (auto const* stmtTask = dynamic_cast<PreparedStatementTask const*>(op))
+        {
+            if (PreparedStatementBase const* stmt = stmtTask->GetStatementForTest())
+            {
+                uint32 firstParam = 0;
+                if (auto const& params = stmt->GetParameters(); !params.empty())
+                {
+                    if (uint32 const* val = std::get_if<uint32>(&params[0].data))
+                        firstParam = *val;
+                }
+
+                result.push_back({ stmt->GetIndex(), firstParam });
+            }
+        }
+    }
+
+    return result;
+}
+
+bool HasStatement(
+    std::vector<QueuedStatement> const& statements, CharacterDatabaseStatements index, uint32 firstParam)
+{
+    for (QueuedStatement const& stmt : statements)
+    {
+        if (stmt.Index == uint32(index) && stmt.FirstParam == firstParam)
+            return true;
+    }
+
+    return false;
+}
+
+bool HasStatementIndex(std::vector<QueuedStatement> const& statements, CharacterDatabaseStatements index)
+{
+    for (QueuedStatement const& stmt : statements)
+    {
+        if (stmt.Index == uint32(index))
+            return true;
+    }
+
+    return false;
 }
 
 ItemTemplate MakeCharterTemplate(uint32 entry)
@@ -93,6 +178,14 @@ ItemTemplate MakeCharterTemplate(uint32 entry)
     tmpl.BuyCount = 1;
     tmpl.AllowableClass = -1;
     tmpl.AllowableRace = -1;
+    return tmpl;
+}
+
+ItemTemplate MakePlainItemTemplate(uint32 entry)
+{
+    ItemTemplate tmpl = MakeCharterTemplate(entry);
+    tmpl.Flags = ItemFlags{};
+    tmpl.Bonding = NO_BIND;
     return tmpl;
 }
 
@@ -129,10 +222,13 @@ class InMemoryInventoryResultSet : public PreparedResultSet
 {
 public:
     explicit InMemoryInventoryResultSet(InventoryDbRow row)
-        : PreparedResultSet(nullptr, nullptr, 0, 0), _row(std::move(row))
+        : InMemoryInventoryResultSet(std::vector<InventoryDbRow>{ std::move(row) }) { }
+
+    explicit InMemoryInventoryResultSet(std::vector<InventoryDbRow> rows)
+        : PreparedResultSet(nullptr, nullptr, 0, 0), _rows(std::move(rows))
     {
         m_fieldCount = 15;
-        m_rowCount = 1;
+        m_rowCount = _rows.size();
         m_rowPosition = 0;
         m_fieldMetadata.resize(15);
 
@@ -159,28 +255,44 @@ public:
         setMeta(13, DatabaseFieldTypes::Int32, "INT");
         setMeta(14, DatabaseFieldTypes::Int32, "INT");
 
-        m_rows.resize(15);
-        m_rows[0] = TestField(reinterpret_cast<char const*>(&_row.CreatorGuid), sizeof(uint32), &m_fieldMetadata[0]);
-        m_rows[1] = TestField(
-            reinterpret_cast<char const*>(&_row.GiftCreatorGuid), sizeof(uint32), &m_fieldMetadata[1]);
-        m_rows[2] = TestField(reinterpret_cast<char const*>(&_row.Count), sizeof(uint32), &m_fieldMetadata[2]);
-        m_rows[3] = TestField(reinterpret_cast<char const*>(&_row.Duration), sizeof(uint32), &m_fieldMetadata[3]);
-        m_rows[4] = TestField(_row.Charges.data(), uint32(_row.Charges.size()), &m_fieldMetadata[4]);
-        m_rows[5] = TestField(reinterpret_cast<char const*>(&_row.Flags), sizeof(uint32), &m_fieldMetadata[5]);
-        m_rows[6] = TestField(_row.Enchantments.data(), uint32(_row.Enchantments.size()), &m_fieldMetadata[6]);
-        m_rows[7] = TestField(
-            reinterpret_cast<char const*>(&_row.RandomPropertyId), sizeof(int16), &m_fieldMetadata[7]);
-        m_rows[8] = TestField(reinterpret_cast<char const*>(&_row.Durability), sizeof(uint16), &m_fieldMetadata[8]);
-        m_rows[9] = TestField(reinterpret_cast<char const*>(&_row.PlayedTime), sizeof(uint32), &m_fieldMetadata[9]);
-        m_rows[10] = TestField(_row.Text.data(), uint32(_row.Text.size()), &m_fieldMetadata[10]);
-        m_rows[11] = TestField(reinterpret_cast<char const*>(&_row.Bag), sizeof(uint32), &m_fieldMetadata[11]);
-        m_rows[12] = TestField(reinterpret_cast<char const*>(&_row.Slot), sizeof(uint8), &m_fieldMetadata[12]);
-        m_rows[13] = TestField(reinterpret_cast<char const*>(&_row.ItemGuid), sizeof(uint32), &m_fieldMetadata[13]);
-        m_rows[14] = TestField(reinterpret_cast<char const*>(&_row.ItemEntry), sizeof(uint32), &m_fieldMetadata[14]);
+        m_rows.resize(_rows.size() * 15);
+        for (std::size_t r = 0; r < _rows.size(); ++r)
+        {
+            std::size_t const base = r * 15;
+            InventoryDbRow const& row = _rows[r];
+            m_rows[base + 0] = TestField(
+                reinterpret_cast<char const*>(&row.CreatorGuid), sizeof(uint32), &m_fieldMetadata[0]);
+            m_rows[base + 1] = TestField(
+                reinterpret_cast<char const*>(&row.GiftCreatorGuid), sizeof(uint32), &m_fieldMetadata[1]);
+            m_rows[base + 2] = TestField(
+                reinterpret_cast<char const*>(&row.Count), sizeof(uint32), &m_fieldMetadata[2]);
+            m_rows[base + 3] = TestField(
+                reinterpret_cast<char const*>(&row.Duration), sizeof(uint32), &m_fieldMetadata[3]);
+            m_rows[base + 4] = TestField(row.Charges.data(), uint32(row.Charges.size()), &m_fieldMetadata[4]);
+            m_rows[base + 5] = TestField(
+                reinterpret_cast<char const*>(&row.Flags), sizeof(uint32), &m_fieldMetadata[5]);
+            m_rows[base + 6] = TestField(
+                row.Enchantments.data(), uint32(row.Enchantments.size()), &m_fieldMetadata[6]);
+            m_rows[base + 7] = TestField(
+                reinterpret_cast<char const*>(&row.RandomPropertyId), sizeof(int16), &m_fieldMetadata[7]);
+            m_rows[base + 8] = TestField(
+                reinterpret_cast<char const*>(&row.Durability), sizeof(uint16), &m_fieldMetadata[8]);
+            m_rows[base + 9] = TestField(
+                reinterpret_cast<char const*>(&row.PlayedTime), sizeof(uint32), &m_fieldMetadata[9]);
+            m_rows[base + 10] = TestField(row.Text.data(), uint32(row.Text.size()), &m_fieldMetadata[10]);
+            m_rows[base + 11] = TestField(
+                reinterpret_cast<char const*>(&row.Bag), sizeof(uint32), &m_fieldMetadata[11]);
+            m_rows[base + 12] = TestField(
+                reinterpret_cast<char const*>(&row.Slot), sizeof(uint8), &m_fieldMetadata[12]);
+            m_rows[base + 13] = TestField(
+                reinterpret_cast<char const*>(&row.ItemGuid), sizeof(uint32), &m_fieldMetadata[13]);
+            m_rows[base + 14] = TestField(
+                reinterpret_cast<char const*>(&row.ItemEntry), sizeof(uint32), &m_fieldMetadata[14]);
+        }
     }
 
 private:
-    InventoryDbRow _row;
+    std::vector<InventoryDbRow> _rows;
 };
 
 class CharterTestPlayer : public TestPlayer
@@ -221,7 +333,9 @@ protected:
         ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_MIN_PETITION_SIGNS)).WillByDefault(Return(9));
 
         _guildCharterTemplate = MakeCharterTemplate(GUILD_CHARTER);
+        _arena2v2CharterTemplate = MakeCharterTemplate(ARENA_TEAM_CHARTER_2v2);
         _arenaCharterTemplate = MakeCharterTemplate(ARENA_TEAM_CHARTER_3v3);
+        _plainItemTemplate = MakePlainItemTemplate(TEST_NON_CHARTER_ENTRY);
 
         auto* store = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         _oldTemplateSize = store->size();
@@ -230,9 +344,13 @@ protected:
             store->resize(maxEntry + 1, nullptr);
 
         _savedTemplates[0] = (*store)[GUILD_CHARTER];
-        _savedTemplates[1] = (*store)[ARENA_TEAM_CHARTER_3v3];
+        _savedTemplates[1] = (*store)[ARENA_TEAM_CHARTER_2v2];
+        _savedTemplates[2] = (*store)[ARENA_TEAM_CHARTER_3v3];
+        _savedTemplates[3] = (*store)[TEST_NON_CHARTER_ENTRY];
         (*store)[GUILD_CHARTER] = &_guildCharterTemplate;
+        (*store)[ARENA_TEAM_CHARTER_2v2] = &_arena2v2CharterTemplate;
         (*store)[ARENA_TEAM_CHARTER_3v3] = &_arenaCharterTemplate;
+        (*store)[TEST_NON_CHARTER_ENTRY] = &_plainItemTemplate;
         _templatesInstalled = true;
 
         _ownerSession = std::make_unique<WorldSession>(91301, "CharterOwnerAcct", 0, nullptr, SEC_PLAYER,
@@ -255,6 +373,7 @@ protected:
 
         EnchantTimeUpdateCapture::Session = _ownerSession.get();
         EnchantTimeUpdateCapture::EnchantTimeUpdateCount = 0;
+        EnchantTimeUpdateCapture::SignResultCount = 0;
         EnchantTimeUpdateCapture::Capturing = true;
     }
 
@@ -263,6 +382,7 @@ protected:
         EnchantTimeUpdateCapture::Capturing = false;
         EnchantTimeUpdateCapture::Session = nullptr;
         EnchantTimeUpdateCapture::EnchantTimeUpdateCount = 0;
+        EnchantTimeUpdateCapture::SignResultCount = 0;
 
         for (ObjectGuid const& guid : Petitions)
             sPetitionMgr->RemovePetition(guid);
@@ -271,6 +391,12 @@ protected:
         if (Owner)
         {
             for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+            {
+                if (Owner->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                    Owner->DestroyItem(INVENTORY_SLOT_BAG_0, slot, true);
+            }
+
+            for (uint8 slot = BANK_SLOT_ITEM_START; slot < BANK_SLOT_ITEM_END; ++slot)
             {
                 if (Owner->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
                     Owner->DestroyItem(INVENTORY_SLOT_BAG_0, slot, true);
@@ -292,7 +418,9 @@ protected:
         {
             auto* store = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
             (*store)[GUILD_CHARTER] = _savedTemplates[0];
-            (*store)[ARENA_TEAM_CHARTER_3v3] = _savedTemplates[1];
+            (*store)[ARENA_TEAM_CHARTER_2v2] = _savedTemplates[1];
+            (*store)[ARENA_TEAM_CHARTER_3v3] = _savedTemplates[2];
+            (*store)[TEST_NON_CHARTER_ENTRY] = _savedTemplates[3];
             store->resize(_oldTemplateSize);
             _templatesInstalled = false;
         }
@@ -346,8 +474,10 @@ protected:
 private:
     std::unique_ptr<WorldSession> _ownerSession;
     ItemTemplate _guildCharterTemplate{};
+    ItemTemplate _arena2v2CharterTemplate{};
     ItemTemplate _arenaCharterTemplate{};
-    std::array<ItemTemplate*, 2> _savedTemplates{};
+    ItemTemplate _plainItemTemplate{};
+    std::array<ItemTemplate*, 4> _savedTemplates{};
     std::size_t _oldTemplateSize = 0;
     bool _templatesInstalled = false;
     std::vector<TestPlayer*> _signers;
@@ -454,4 +584,177 @@ TEST_F(CharterSignatureCountTest, SignedCharterIsNotClearedByEnchantDurationTrac
     EXPECT_EQ(charter->GetEnchantmentId(PERM_ENCHANTMENT_SLOT), TEST_GUILD_PETITION_ID);
     EXPECT_EQ(charter->GetEnchantmentDuration(PERM_ENCHANTMENT_SLOT), 3u);
     EXPECT_EQ(EnchantTimeUpdateCapture::EnchantTimeUpdateCount, 0u);
+}
+
+// Destroying a charter removes its petition and signatures in memory and DB while another item leaves them intact
+// cppcheck-suppress syntaxError
+TEST_F(CharterSignatureCountTest, DestroyingCharterRemovesPetitionAndSignatures)
+{
+    Item* charter = GiveCharter(GUILD_CHARTER, GUILD_CHARTER_TYPE, TEST_GUILD_PETITION_ID, "DestroyCharterTest");
+    ASSERT_NE(charter, nullptr);
+    ObjectGuid const charterGuid = charter->GetGUID();
+    sPetitionMgr->AddSignature(charterGuid, Signer1->GetSession()->GetAccountId(), Signer1->GetGUID());
+
+    ItemPosCountVec plainDest;
+    ASSERT_EQ(Owner->CanStoreNewItem(NULL_BAG, NULL_SLOT, plainDest, TEST_NON_CHARTER_ENTRY, 1), EQUIP_ERR_OK);
+    Item* plainItem = Owner->StoreNewItem(plainDest, TEST_NON_CHARTER_ENTRY, true);
+    ASSERT_NE(plainItem, nullptr);
+
+    DrainQueuedCharacterOperations();
+    EnchantTimeUpdateCapture::SignResultCount = 0;
+
+    // Destroying another item must not touch the charter's petition or signatures
+    Owner->DestroyItem(plainItem->GetBagSlot(), plainItem->GetSlot(), true);
+    EXPECT_NE(sPetitionMgr->GetPetition(charterGuid), nullptr);
+    EXPECT_NE(sPetitionMgr->GetSignature(charterGuid), nullptr);
+    std::vector<QueuedStatement> const plainOps = CollectQueuedStatements();
+    EXPECT_FALSE(HasStatementIndex(plainOps, CHAR_DEL_PETITION_BY_ID));
+    EXPECT_FALSE(HasStatementIndex(plainOps, CHAR_DEL_PETITION_SIGNATURE_BY_ID));
+
+    // Destroying the charter removes it from stores and DB, and a later sign attempt gets no reply
+    Owner->DestroyItem(charter->GetBagSlot(), charter->GetSlot(), true);
+    EXPECT_EQ(sPetitionMgr->GetPetition(charterGuid), nullptr);
+    EXPECT_EQ(sPetitionMgr->GetSignature(charterGuid), nullptr);
+
+    std::vector<QueuedStatement> const charterOps = CollectQueuedStatements();
+    EXPECT_TRUE(HasStatement(charterOps, CHAR_DEL_PETITION_BY_ID, TEST_GUILD_PETITION_ID));
+    EXPECT_TRUE(HasStatement(charterOps, CHAR_DEL_PETITION_SIGNATURE_BY_ID, TEST_GUILD_PETITION_ID));
+
+    WorldPacket lateSign = MakeSignPacket(charterGuid);
+    Signer2->GetSession()->HandlePetitionSignOpcode(lateSign);
+    EXPECT_EQ(EnchantTimeUpdateCapture::SignResultCount, 0u);
+    EXPECT_EQ(sPetitionMgr->GetSignature(charterGuid), nullptr);
+}
+
+// Login removes orphaned charters from bags and bank while keeping a valid zero-signature charter
+// cppcheck-suppress syntaxError
+TEST_F(CharterSignatureCountTest, LoadingInventoryRemovesOrphanedChartersAndKeepsValidCharter)
+{
+    ObjectGuid const validGuid = ObjectGuid::Create<HighGuid::Item>(91360);
+    ObjectGuid const orphanBagGuid = ObjectGuid::Create<HighGuid::Item>(91361);
+    ObjectGuid const orphanBankGuid = ObjectGuid::Create<HighGuid::Item>(91362);
+
+    sPetitionMgr->AddPetition(
+        validGuid, Owner->GetGUID(), "ValidZeroSignTest", GUILD_CHARTER_TYPE, TEST_GUILD_PETITION_ID);
+    Petitions.push_back(validGuid);
+
+    InventoryDbRow validRow;
+    validRow.Enchantments = MakeCharterEnchantmentsString(TEST_GUILD_PETITION_ID, 0);
+    validRow.ItemGuid = validGuid.GetCounter();
+    validRow.ItemEntry = GUILD_CHARTER;
+    validRow.Slot = INVENTORY_SLOT_ITEM_START;
+
+    InventoryDbRow orphanBagRow;
+    orphanBagRow.Enchantments = MakeCharterEnchantmentsString(91361, 0);
+    orphanBagRow.ItemGuid = orphanBagGuid.GetCounter();
+    orphanBagRow.ItemEntry = ARENA_TEAM_CHARTER_2v2;
+    orphanBagRow.Slot = INVENTORY_SLOT_ITEM_START + 1;
+
+    InventoryDbRow orphanBankRow;
+    orphanBankRow.Enchantments = MakeCharterEnchantmentsString(91362, 0);
+    orphanBankRow.ItemGuid = orphanBankGuid.GetCounter();
+    orphanBankRow.ItemEntry = ARENA_TEAM_CHARTER_3v3;
+    orphanBankRow.Slot = BANK_SLOT_ITEM_START;
+
+    DrainQueuedCharacterOperations();
+
+    std::vector<InventoryDbRow> rows;
+    rows.push_back(std::move(validRow));
+    rows.push_back(std::move(orphanBagRow));
+    rows.push_back(std::move(orphanBankRow));
+    Owner->LoadInventoryForTest(std::make_shared<InMemoryInventoryResultSet>(std::move(rows)));
+
+    EXPECT_NE(Owner->GetItemByGuid(validGuid), nullptr);
+    EXPECT_EQ(Owner->GetItemByGuid(orphanBagGuid), nullptr);
+    EXPECT_EQ(Owner->GetItemByGuid(orphanBankGuid), nullptr);
+
+    std::vector<QueuedStatement> const ops = CollectQueuedStatements();
+    EXPECT_TRUE(HasStatement(ops, CHAR_DEL_CHAR_INVENTORY_BY_ITEM, orphanBagGuid.GetCounter()));
+    EXPECT_TRUE(HasStatement(ops, CHAR_DEL_ITEM_INSTANCE, orphanBagGuid.GetCounter()));
+    EXPECT_TRUE(HasStatement(ops, CHAR_DEL_CHAR_INVENTORY_BY_ITEM, orphanBankGuid.GetCounter()));
+    EXPECT_TRUE(HasStatement(ops, CHAR_DEL_ITEM_INSTANCE, orphanBankGuid.GetCounter()));
+    EXPECT_FALSE(HasStatement(ops, CHAR_DEL_CHAR_INVENTORY_BY_ITEM, validGuid.GetCounter()));
+    EXPECT_FALSE(HasStatement(ops, CHAR_DEL_ITEM_INSTANCE, validGuid.GetCounter()));
+}
+
+// Removing a petition for an offline owner deletes its charter item in DB and keeps petitions of other types
+// cppcheck-suppress syntaxError
+TEST_F(CharterSignatureCountTest, RemovePetitionByOwnerAndTypeRemovesOfflineCharterAndKeepsOtherType)
+{
+    ObjectGuid const offlineOwner = ObjectGuid::Create<HighGuid::Player>(91390);
+    ObjectGuid const guildCharterGuid = ObjectGuid::Create<HighGuid::Item>(91370);
+    ObjectGuid const arenaCharterGuid = ObjectGuid::Create<HighGuid::Item>(91371);
+
+    sPetitionMgr->AddPetition(
+        guildCharterGuid, offlineOwner, "OfflineGuildTest", GUILD_CHARTER_TYPE, TEST_GUILD_PETITION_ID);
+    sPetitionMgr->AddPetition(
+        arenaCharterGuid, offlineOwner, "OfflineArenaTest", ARENA_TEAM_CHARTER_3v3_TYPE, TEST_ARENA_PETITION_ID);
+    Petitions.push_back(guildCharterGuid);
+    Petitions.push_back(arenaCharterGuid);
+
+    sPetitionMgr->AddSignature(guildCharterGuid, Signer1->GetSession()->GetAccountId(), Signer1->GetGUID());
+    sPetitionMgr->AddSignature(arenaCharterGuid, Signer2->GetSession()->GetAccountId(), Signer2->GetGUID());
+
+    DrainQueuedCharacterOperations();
+
+    sPetitionMgr->RemovePetitionByOwnerAndType(offlineOwner, GUILD_CHARTER_TYPE);
+
+    EXPECT_EQ(sPetitionMgr->GetPetition(guildCharterGuid), nullptr);
+    EXPECT_EQ(sPetitionMgr->GetSignature(guildCharterGuid), nullptr);
+    EXPECT_NE(sPetitionMgr->GetPetition(arenaCharterGuid), nullptr);
+    EXPECT_NE(sPetitionMgr->GetSignature(arenaCharterGuid), nullptr);
+
+    std::vector<QueuedStatement> const ops = CollectQueuedStatements();
+    EXPECT_TRUE(HasStatement(ops, CHAR_DEL_CHAR_INVENTORY_BY_ITEM, guildCharterGuid.GetCounter()));
+    EXPECT_TRUE(HasStatement(ops, CHAR_DEL_ITEM_INSTANCE, guildCharterGuid.GetCounter()));
+    EXPECT_FALSE(HasStatement(ops, CHAR_DEL_CHAR_INVENTORY_BY_ITEM, arenaCharterGuid.GetCounter()));
+
+    // Type 0 (character deletion) clears remaining petitions without queueing duplicate item deletes
+    sPetitionMgr->RemovePetitionByOwnerAndType(offlineOwner, 0);
+    EXPECT_EQ(sPetitionMgr->GetPetition(arenaCharterGuid), nullptr);
+    EXPECT_EQ(sPetitionMgr->GetSignature(arenaCharterGuid), nullptr);
+
+    std::vector<QueuedStatement> const charDeleteOps = CollectQueuedStatements();
+    EXPECT_FALSE(HasStatementIndex(charDeleteOps, CHAR_DEL_CHAR_INVENTORY_BY_ITEM));
+    EXPECT_FALSE(HasStatementIndex(charDeleteOps, CHAR_DEL_ITEM_INSTANCE));
+}
+
+// Online removal by type destroys only that charter without duplicate petition deletes, keeping other types
+// cppcheck-suppress syntaxError
+TEST_F(CharterSignatureCountTest, RemovePetitionByOwnerAndTypeOnlineKeepsOtherType)
+{
+    Item* guildCharter = GiveCharter(GUILD_CHARTER, GUILD_CHARTER_TYPE, TEST_GUILD_PETITION_ID, "OnlineGuildTest");
+    Item* arenaCharter = GiveCharter(
+        ARENA_TEAM_CHARTER_3v3, ARENA_TEAM_CHARTER_3v3_TYPE, TEST_ARENA_PETITION_ID, "OnlineArenaTest");
+    ASSERT_NE(guildCharter, nullptr);
+    ASSERT_NE(arenaCharter, nullptr);
+
+    ObjectGuid const guildGuid = guildCharter->GetGUID();
+    ObjectGuid const arenaGuid = arenaCharter->GetGUID();
+    sPetitionMgr->AddSignature(guildGuid, Signer1->GetSession()->GetAccountId(), Signer1->GetGUID());
+    sPetitionMgr->AddSignature(arenaGuid, Signer2->GetSession()->GetAccountId(), Signer2->GetGUID());
+
+    DrainQueuedCharacterOperations();
+
+    sPetitionMgr->RemovePetitionByOwnerAndType(Owner->GetGUID(), GUILD_CHARTER_TYPE);
+
+    EXPECT_EQ(Owner->GetItemByGuid(guildGuid), nullptr);
+    EXPECT_EQ(sPetitionMgr->GetPetition(guildGuid), nullptr);
+    EXPECT_EQ(sPetitionMgr->GetSignature(guildGuid), nullptr);
+    EXPECT_NE(Owner->GetItemByGuid(arenaGuid), nullptr);
+    EXPECT_NE(sPetitionMgr->GetPetition(arenaGuid), nullptr);
+    EXPECT_NE(sPetitionMgr->GetSignature(arenaGuid), nullptr);
+
+    std::vector<QueuedStatement> const removeOps = CollectQueuedStatements();
+    EXPECT_FALSE(HasStatementIndex(removeOps, CHAR_DEL_PETITION_BY_ID));
+    EXPECT_FALSE(HasStatementIndex(removeOps, CHAR_DEL_PETITION_SIGNATURE_BY_ID));
+
+    // Destroying the remaining charter cleans up its petition and signatures
+    Owner->DestroyItem(arenaCharter->GetBagSlot(), arenaCharter->GetSlot(), true);
+    EXPECT_EQ(sPetitionMgr->GetPetition(arenaGuid), nullptr);
+    EXPECT_EQ(sPetitionMgr->GetSignature(arenaGuid), nullptr);
+
+    std::vector<QueuedStatement> const destroyOps = CollectQueuedStatements();
+    EXPECT_TRUE(HasStatement(destroyOps, CHAR_DEL_PETITION_BY_ID, TEST_ARENA_PETITION_ID));
+    EXPECT_TRUE(HasStatement(destroyOps, CHAR_DEL_PETITION_SIGNATURE_BY_ID, TEST_ARENA_PETITION_ID));
 }
