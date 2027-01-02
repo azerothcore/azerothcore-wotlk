@@ -2825,7 +2825,13 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
                         }
                         else if (member->GetMovementMgr().IsBeingTeleportedFar() &&
                                  member->GetMovementMgr().GetTeleportDest().GetMapId() == instanceSave->GetMapId())
-                            memberFailure = INSTANCE_RESET_FAILED_ZONING;
+                        {
+                            // Not when the member goes to the heroic version of it
+                            Difficulty difficulty = member->GetDifficulty(entry->IsRaid());
+                            GetDownscaledMapDifficultyData(instanceSave->GetMapId(), difficulty);
+                            if (difficulty == instanceSave->GetDifficulty())
+                                memberFailure = INSTANCE_RESET_FAILED_ZONING;
+                        }
                     }
 
                     if (memberFailure)

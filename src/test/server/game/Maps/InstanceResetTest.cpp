@@ -468,3 +468,41 @@ TEST_F(InstanceResetTest, GroupResetFailsWhenMemberIsZoningIntoThatInstance)
     EXPECT_EQ(resets[0], uint32(MAP_STORMWIND_STOCKADE));
     EXPECT_TRUE(InstanceResetPacketCapture::FailedRecords[leader->GetSession()].empty());
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(InstanceResetTest, GroupResetAllowsMemberZoningIntoHeroicCopy)
+{
+    TestPlayer* leader = CreateOnlinePlayer(97501, "LeaderHeroicZoning");
+    TestPlayer* zoningMember = CreateOnlinePlayer(97502, "HeroicZoningMember");
+
+    TestResetGroup group(97501, leader);
+    group.AddOnlineMember(zoningMember);
+    group.SetDungeonDifficulty(DUNGEON_DIFFICULTY_HEROIC);
+
+    ASSERT_NE(CreateAndBindSave(MAP_UTGARDE_KEEP, 97501, DUNGEON_DIFFICULTY_NORMAL, { leader }), nullptr);
+    StartFarTeleportTo(zoningMember, MAP_UTGARDE_KEEP);
+
+    group.ResetInstances(INSTANCE_RESET_ALL, false, leader);
+
+    EXPECT_EQ(sInstanceSaveMgr->PlayerGetBoundInstance(
+        leader->GetGUID(), MAP_UTGARDE_KEEP, DUNGEON_DIFFICULTY_NORMAL), nullptr);
+    auto const& resets = InstanceResetPacketCapture::SuccessMaps[leader->GetSession()];
+    ASSERT_EQ(resets.size(), 1u);
+    EXPECT_EQ(resets[0], uint32(MAP_UTGARDE_KEEP));
+    EXPECT_TRUE(InstanceResetPacketCapture::FailedRecords[leader->GetSession()].empty());
+
+    // A dungeon with no heroic version downscales to normal, so zoning into it still blocks.
+    ASSERT_NE(CreateAndBindSave(MAP_STORMWIND_STOCKADE, 97502, DUNGEON_DIFFICULTY_NORMAL, { leader }), nullptr);
+    StartFarTeleportTo(zoningMember, MAP_STORMWIND_STOCKADE);
+    InstanceResetPacketCapture::Clear();
+    group.ResetInstances(INSTANCE_RESET_ALL, false, leader);
+
+    EXPECT_TRUE(InstanceResetPacketCapture::SuccessMaps[leader->GetSession()].empty());
+    EXPECT_NE(sInstanceSaveMgr->PlayerGetBoundInstance(
+        leader->GetGUID(), MAP_STORMWIND_STOCKADE, DUNGEON_DIFFICULTY_NORMAL), nullptr);
+
+    auto const& failed = InstanceResetPacketCapture::FailedRecords[leader->GetSession()];
+    ASSERT_EQ(failed.size(), 1u);
+    EXPECT_EQ(failed[0].Reason, uint32(INSTANCE_RESET_FAILED_ZONING));
+    EXPECT_EQ(failed[0].MapId, uint32(MAP_STORMWIND_STOCKADE));
+}
