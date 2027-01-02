@@ -193,7 +193,7 @@ public:
 struct CapturedGuildHook
 {
     GuildHook Hook = GUILDHOOK_END;
-    Player* Target = nullptr;
+    ObjectGuid Target;
     bool IsDisbanding = false;
     bool IsKicked = false;
     uint8 EventType = 0;
@@ -214,7 +214,7 @@ public:
 
         CapturedGuildHook entry;
         entry.Hook = GUILDHOOK_ON_REMOVE_MEMBER;
-        entry.Target = player;
+        entry.Target = player ? player->GetGUID() : ObjectGuid::Empty;
         entry.IsDisbanding = isDisbanding;
         entry.IsKicked = isKicked;
         Hooks.push_back(entry);
@@ -608,7 +608,7 @@ TEST_F(GuildStatusNoticesTest, KickedMemberAndOtherMembersReceiveRemovedEventOnc
 
     ASSERT_EQ(GuildHookInit::Hooks.size(), 2u);
     EXPECT_EQ(GuildHookInit::Hooks[0].Hook, GUILDHOOK_ON_REMOVE_MEMBER);
-    EXPECT_EQ(GuildHookInit::Hooks[0].Target, kicked);
+    EXPECT_EQ(GuildHookInit::Hooks[0].Target, kicked->GetGUID());
     EXPECT_FALSE(GuildHookInit::Hooks[0].IsDisbanding);
     EXPECT_TRUE(GuildHookInit::Hooks[0].IsKicked);
     EXPECT_EQ(GuildHookInit::Hooks[1].Hook, GUILDHOOK_ON_EVENT);
