@@ -224,13 +224,17 @@ public:
 
     static bool HandleGoCreatureNameCommand(ChatHandler* handler, Tail name)
     {
-        if (name.empty())
+        std::wstring wName;
+        if (name.empty() || !Utf8toWStr(name, wName))
             return false;
+
+        wstrToLower(wName);
 
         // Several templates can share a name, so search the spawns: a template without one is never picked
         CreatureData const* spawnpoint = nullptr;
         ObjectGuid::LowType lowestSpawnId = 0;
         bool multiple = false;
+        std::wstring wTemplateName;
         for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
         {
             CreatureTemplate const* creatureTemplate = sObjectMgr->GetCreatureTemplate(data.id);
@@ -240,7 +244,11 @@ public:
             // Ignore trailing spaces, since the command parser strips them from the input
             std::string_view templateName = creatureTemplate->Name;
             templateName = templateName.substr(0, templateName.find_last_not_of(' ') + 1);
-            if (!StringEqualI(templateName, name))
+            if (!Utf8toWStr(templateName, wTemplateName))
+                continue;
+
+            wstrToLower(wTemplateName);
+            if (wTemplateName != wName)
                 continue;
 
             multiple = spawnpoint != nullptr;
