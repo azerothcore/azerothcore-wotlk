@@ -6765,11 +6765,6 @@ void Player::_LoadGroup()
         {
             if (group->GetMemberGroup(GetGUID()) <= MAX_RAID_SUBGROUPS)
             {
-                if (group->IsLeader(GetGUID()))
-                {
-                    SetPlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
-                }
-
                 uint8 subgroup = group->GetMemberGroup(GetGUID());
                 SetGroup(group, subgroup);
 
@@ -6780,8 +6775,7 @@ void Player::_LoadGroup()
         }
     }
 
-    if (!GetGroup() || !GetGroup()->IsLeader(GetGUID()))
-        RemovePlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
+    UpdateGroupLeaderFlag();
 }
 
 void Player::BindToInstance()

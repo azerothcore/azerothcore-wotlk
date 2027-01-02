@@ -344,7 +344,6 @@ bool Group::Create(Player* leader)
     m_guid = ObjectGuid::Create<HighGuid::Group>(lowguid);
     m_leaderGuid = leaderGuid;
     m_leaderName = leader->GetName();
-    leader->SetPlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
 
     if (isBGGroup() || isBFGroup())
         m_groupType = GROUPTYPE_BGRAID;
@@ -1014,14 +1013,15 @@ void Group::ChangeLeader(ObjectGuid newLeaderGuid)
         sInstanceSaveMgr->CopyBinds(m_leaderGuid, newLeaderGuid, newLeader);
     }
 
-    if (Player* oldLeader = ObjectAccessor::FindConnectedPlayer(m_leaderGuid))
-        oldLeader->RemovePlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
-
-    newLeader->SetPlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
     StopLeaderOfflineTimer();
     ObjectGuid const oldLeaderGuid = m_leaderGuid;
     m_leaderGuid = newLeader->GetGUID();
     m_leaderName = newLeader->GetName();
+
+    if (Player* oldLeader = ObjectAccessor::FindConnectedPlayer(oldLeaderGuid))
+        oldLeader->UpdateGroupLeaderFlag();
+
+    newLeader->UpdateGroupLeaderFlag();
     ToggleGroupMemberFlag(slot, MEMBER_FLAG_ASSISTANT, false);
 
     WorldPacket data(SMSG_GROUP_SET_LEADER, m_leaderName.size() + 1);
@@ -2311,7 +2311,7 @@ void Group::BroadcastReadyCheck(WorldPacket const* packet)
     for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
     {
         Player* player = itr->GetSource();
-        if (player)
+        if (player && player->GetGroup() == this)
             if (IsLeader(player->GetGUID()) || IsAssistant(player->GetGUID()))
                 player->SendDirectMessage(packet);
     }
