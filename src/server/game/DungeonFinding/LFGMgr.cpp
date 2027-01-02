@@ -710,7 +710,18 @@ namespace lfg
         bool isContinue = grp && grp->isLFGGroup() && GetState(gguid) != LFG_STATE_FINISHED_DUNGEON;
 
         if (grp && (grp->isBGGroup() || grp->isBFGroup()))
+        {
+            // Players inside a battleground or arena are in a BG group, so send the dungeon-finder error here
+            if (player->InBattleground() && std::all_of(dungeons.begin(), dungeons.end(),
+                [this](uint32 dungeonId)
+                {
+                    LfgType type = GetDungeonType(dungeonId);
+                    return type == LFG_TYPE_RANDOM || type == LFG_TYPE_HEROIC || type == LFG_TYPE_DUNGEON;
+                }))
+                player->GetSession()->SendLfgJoinResult(LfgJoinResultData(LFG_JOIN_USING_BG_SYSTEM));
+
             return;
+        }
 
         roles = FilterClassRoles(player, roles);
         // The role check of a group refuses a missing role itself, and its leader needs none in the raid browser
@@ -1772,7 +1783,7 @@ namespace lfg
                 if (itDungeon != dungeons.end())
                 {
                     dungeons.erase(itDungeon);
-                    lockMap[guid][dungeonId] = it2->second;
+                    lockMap[guid][it2->first] = it2->second;
                 }
             }
         }

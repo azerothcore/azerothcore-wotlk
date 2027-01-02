@@ -20,11 +20,13 @@
 #include "DatabaseEnv.h"
 #include "DBCfmt.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "InstanceSaveMgr.h"
 #include "LFG.h"
 #include "LFGMgr.h"
+#include "LFGPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "Opcodes.h"
@@ -34,6 +36,7 @@
 #include "ScriptDefines/GlobalScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -51,6 +54,10 @@ namespace
 {
 constexpr uint32 TEST_RAID_DUNGEON = 900301;
 constexpr uint32 TEST_LOCK_DUNGEON = 900302;
+constexpr uint32 TEST_HEROIC_LOCK_DUNGEON = 900303;
+constexpr uint32 TEST_BG_JOIN_DUNGEON = 991;
+constexpr uint32 TEST_BG_JOIN_RANDOM = 992;
+constexpr uint32 TEST_BG_JOIN_RAID = 993;
 constexpr uint32 TEST_RANDOM_HEROIC = 900310;
 constexpr uint32 TEST_POOL_HEROIC_1 = 900311;
 constexpr uint32 TEST_POOL_HEROIC_2 = 900312;
@@ -191,6 +198,14 @@ std::string ReadUpdateComment(WorldPacket packet)
     packet >> comment;
     return comment;
 }
+
+void SendLfgJoin(Player* player, uint32 slot)
+{
+    WorldPackets::LFG::LFGJoin join(WorldPacket(CMSG_LFG_JOIN, 0));
+    join.Roles = lfg::PLAYER_ROLE_DAMAGE;
+    join.Slots.push_back(slot);
+    player->GetSession()->HandleLfgJoinOpcode(join);
+}
 }
 
 class LFGRaidBrowserAndLevelsTest : public IntegrationTestFixture
@@ -227,6 +242,9 @@ protected:
 
         for (uint8 groupId : _addedGroups)
             sLFGMgr->CachedDungeonMapStore.erase(groupId);
+
+        for (uint32 id : _addedDbcDungeons)
+            sLFGDungeonStore.SetEntry(id, nullptr);
 
         for (uint32 id : _addedDungeons)
         {
@@ -300,13 +318,31 @@ protected:
         return group;
     }
 
-    uint32 AddLockDungeon(uint32 id, uint8 minLevel, uint8 maxLevel)
+    uint32 AddLockDungeon(uint32 id, uint8 minLevel, uint8 maxLevel, uint8 type = lfg::LFG_TYPE_DUNGEON)
     {
         lfg::LFGDungeonData& dungeon = sLFGMgr->LfgDungeonStore[id];
         dungeon.id = id;
-        dungeon.type = lfg::LFG_TYPE_DUNGEON;
+        dungeon.type = type;
         dungeon.minlevel = minLevel;
         dungeon.maxlevel = maxLevel;
+        sLFGMgr->CachedDungeonMapStore[0].insert(id);
+        _addedDungeons.push_back(id);
+        return dungeon.Entry();
+    }
+
+    uint32 AddJoinDbcDungeon(uint32 id, uint8 type)
+    {
+        auto* dbcEntry = new LFGDungeonEntry{};
+        dbcEntry->ID = id;
+        dbcEntry->TypeID = type;
+        sLFGDungeonStore.SetEntry(id, dbcEntry);
+        _addedDbcDungeons.push_back(id);
+
+        lfg::LFGDungeonData& dungeon = sLFGMgr->LfgDungeonStore[id];
+        dungeon.id = id;
+        dungeon.type = type;
+        dungeon.minlevel = 1;
+        dungeon.maxlevel = 80;
         sLFGMgr->CachedDungeonMapStore[0].insert(id);
         _addedDungeons.push_back(id);
         return dungeon.Entry();
@@ -371,6 +407,7 @@ protected:
 private:
     uint32 _savedOptions = 0;
     std::vector<uint8> _addedGroups;
+    std::vector<uint32> _addedDbcDungeons;
     std::vector<uint32> _addedDungeons;
     std::vector<Player*> _players;
     std::unique_ptr<Battleground> _battleground;
@@ -720,4 +757,91 @@ TEST_F(LFGRaidBrowserAndLevelsTest, PartyLockInfoSendsEmptyListWithoutGroup)
     ASSERT_EQ(packets.size(), 1u);
     EXPECT_EQ(packets[0].size(), 1u);
     EXPECT_EQ(packets[0].read<uint8>(0), 0u);
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, BattlegroundRaidMembersGetBgErrorOnDungeonJoin)
+{
+    uint32 const dungeonEntry = AddJoinDbcDungeon(TEST_BG_JOIN_DUNGEON, lfg::LFG_TYPE_DUNGEON);
+    uint32 const randomEntry = AddJoinDbcDungeon(TEST_BG_JOIN_RANDOM, lfg::LFG_TYPE_RANDOM);
+    uint32 const raidEntry = AddJoinDbcDungeon(TEST_BG_JOIN_RAID, lfg::LFG_TYPE_RAID);
+
+    Player* bgLeader = AddPlayer(9350, 80);
+    Player* bgMember = AddPlayer(9351, 80);
+    AddBattlegroundRaid(9350, { bgLeader, bgMember });
+    bgLeader->SetBattlegroundId(1, BATTLEGROUND_WS, 0, false, false, TEAM_ALLIANCE);
+    bgMember->SetBattlegroundId(1, BATTLEGROUND_WS, 0, false, false, TEAM_ALLIANCE);
+
+    RaidBrowserPacketCapture::Sent.clear();
+    SendLfgJoin(bgLeader, dungeonEntry);
+    std::vector<WorldPacket> packets = PacketsFor(bgLeader->GetGUID(), SMSG_LFG_JOIN_RESULT);
+    ASSERT_EQ(packets.size(), 1u);
+    uint32 result = 0;
+    uint32 state = 0;
+    packets[0] >> result >> state;
+    EXPECT_EQ(result, uint32(lfg::LFG_JOIN_USING_BG_SYSTEM));
+    EXPECT_EQ(state, 0u);
+    EXPECT_EQ(packets[0].rpos(), packets[0].size());
+    EXPECT_EQ(sLFGMgr->GetState(bgLeader->GetGUID()), lfg::LFG_STATE_NONE);
+
+    RaidBrowserPacketCapture::Sent.clear();
+    SendLfgJoin(bgMember, randomEntry);
+    packets = PacketsFor(bgMember->GetGUID(), SMSG_LFG_JOIN_RESULT);
+    ASSERT_EQ(packets.size(), 1u);
+    packets[0] >> result >> state;
+    EXPECT_EQ(result, uint32(lfg::LFG_JOIN_USING_BG_SYSTEM));
+    EXPECT_EQ(state, 0u);
+    EXPECT_EQ(packets[0].rpos(), packets[0].size());
+    EXPECT_EQ(sLFGMgr->GetState(bgMember->GetGUID()), lfg::LFG_STATE_NONE);
+
+    RaidBrowserPacketCapture::Sent.clear();
+    SendLfgJoin(bgLeader, raidEntry);
+    EXPECT_TRUE(PacketsFor(bgLeader->GetGUID(), SMSG_LFG_JOIN_RESULT).empty());
+    EXPECT_EQ(sLFGMgr->GetState(bgLeader->GetGUID()), lfg::LFG_STATE_NONE);
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, PartyJoinResultLockListKeepsDungeonTypeByte)
+{
+    uint32 const dungeonEntry = AddLockDungeon(TEST_LOCK_DUNGEON, 80, 80, lfg::LFG_TYPE_DUNGEON);
+    uint32 const heroicEntry = AddLockDungeon(TEST_HEROIC_LOCK_DUNGEON, 80, 80, lfg::LFG_TYPE_HEROIC);
+
+    Player* leader = AddPlayer(9360, 80);
+    Player* member = AddPlayer(9361, 70);
+    AddGroup(9360, { leader, member });
+    sLFGMgr->InitializeLockedDungeons(leader);
+    sLFGMgr->InitializeLockedDungeons(member);
+
+    lfg::LfgDungeonSet dungeons{ TEST_LOCK_DUNGEON, TEST_HEROIC_LOCK_DUNGEON };
+    RaidBrowserPacketCapture::Sent.clear();
+    sLFGMgr->JoinLfg(leader, lfg::PLAYER_ROLE_DAMAGE, dungeons, "");
+
+    std::vector<WorldPacket> packets = PacketsFor(leader->GetGUID(), SMSG_LFG_JOIN_RESULT);
+    ASSERT_EQ(packets.size(), 1u);
+
+    uint32 result = 0;
+    uint32 state = 0;
+    uint8 memberCount = 0;
+    ObjectGuid memberGuid;
+    uint32 lockCount = 0;
+    packets[0] >> result >> state >> memberCount;
+    EXPECT_EQ(result, uint32(lfg::LFG_JOIN_PARTY_NOT_MEET_REQS));
+    EXPECT_EQ(state, 0u);
+    ASSERT_EQ(memberCount, 1u);
+    packets[0] >> memberGuid >> lockCount;
+    EXPECT_EQ(memberGuid, member->GetGUID());
+    ASSERT_EQ(lockCount, 2u);
+
+    lfg::LfgLockMap memberLocks;
+    for (uint32 i = 0; i < lockCount; ++i)
+    {
+        uint32 entry = 0;
+        uint32 reason = 0;
+        packets[0] >> entry >> reason;
+        memberLocks[entry] = reason;
+    }
+
+    ASSERT_EQ(memberLocks.count(dungeonEntry), 1u);
+    EXPECT_EQ(memberLocks.at(dungeonEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+    ASSERT_EQ(memberLocks.count(heroicEntry), 1u);
+    EXPECT_EQ(memberLocks.at(heroicEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+    EXPECT_EQ(packets[0].rpos(), packets[0].size());
 }
