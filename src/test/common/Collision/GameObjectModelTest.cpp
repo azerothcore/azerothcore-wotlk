@@ -14,6 +14,9 @@
  */
 
 #include "GameObjectModel.h"
+#include "Define.h"
+#include "DynamicTree.h"
+#include "MapDefines.h"
 #include "MapTree.h"
 #include "ModelIgnoreFlags.h"
 #include "VMapDefinitions.h"
@@ -24,6 +27,7 @@
 #include <G3D/Quat.h>
 #include <G3D/Ray.h>
 #include <G3D/Vector3.h>
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -286,4 +290,84 @@ TEST_F(GameObjectModelTest, UpdatePositionIgnoresNonPositiveScale)
     G3D::Ray downRay(G3D::Vector3(0.0f, 15.0f, 2.0f), G3D::Vector3(0.0f, 0.0f, -1.0f));
     EXPECT_TRUE(model->intersectRay(downRay, maxDist, false, 1, VMAP::ModelIgnoreFlags::Nothing));
     EXPECT_NEAR(maxDist, 2.0f, 1e-3f);
+}
+
+TEST_F(GameObjectModelTest, DynamicMapTreeGetModelsInTile)
+{
+    auto containsModel = [](std::vector<GameObjectModel const*> const& models, GameObjectModel const* target)
+    {
+        return std::find(models.begin(), models.end(), target) != models.end();
+    };
+
+    // Positive coordinates: (1775, 743) -> map grid (28, 30)
+    MutableModelState posState;
+    posState.Position = G3D::Vector3(1775.0f, 743.0f, 0.0f);
+    std::unique_ptr<GameObjectModel> posModel(
+        GameObjectModel::Create(std::make_unique<TestModelOwner>(&posState), DataPath()));
+    ASSERT_NE(posModel, nullptr);
+
+    // Negative coordinates: (-700, -1200) -> map grid (33, 34)
+    MutableModelState negState;
+    negState.Position = G3D::Vector3(-700.0f, -1200.0f, 0.0f);
+    std::unique_ptr<GameObjectModel> negModel(
+        GameObjectModel::Create(std::make_unique<TestModelOwner>(&negState), DataPath()));
+    ASSERT_NE(negModel, nullptr);
+
+    // Straddling the x = 0 tile border at y in [100, 120] -> grids (31, 31) and (32, 31)
+    MutableModelState borderState;
+    borderState.Position = G3D::Vector3(0.0f, 100.0f, 0.0f);
+    borderState.Scale = 2.0f;
+    std::unique_ptr<GameObjectModel> borderModel(
+        GameObjectModel::Create(std::make_unique<TestModelOwner>(&borderState), DataPath()));
+    ASSERT_NE(borderModel, nullptr);
+
+    // Straddling the negative 4-tile corner (-SIZE_OF_GRIDS, -SIZE_OF_GRIDS) -> grids (32..33, 32..33)
+    MutableModelState cornerState;
+    cornerState.Position = G3D::Vector3(-SIZE_OF_GRIDS, -SIZE_OF_GRIDS - 5.0f, 0.0f);
+    cornerState.Scale = 2.0f;
+    std::unique_ptr<GameObjectModel> cornerModel(
+        GameObjectModel::Create(std::make_unique<TestModelOwner>(&cornerState), DataPath()));
+    ASSERT_NE(cornerModel, nullptr);
+
+    DynamicMapTree tree;
+    EXPECT_TRUE(tree.GetModelsInTile(28, 30).empty());
+
+    tree.insert(*posModel);
+    tree.insert(*negModel);
+    tree.insert(*borderModel);
+    tree.insert(*cornerModel);
+
+    // Visible immediately before balance() is called
+    EXPECT_TRUE(containsModel(tree.GetModelsInTile(28, 30), posModel.get()));
+    EXPECT_FALSE(containsModel(tree.GetModelsInTile(29, 30), posModel.get()));
+    EXPECT_FALSE(containsModel(tree.GetModelsInTile(30, 28), posModel.get()));
+
+    EXPECT_TRUE(containsModel(tree.GetModelsInTile(33, 34), negModel.get()));
+    EXPECT_FALSE(containsModel(tree.GetModelsInTile(32, 34), negModel.get()));
+    EXPECT_FALSE(containsModel(tree.GetModelsInTile(34, 33), negModel.get()));
+
+    EXPECT_TRUE(containsModel(tree.GetModelsInTile(31, 31), borderModel.get()));
+    EXPECT_TRUE(containsModel(tree.GetModelsInTile(32, 31), borderModel.get()));
+    EXPECT_FALSE(containsModel(tree.GetModelsInTile(30, 31), borderModel.get()));
+    EXPECT_FALSE(containsModel(tree.GetModelsInTile(33, 31), borderModel.get()));
+
+    for (uint32 gx = 32; gx <= 33; ++gx)
+        for (uint32 gy = 32; gy <= 33; ++gy)
+            EXPECT_TRUE(containsModel(tree.GetModelsInTile(gx, gy), cornerModel.get()));
+
+    EXPECT_FALSE(containsModel(tree.GetModelsInTile(31, 32), cornerModel.get()));
+    EXPECT_FALSE(containsModel(tree.GetModelsInTile(34, 33), cornerModel.get()));
+
+    // Out-of-bounds coordinates return empty
+    EXPECT_TRUE(tree.GetModelsInTile(MAX_NUMBER_OF_GRIDS, 0).empty());
+    EXPECT_TRUE(tree.GetModelsInTile(0, MAX_NUMBER_OF_GRIDS).empty());
+
+    // Remains consistent after balance() and reflects removal immediately
+    tree.balance();
+    EXPECT_TRUE(containsModel(tree.GetModelsInTile(28, 30), posModel.get()));
+    EXPECT_TRUE(containsModel(tree.GetModelsInTile(33, 34), negModel.get()));
+
+    tree.remove(*borderModel);
+    EXPECT_FALSE(containsModel(tree.GetModelsInTile(31, 31), borderModel.get()));
+    EXPECT_FALSE(containsModel(tree.GetModelsInTile(32, 31), borderModel.get()));
 }

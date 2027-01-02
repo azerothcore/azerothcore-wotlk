@@ -22,15 +22,20 @@
 #include "Containers.h"
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
+#include "DynamicMMapTileBuilder.h"
 #include "DynamicTree.h"
+#include "GameObjectModel.h"
 #include "GameTime.h"
 #include "Geometry.h"
+#include "GridDefines.h"
 #include "GridNotifiers.h"
 #include "GridTerrainLoader.h"
 #include "Group.h"
 #include "IVMapMgr.h"
 #include "InstanceScript.h"
 #include "LFGMgr.h"
+#include "MMapMgr.h"
+#include "MapDefines.h"
 #include "MapGrid.h"
 #include "MapInstanced.h"
 #include "Metric.h"
@@ -53,6 +58,10 @@
 #include "Weather.h"
 #include "WeatherMgr.h"
 #include "WorldConfig.h"
+#include <G3D/AABox.h>
+#include <algorithm>
+#include <cmath>
+#include <memory>
 #include <mutex>
 #include <shared_mutex>
 #include <vector>
@@ -99,6 +108,11 @@ Map::Map(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _parent) :
     _corpseUpdateTimer.SetInterval(20 * MINUTE * IN_MILLISECONDS);
 
     _poolData = sPoolMgr->InitPoolsForMap(this);
+
+    if (MMAP::MMapMgr::HasPerInstanceNavMesh(GetId()) &&
+        _mapCollisionData.OwnsNavMesh() &&
+        DisableMgr::IsPathfindingEnabled(this))
+        _mmapTileRebuilder = std::make_unique<MMAP::DynamicTileBuilder>(this);
 }
 
 // Hook called after map is created AND after added to map list
@@ -502,7 +516,11 @@ void Map::UpdatePlayerZoneStats(uint32 oldZone, uint32 newZone)
 void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
 {
     if (t_diff)
+    {
         _mapCollisionData.GetDynamicTree().update(t_diff);
+        if (_mmapTileRebuilder)
+            _mmapTileRebuilder->Update();
+    }
 
     // Update world sessions and players
     for (m_mapRefIter = m_mapRefMgr.begin(); m_mapRefIter != m_mapRefMgr.end(); ++m_mapRefIter)
@@ -1830,6 +1848,29 @@ float Map::GetWaterLevel(float x, float y) const
         return gmap->getLiquidLevel(x, y);
 
     return INVALID_HEIGHT;
+}
+
+void Map::RequestRebuildNavMeshOnGameObjectModelChange(GameObjectModel const& model)
+{
+    if (!_mmapTileRebuilder)
+        return;
+
+    // Match RegularGrid2D::Cell::ComputeCell so exact tile borders stay consistent with GetModelsInTile.
+    auto toGridCoord = [](float coord) -> uint32
+    {
+        int const gx = (CENTER_GRID_ID - 1) - static_cast<int>(std::floor(coord / SIZE_OF_GRIDS));
+        return static_cast<uint32>(std::clamp(gx, 0, MAX_NUMBER_OF_GRIDS - 1));
+    };
+
+    G3D::AABox const& bounds = model.GetBounds();
+    uint32 const minX = toGridCoord(bounds.high().x);
+    uint32 const maxX = toGridCoord(bounds.low().x);
+    uint32 const minY = toGridCoord(bounds.high().y);
+    uint32 const maxY = toGridCoord(bounds.low().y);
+
+    for (uint32 gx = minX; gx <= maxX; ++gx)
+        for (uint32 gy = minY; gy <= maxY; ++gy)
+            _mmapTileRebuilder->AddTile(gx, gy);
 }
 
 bool Map::isInLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2, uint32 phasemask, LineOfSightChecks checks, VMAP::ModelIgnoreFlags ignoreFlags) const

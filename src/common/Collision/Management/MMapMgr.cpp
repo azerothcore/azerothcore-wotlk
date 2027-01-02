@@ -17,10 +17,15 @@
 
 #include "MMapMgr.h"
 #include "Config.h"
+#include "DetourAlloc.h"
+#include "DetourNavMesh.h"
 #include "Errors.h"
 #include "Log.h"
 #include "MapDefines.h"
+#include "StringFormat.h"
+#include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace MMAP
 {
@@ -36,6 +41,26 @@ namespace MMAP
                 dir.pop_back();
 
             return dir;
+        }
+
+        bool ReadValidatedTileHeader(FILE* file, uint32 mapId, int32 x, int32 y, MmapTileHeader& outHeader)
+        {
+            MmapTileHeader fileHeader;
+            if (fread(&fileHeader, sizeof(MmapTileHeader), 1, file) != 1 || fileHeader.mmapMagic != MMAP_MAGIC)
+            {
+                LOG_ERROR("maps", "MMAP:loadMap: Bad header in mmap {:03}{:02}{:02}.mmtile", mapId, x, y);
+                return false;
+            }
+
+            if (fileHeader.mmapVersion != MMAP_VERSION)
+            {
+                LOG_ERROR("maps", "MMAP:loadMap: {:03}{:02}{:02}.mmtile was built with generator v{}, expected v{}",
+                          mapId, x, y, fileHeader.mmapVersion, MMAP_VERSION);
+                return false;
+            }
+
+            outHeader = fileHeader;
+            return true;
         }
     }
 
@@ -92,6 +117,21 @@ namespace MMAP
         return uint32(x << 16 | y);
     }
 
+    bool MMapMgr::ReadTileHeader(uint32 mapId, int32 x, int32 y, MmapTileHeader& header, std::string_view dataPath)
+    {
+        std::string fileName = Acore::StringFormat(TILE_FILE_NAME_FORMAT, NormalizeDataDir(dataPath), mapId, x, y);
+        FILE* file = fopen(fileName.c_str(), "rb");
+        if (!file)
+        {
+            LOG_DEBUG("maps", "MMAP:ReadTileHeader: Could not open mmtile file '{}'", fileName);
+            return false;
+        }
+
+        bool const ok = ReadValidatedTileHeader(file, mapId, x, y, header);
+        fclose(file);
+        return ok;
+    }
+
     bool MMapMgr::LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y, std::string_view dataPath)
     {
         // load this tile :: mmaps/MMMXXYY.mmtile
@@ -105,17 +145,8 @@ namespace MMAP
 
         // read header
         MmapTileHeader fileHeader;
-        if (fread(&fileHeader, sizeof(MmapTileHeader), 1, file) != 1 || fileHeader.mmapMagic != MMAP_MAGIC)
+        if (!ReadValidatedTileHeader(file, mapId, x, y, fileHeader))
         {
-            LOG_ERROR("maps", "MMAP:loadMap: Bad header in mmap {:03}{:02}{:02}.mmtile", mapId, x, y);
-            fclose(file);
-            return false;
-        }
-
-        if (fileHeader.mmapVersion != MMAP_VERSION)
-        {
-            LOG_ERROR("maps", "MMAP:loadMap: {:03}{:02}{:02}.mmtile was built with generator v{}, expected v{}",
-                           mapId, x, y, fileHeader.mmapVersion, MMAP_VERSION);
             fclose(file);
             return false;
         }

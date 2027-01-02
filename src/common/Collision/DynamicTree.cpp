@@ -18,6 +18,7 @@
 #include "DynamicTree.h"
 #include "BoundingIntervalHierarchyWrapper.h"
 #include "GameObjectModel.h"
+#include "MapDefines.h"
 #include "MapTree.h"
 #include "ModelIgnoreFlags.h"
 #include "ModelInstance.h"
@@ -26,10 +27,10 @@
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
 #include "WorldModel.h"
-
 #include <G3D/AABox.h>
 #include <G3D/Ray.h>
 #include <G3D/Vector3.h>
+#include <vector>
 
 using VMAP::ModelInstance;
 
@@ -144,6 +145,17 @@ void DynamicMapTree::balance()
 int DynamicMapTree::size() const
 {
     return impl ? impl->size() : 0;
+}
+
+std::vector<GameObjectModel const*> DynamicMapTree::GetModelsInTile(uint32 gx, uint32 gy) const
+{
+    if (!impl || gx >= MAX_NUMBER_OF_GRIDS || gy >= MAX_NUMBER_OF_GRIDS)
+        return {};
+
+    // RegularGrid2D cells grow with +x/+y, opposite to map grid coordinates.
+    int const rx = static_cast<int>((MAX_NUMBER_OF_GRIDS - 1) - gx);
+    int const ry = static_cast<int>((MAX_NUMBER_OF_GRIDS - 1) - gy);
+    return impl->getObjects(rx, ry);
 }
 
 void DynamicMapTree::update(uint32 t_diff)

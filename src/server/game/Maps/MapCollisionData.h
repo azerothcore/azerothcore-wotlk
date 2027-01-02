@@ -83,6 +83,7 @@ public:
     int LoadMMapTile(uint32 tileX, uint32 tileY);
     // Replaces a loaded tile when this map owns its navmesh; returns false on shared meshes.
     bool SwapMMapTile(unsigned char const* data, int dataSize);
+    [[nodiscard]] bool OwnsNavMesh() const { return _ownsNavMesh; }
 
     DynamicVMapCollisionData& GetDynamicTree() { return _dynamicVMapData; }
     DynamicVMapCollisionData const& GetDynamicTree() const { return _dynamicVMapData; }

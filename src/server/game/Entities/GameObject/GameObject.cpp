@@ -31,6 +31,7 @@
 #include "GroupMgr.h"
 #include "InstanceScript.h"
 #include "LootStore.h"
+#include "Map.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "PlayerMovementMgr.h"
@@ -47,6 +48,7 @@
 #include <G3D/Box.h>
 #include <G3D/CoordinateFrame.h>
 #include <G3D/Quat.h>
+#include <memory>
 
 namespace
 {
@@ -382,6 +384,8 @@ void GameObject::AddToWorld()
 
         EnableCollision(GetGoState() == GO_STATE_READY || IsTransport()); // pussywizard: this startOpen is unneeded here, collision depends entirely on GOState
 
+        RequestNavMeshRebuildForModel();
+
         WorldObject::AddToWorld();
 
         loot.sourceWorldObjectGUID = GetGUID();
@@ -402,9 +406,11 @@ void GameObject::RemoveFromWorld()
 
         RemoveFromOwner();
 
-        if (m_model)
-            if (GetMap()->ContainsGameObjectModel(*m_model))
-                GetMap()->RemoveGameObjectModel(*m_model);
+        if (m_model && GetMap()->ContainsGameObjectModel(*m_model))
+        {
+            RequestNavMeshRebuildForModel();
+            GetMap()->RemoveGameObjectModel(*m_model);
+        }
 
         if (Transport* transport = GetTransport())
             transport->RemovePassenger(this, true);
@@ -2966,6 +2972,15 @@ void GameObject::SetPhaseMask(uint32 newPhaseMask, bool update)
         EnableCollision(true);
 }
 
+void GameObject::RequestNavMeshRebuildForModel() const
+{
+    if (!m_model || !m_model->IsIncludedInNavMesh() || !m_model->isEnabled())
+        return;
+
+    if (Map* map = FindMap(); map && map->ContainsGameObjectModel(*m_model))
+        map->RequestRebuildNavMeshOnGameObjectModelChange(*m_model);
+}
+
 void GameObject::EnableCollision(bool enable)
 {
     if (!m_model)
@@ -2978,20 +2993,34 @@ void GameObject::EnableCollision(bool enable)
     if (enable && !sDisableMgr->IsDisabledFor(DISABLE_TYPE_GO_LOS, GetEntry(), nullptr))
         phaseMask = GetPhaseMask();
 
+    bool const stateChanged = m_model->isEnabled() != (phaseMask != 0);
+    if (stateChanged)
+        RequestNavMeshRebuildForModel();
+
     m_model->enable(phaseMask);
+
+    if (stateChanged)
+        RequestNavMeshRebuildForModel();
 }
 
 void GameObject::UpdateModel()
 {
     if (!IsInWorld())
         return;
-    if (m_model)
-        if (GetMap()->ContainsGameObjectModel(*m_model))
-            GetMap()->RemoveGameObjectModel(*m_model);
+
+    if (m_model && GetMap()->ContainsGameObjectModel(*m_model))
+    {
+        RequestNavMeshRebuildForModel();
+        GetMap()->RemoveGameObjectModel(*m_model);
+    }
+
     delete m_model;
     m_model = CreateModel();
     if (m_model)
+    {
         GetMap()->InsertGameObjectModel(*m_model);
+        RequestNavMeshRebuildForModel();
+    }
 }
 
 Player* GameObject::GetLootRecipient() const
@@ -3279,9 +3308,11 @@ void GameObject::UpdateModelPosition()
 
     if (Map* map = FindMap(); map && map->ContainsGameObjectModel(*m_model))
     {
+        RequestNavMeshRebuildForModel();
         map->RemoveGameObjectModel(*m_model);
         m_model->UpdatePosition();
         map->InsertGameObjectModel(*m_model);
+        RequestNavMeshRebuildForModel();
     }
     else
         m_model->UpdatePosition();
@@ -3330,7 +3361,13 @@ private:
 
 GameObjectModel* GameObject::CreateModel()
 {
-    return GameObjectModel::Create(std::make_unique<GameObjectModelOwnerImpl>(this), sWorld->GetDataPath());
+    GameObjectModel* model = GameObjectModel::Create(
+        std::make_unique<GameObjectModelOwnerImpl>(this), sWorld->GetDataPath());
+    if (model && GetGoType() == GAMEOBJECT_TYPE_TRAPDOOR)
+        if (Map const* map = FindMap(); map && map->HasDynamicNavMesh())
+            model->IncludeInNavMesh(true);
+
+    return model;
 }
 
 bool GameObject::IsAtInteractDistance(Player const* player, SpellInfo const* spell) const

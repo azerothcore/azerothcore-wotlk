@@ -36,6 +36,8 @@ inline void dtCustomFree(void* ptr)
     delete [] (unsigned char*)ptr;
 }
 
+struct MmapTileHeader;
+
 //  move map related classes
 namespace MMAP
 {
@@ -70,6 +72,9 @@ namespace MMAP
         [[nodiscard]] static bool HasPerInstanceNavMesh(uint32 mapId);
         static std::shared_ptr<dtNavMesh> LoadNavMesh(uint32 mapId, std::string_view dataPath = {});
         static bool LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y, std::string_view dataPath = {});
+        // Reads and validates a tile file header without loading tile geometry.
+        static bool ReadTileHeader(uint32 mapId, int32 x, int32 y, MmapTileHeader& header,
+                                   std::string_view dataPath = {});
         // Replaces an already-loaded tile with a copy of data, invalidating old polygon refs.
         static bool SwapTile(dtNavMesh* navMesh, unsigned char const* data, int dataSize);
         static ManagedNavMeshQuery CreateNavMeshQuery(dtNavMesh* navMesh);
