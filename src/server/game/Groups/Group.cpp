@@ -2865,9 +2865,12 @@ void Group::_homebindIfInstance(Player* player)
 void Group::_cancelHomebindIfInstance(Player* player)
 {
     // if player is reinvited to group and in the instance - cancel homebind timer
-    if (!player->FindMap() || !player->FindMap()->IsDungeon())
+    Map const* map = player->FindMap();
+    if (!map || !map->IsDungeon())
         return;
-    InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(player->GetGUID(), player->FindMap()->GetId(), player->GetDifficulty(player->FindMap()->IsRaid()));
+
+    // The difficulty of the new group can differ from the one of the instance
+    InstancePlayerBind const* bind = sInstanceSaveMgr->PlayerGetBoundInstance(player->GetGUID(), map->GetId(), map->GetDifficulty());
     if (bind && bind->save->GetInstanceId() == player->GetInstanceId())
         player->m_InstanceValid = true;
 }

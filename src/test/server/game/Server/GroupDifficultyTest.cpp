@@ -158,6 +158,8 @@ private:
 class DifficultyTestGroup : public Group
 {
 public:
+    DifficultyTestGroup() = default;
+
     DifficultyTestGroup(GroupType groupType, ObjectGuid::LowType guidLow, Player* leader,
         Difficulty dungeonDiff, Difficulty raidDiff)
     {
@@ -222,6 +224,34 @@ public:
         SubGroupCounterIncrease(0);
         player->SetBattlegroundOrBattlefieldRaid(this, 0);
     }
+};
+
+class ScopedMapSwitch
+{
+public:
+    ScopedMapSwitch(TestPlayer* player, Map* map, Map* restore) : _player(player), _restore(restore)
+    {
+        Switch(_player, map);
+    }
+
+    ~ScopedMapSwitch()
+    {
+        Switch(_player, _restore);
+    }
+
+private:
+    static void Switch(TestPlayer* player, Map* map)
+    {
+        if (player->IsInWorld())
+            player->RemoveFromWorld();
+
+        player->ResetMap();
+        player->SetMap(map);
+        player->AddToWorld();
+    }
+
+    TestPlayer* _player;
+    Map* _restore;
 };
 
 class GroupDifficultyTest : public IntegrationTestFixture
@@ -648,4 +678,49 @@ TEST_F(GroupDifficultyTest, BattlegroundRaidUsesOriginalGroupDifficulty)
 
     EXPECT_EQ(Member->GetDungeonDifficulty(), DUNGEON_DIFFICULTY_NORMAL);
     EXPECT_EQ(Member->GetRaidDifficulty(), RAID_DIFFICULTY_10MAN_NORMAL);
+}
+
+TEST_F(GroupDifficultyTest, ReformingNormalGroupInHeroicDungeonCancelsHomebind)
+{
+    SetupUtgardeMap();
+
+    time_t const now = GameTime::GetGameTime().count();
+    sInstanceSaveMgr->SetResetTimeFor(MAP_UTGARDE_KEEP, DUNGEON_DIFFICULTY_HEROIC, now + DAY);
+    sInstanceSaveMgr->SetExtendedResetTimeFor(MAP_UTGARDE_KEEP, DUNGEON_DIFFICULTY_HEROIC, now + 2 * DAY);
+
+    MapInstanced instancedMap(MAP_UTGARDE_KEEP);
+    InstanceMap heroicMap(MAP_UTGARDE_KEEP, 97205, DUNGEON_DIFFICULTY_HEROIC, &instancedMap);
+
+    InstanceSave* heroicSave =
+        sInstanceSaveMgr->AddInstanceSave(MAP_UTGARDE_KEEP, 97205, DUNGEON_DIFFICULTY_HEROIC, true);
+    ASSERT_NE(heroicSave, nullptr);
+
+    sInstanceSaveMgr->PlayerCreateBoundInstancesMaps(Leader->GetGUID());
+    sInstanceSaveMgr->PlayerCreateBoundInstancesMaps(Member->GetGUID());
+    ASSERT_NE(sInstanceSaveMgr->PlayerBindToInstance(Leader->GetGUID(), heroicSave, true), nullptr);
+    ASSERT_NE(sInstanceSaveMgr->PlayerBindToInstance(Member->GetGUID(), heroicSave, true), nullptr);
+    CreatedBinds.emplace_back(Leader->GetGUID(), MAP_UTGARDE_KEEP, DUNGEON_DIFFICULTY_HEROIC);
+    CreatedBinds.emplace_back(Member->GetGUID(), MAP_UTGARDE_KEEP, DUNGEON_DIFFICULTY_HEROIC);
+
+    Leader->SetDungeonDifficulty(DUNGEON_DIFFICULTY_HEROIC);
+    Member->SetDungeonDifficulty(DUNGEON_DIFFICULTY_NORMAL);
+
+    auto* oldGroup = new Group();
+    ASSERT_TRUE(oldGroup->Create(Leader));
+    ASSERT_TRUE(oldGroup->AddMember(Member));
+
+    ScopedMapSwitch leaderInHeroic(Leader, &heroicMap, GetTestMap());
+    ScopedMapSwitch memberInHeroic(Member, &heroicMap, GetTestMap());
+
+    oldGroup->RemoveMember(Leader->GetGUID());
+    EXPECT_FALSE(Leader->m_InstanceValid);
+    EXPECT_FALSE(Member->m_InstanceValid);
+
+    DifficultyTestGroup newGroup;
+    ASSERT_TRUE(newGroup.Create(Member));
+    ASSERT_TRUE(newGroup.AddMember(Leader));
+
+    EXPECT_EQ(newGroup.GetDungeonDifficulty(), DUNGEON_DIFFICULTY_NORMAL);
+    EXPECT_TRUE(Member->m_InstanceValid);
+    EXPECT_TRUE(Leader->m_InstanceValid);
 }
