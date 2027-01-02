@@ -32,6 +32,7 @@
 #include "Util.h"
 #include <boost/algorithm/string.hpp>
 #include <regex>
+#include <string>
 #include <string_view>
 
 using namespace Acore::ChatCommands;
@@ -293,13 +294,17 @@ public:
 
     static bool HandleGoGameObjectNameCommand(ChatHandler* handler, Tail name)
     {
-        if (name.empty())
+        std::wstring wName;
+        if (name.empty() || !Utf8toWStr(name, wName))
             return false;
+
+        wstrToLower(wName);
 
         // Several templates can share a name, so search the spawns: a template without one is never picked
         GameObjectData const* spawnpoint = nullptr;
         ObjectGuid::LowType lowestSpawnId = 0;
         bool multiple = false;
+        std::wstring wTemplateName;
         for (auto const& [spawnId, data] : sObjectMgr->GetAllGOData())
         {
             GameObjectTemplate const* goTemplate = sObjectMgr->GetGameObjectTemplate(data.id);
@@ -309,7 +314,11 @@ public:
             // Some names end with a space, which the command parser strips from the input
             std::string_view templateName = goTemplate->name;
             templateName = templateName.substr(0, templateName.find_last_not_of(' ') + 1);
-            if (!StringEqualI(templateName, name))
+            if (!Utf8toWStr(templateName, wTemplateName))
+                continue;
+
+            wstrToLower(wTemplateName);
+            if (wTemplateName != wName)
                 continue;
 
             multiple = spawnpoint != nullptr;
