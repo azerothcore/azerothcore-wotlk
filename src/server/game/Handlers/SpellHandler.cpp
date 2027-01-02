@@ -40,13 +40,12 @@
 #include "SpellPackets.h"
 #include "TemporarySummon.h"
 #include "TotemPackets.h"
+#include "Unit.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <cstddef>
 
 namespace
 {
@@ -1027,77 +1026,8 @@ void WorldSession::HandleMirrorImageDataRequest(WorldPacket& recvData)
     if (!unit->HasCloneCasterAura())
         return;
 
-    // Get creator of the unit (SPELL_AURA_CLONE_CASTER does not stack)
-    Unit* creator = unit->GetAuraEffectsByType(SPELL_AURA_CLONE_CASTER).front()->GetCaster();
-    if (!creator)
-        return;
-
-    uint32 const displayId = unit->GetDisplayId();
-
     WorldPackets::Spells::MirrorImageData mirrorImageData;
-    mirrorImageData.UnitGUID = guid;
-    mirrorImageData.DisplayID = displayId;
-
-    if (Player const* player = creator->ToPlayer())
-    {
-        CreatureDisplayInfoExtraEntry const* displayExtra = nullptr;
-        if (displayId != player->GetNativeDisplayId())
-        {
-            if (CreatureDisplayInfoEntry const* displayInfo = sCreatureDisplayInfoStore.LookupEntry(displayId))
-                displayExtra = sCreatureDisplayInfoExtraStore.LookupEntry(displayInfo->ExtendedDisplayInfoID);
-        }
-
-        // Only the player's own model and racial illusions (Flags & 1) wear the player's gear
-        if (displayId == player->GetNativeDisplayId() || (displayExtra && (displayExtra->Flags & 1)))
-        {
-            mirrorImageData.RaceID = displayExtra ? uint8(displayExtra->DisplayRaceID) : player->getRace();
-            // getGender() follows the current display of the player
-            mirrorImageData.Gender = displayExtra ? uint8(displayExtra->DisplaySexID)
-                : player->GetByteValue(PLAYER_BYTES_3, PLAYER_BYTES_3_OFFSET_GENDER);
-            mirrorImageData.ClassID = player->getClass();
-            mirrorImageData.SkinColor = player->GetByteValue(PLAYER_BYTES, 0);
-            mirrorImageData.Face = player->GetByteValue(PLAYER_BYTES, 1);
-            mirrorImageData.HairStyle = player->GetByteValue(PLAYER_BYTES, 2);
-            mirrorImageData.HairColor = player->GetByteValue(PLAYER_BYTES, 3);
-            mirrorImageData.FacialHair = player->GetByteValue(PLAYER_BYTES_2, 0);
-            mirrorImageData.GuildID = player->GetGuildId();
-
-            static constexpr std::array itemSlots =
-            {
-                EQUIPMENT_SLOT_HEAD,
-                EQUIPMENT_SLOT_SHOULDERS,
-                EQUIPMENT_SLOT_BODY,
-                EQUIPMENT_SLOT_CHEST,
-                EQUIPMENT_SLOT_WAIST,
-                EQUIPMENT_SLOT_LEGS,
-                EQUIPMENT_SLOT_FEET,
-                EQUIPMENT_SLOT_WRISTS,
-                EQUIPMENT_SLOT_HANDS,
-                EQUIPMENT_SLOT_BACK,
-                EQUIPMENT_SLOT_TABARD
-            };
-            static_assert(itemSlots.size() == WorldPackets::Spells::MirrorImageData::VisibleItemCount);
-
-            // Display items in visible slots
-            for (std::size_t i = 0; i < itemSlots.size(); ++i)
-            {
-                EquipmentSlots const slot = itemSlots[i];
-                if (slot == EQUIPMENT_SLOT_HEAD && player->HasPlayerFlag(PLAYER_FLAGS_HIDE_HELM))
-                    mirrorImageData.ItemDisplayIDs[i] = 0;
-                else if (slot == EQUIPMENT_SLOT_BACK && player->HasPlayerFlag(PLAYER_FLAGS_HIDE_CLOAK))
-                    mirrorImageData.ItemDisplayIDs[i] = 0;
-                else if (Item const* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
-                {
-                    uint32 displayInfoId = item->GetTemplate()->DisplayInfoID;
-
-                    sScriptMgr->OnGlobalMirrorImageDisplayItem(item, displayInfoId);
-
-                    mirrorImageData.ItemDisplayIDs[i] = displayInfoId;
-                }
-            }
-        }
-    }
-
+    unit->FillMirrorImageData(mirrorImageData);
     SendPacket(mirrorImageData.Write());
 }
 

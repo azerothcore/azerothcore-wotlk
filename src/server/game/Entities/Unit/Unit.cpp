@@ -36,6 +36,7 @@
 #include "CreatureAIImpl.h"
 #include "CreatureGroups.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "DisableMgr.h"
 #include "DynamicVisibility.h"
 #include "Errors.h"
@@ -45,6 +46,8 @@
 #include "GridTerrainData.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "Item.h"
+#include "ItemTemplate.h"
 #include "Log.h"
 #include "LootStore.h"
 #include "Map.h"
@@ -73,6 +76,7 @@
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "SpellPackets.h"
 #include "TemporarySummon.h"
 #include "Totem.h"
 #include "Transport.h"
@@ -14133,6 +14137,104 @@ void Unit::RestoreDisplayId()
 
     // no auras found - set modelid to default
     SetDisplayId(GetNativeDisplayId());
+}
+
+void Unit::CaptureMirrorImageData(Unit const* caster)
+{
+    if (!caster)
+    {
+        _mirrorImageData.reset();
+        return;
+    }
+
+    uint32 const displayId = caster->GetDisplayId();
+    auto data = std::make_unique<WorldPackets::Spells::MirrorImageData>();
+    data->DisplayID = displayId;
+
+    if (Player const* player = caster->ToPlayer())
+    {
+        CreatureDisplayInfoExtraEntry const* displayExtra = nullptr;
+        if (displayId != player->GetNativeDisplayId())
+        {
+            if (CreatureDisplayInfoEntry const* displayInfo = sCreatureDisplayInfoStore.LookupEntry(displayId))
+                displayExtra = sCreatureDisplayInfoExtraStore.LookupEntry(displayInfo->ExtendedDisplayInfoID);
+        }
+
+        // Only the player's own model and racial illusions (Flags & 1) wear the player's gear
+        if (displayId == player->GetNativeDisplayId() || (displayExtra && (displayExtra->Flags & 1)))
+        {
+            data->RaceID = displayExtra ? uint8(displayExtra->DisplayRaceID) : player->getRace();
+            // getGender() follows the current display of the player
+            data->Gender = displayExtra ? uint8(displayExtra->DisplaySexID)
+                : player->GetByteValue(PLAYER_BYTES_3, PLAYER_BYTES_3_OFFSET_GENDER);
+            data->ClassID = player->getClass();
+            data->SkinColor = player->GetByteValue(PLAYER_BYTES, 0);
+            data->Face = player->GetByteValue(PLAYER_BYTES, 1);
+            data->HairStyle = player->GetByteValue(PLAYER_BYTES, 2);
+            data->HairColor = player->GetByteValue(PLAYER_BYTES, 3);
+            data->FacialHair = player->GetByteValue(PLAYER_BYTES_2, 0);
+            data->GuildID = player->GetGuildId();
+
+            static constexpr std::array itemSlots =
+            {
+                EQUIPMENT_SLOT_HEAD, EQUIPMENT_SLOT_SHOULDERS, EQUIPMENT_SLOT_BODY, EQUIPMENT_SLOT_CHEST,
+                EQUIPMENT_SLOT_WAIST, EQUIPMENT_SLOT_LEGS, EQUIPMENT_SLOT_FEET, EQUIPMENT_SLOT_WRISTS,
+                EQUIPMENT_SLOT_HANDS, EQUIPMENT_SLOT_BACK, EQUIPMENT_SLOT_TABARD
+            };
+            static_assert(itemSlots.size() == WorldPackets::Spells::MirrorImageData::VisibleItemCount);
+
+            for (std::size_t i = 0; i < itemSlots.size(); ++i)
+            {
+                EquipmentSlots const slot = itemSlots[i];
+                if ((slot == EQUIPMENT_SLOT_HEAD && player->HasPlayerFlag(PLAYER_FLAGS_HIDE_HELM))
+                    || (slot == EQUIPMENT_SLOT_BACK && player->HasPlayerFlag(PLAYER_FLAGS_HIDE_CLOAK)))
+                    continue;
+
+                if (Item const* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                {
+                    uint32 displayInfoId = item->GetTemplate()->DisplayInfoID;
+                    sScriptMgr->OnGlobalMirrorImageDisplayItem(item, displayInfoId);
+                    data->ItemDisplayIDs[i] = displayInfoId;
+                }
+            }
+        }
+    }
+
+    _mirrorImageData = std::move(data);
+}
+
+void Unit::ClearMirrorImageData()
+{
+    _mirrorImageData.reset();
+}
+
+uint32 Unit::GetMirrorImageDisplayId() const
+{
+    return _mirrorImageData ? _mirrorImageData->DisplayID : 0;
+}
+
+void Unit::FillMirrorImageData(WorldPackets::Spells::MirrorImageData& data) const
+{
+    uint32 const displayId = GetDisplayId();
+    data.UnitGUID = GetGUID();
+    data.DisplayID = displayId;
+
+    if (!_mirrorImageData || _mirrorImageData->DisplayID != displayId || !_mirrorImageData->RaceID)
+    {
+        data.RaceID = 0;
+        return;
+    }
+
+    data.RaceID = _mirrorImageData->RaceID;
+    data.Gender = _mirrorImageData->Gender;
+    data.ClassID = _mirrorImageData->ClassID;
+    data.SkinColor = _mirrorImageData->SkinColor;
+    data.Face = _mirrorImageData->Face;
+    data.HairStyle = _mirrorImageData->HairStyle;
+    data.HairColor = _mirrorImageData->HairColor;
+    data.FacialHair = _mirrorImageData->FacialHair;
+    data.GuildID = _mirrorImageData->GuildID;
+    data.ItemDisplayIDs = _mirrorImageData->ItemDisplayIDs;
 }
 
 void Unit::AddComboPoints(Unit* target, int8 count)

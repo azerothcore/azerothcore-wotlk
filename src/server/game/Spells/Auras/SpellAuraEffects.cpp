@@ -3036,18 +3036,27 @@ void AuraEffect::HandleAuraCloneCaster(AuraApplication const* aurApp, uint8 mode
 
     if (apply)
     {
-        Unit* caster = GetCaster();
-        if (!caster || caster == target)
-            return;
+        if (mode & AURA_EFFECT_HANDLE_REAL)
+        {
+            Unit* caster = GetCaster();
+            if (!caster || caster == target)
+                return;
 
-        // What must be cloned? at least display and scale
-        target->SetDisplayId(caster->GetDisplayId());
-        target->SetUnitFlag2(UNIT_FLAG2_MIRROR_IMAGE);
+            target->CaptureMirrorImageData(caster);
+        }
+
+        if (uint32 displayId = target->GetMirrorImageDisplayId())
+        {
+            // What must be cloned? at least display and scale
+            target->SetDisplayId(displayId);
+            target->SetUnitFlag2(UNIT_FLAG2_MIRROR_IMAGE);
+        }
     }
     else
     {
         target->SetDisplayId(target->GetNativeDisplayId());
         target->RemoveUnitFlag2(UNIT_FLAG2_MIRROR_IMAGE);
+        target->ClearMirrorImageData();
     }
 }
 
