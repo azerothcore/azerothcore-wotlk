@@ -301,6 +301,8 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
         {
             LOG_ERROR("network.opcode", "HACK ALERT: Player {} ({}) is trying to complete quest (id: {}) but he has no right to do it!",
                            _player->GetName(), _player->GetGUID().ToString(), questId);
+            // The reward window waits for an answer, its buttons do nothing until then
+            _player->SendCanTakeQuestResponse(INVALIDREASON_DONT_HAVE_REQ);
             return;
         }
         if (_player->CanRewardQuest(quest, true))
@@ -414,12 +416,14 @@ void WorldSession::HandleQuestgiverRequestRewardOpcode(WorldPacket& recvData)
     if (_player->GetQuestStatus(questId) == QUEST_STATUS_NONE &&
         (quest->IsAutoComplete() || !quest->GetQuestMethod()))
     {
-        if (!_player->CanCompleteRepeatableQuest(quest))
-            return;
-
         // scripts can still refuse the quest here, like in Player::CompleteQuest
-        if (!sScriptMgr->OnPlayerBeforeQuestComplete(_player, questId))
+        if (!_player->CanCompleteRepeatableQuest(quest) ||
+            !sScriptMgr->OnPlayerBeforeQuestComplete(_player, questId))
+        {
+            // The progress window waits for an answer, its buttons do nothing until then
+            _player->SendCanTakeQuestResponse(INVALIDREASON_DONT_HAVE_REQ);
             return;
+        }
 
         _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
         return;
@@ -429,7 +433,11 @@ void WorldSession::HandleQuestgiverRequestRewardOpcode(WorldPacket& recvData)
         _player->CompleteQuest(questId);
 
     if (_player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE)
+    {
+        // The progress window waits for an answer, its buttons do nothing until then
+        _player->SendCanTakeQuestResponse(INVALIDREASON_DONT_HAVE_REQ);
         return;
+    }
 
     _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
 }
