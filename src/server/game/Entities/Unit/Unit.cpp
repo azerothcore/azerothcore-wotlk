@@ -47,6 +47,7 @@
 #include "Log.h"
 #include "LootStore.h"
 #include "MapMgr.h"
+#include "MotionMaster.h"
 #include "MovementGenerator.h"
 #include "MovementPackets.h"
 #include "MoveSpline.h"
@@ -16428,9 +16429,13 @@ void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
         GetMotionMaster()->MoveKnockbackFrom(x, y, speedXY, speedZ);
     else
     {
-        // VerifyMovementInfo drops this knockback's ack while a server jump/pull spline runs: stop that spline so
-        // the later displacement wins
-        if (GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) == EFFECT_MOTION_TYPE)
+        // VerifyMovementInfo drops this knockback's ack while a server jump, pull or charge spline runs: stop that
+        // spline so the later displacement wins. The point movement of a charge would start it again.
+        MovementGeneratorType const controlledMotion = GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED);
+        if (controlledMotion == POINT_MOTION_TYPE)
+            GetMotionMaster()->MovementExpired(false);
+
+        if (controlledMotion == EFFECT_MOTION_TYPE || controlledMotion == POINT_MOTION_TYPE)
             StopMoving();
 
         float vcos, vsin;

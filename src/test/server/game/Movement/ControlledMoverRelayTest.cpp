@@ -16,14 +16,18 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "CreatureAI.h"
 #include "DBCStores.h"
+#include "MotionMaster.h"
 #include "MovementGenerator.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "PlayerMovementMgr.h"
 #include "ScriptDefines/MovementHandlerScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "SpellAuraDefines.h"
 #include "SpellInfoTestHelper.h"
 #include "UnitDefines.h"
@@ -50,6 +54,21 @@ namespace
     Position const UnitPos(10.0f, 20.0f, 30.0f, 1.0f);
     Position const LaunchPos(11.0f, 20.0f, 30.0f, 1.0f);
     Position const FarPos(510.0f, 20.0f, 30.0f, 1.0f);
+
+    class MovementInformSpyAI : public CreatureAI
+    {
+    public:
+        explicit MovementInformSpyAI(Creature* creature) : CreatureAI(creature) { }
+
+        void UpdateAI(uint32 /*diff*/) override { }
+
+        void MovementInform(uint32 /*type*/, uint32 /*id*/) override
+        {
+            Informed = true;
+        }
+
+        bool Informed = false;
+    };
 
     // Collects who gets the messages under test (the test sessions have no socket)
     class ControlledMoverRelayCapture : public ServerScript
@@ -281,6 +300,34 @@ TEST_F(ControlledMoverRelayTest, KnockbackOfPossessedCreatureSeenAroundTheCreatu
 {
     PossessPet();
     uint32 const counter = KnockBack(Pet);
+
+    ControlledMoverRelayCapture::Watch(MSG_MOVE_KNOCK_BACK);
+    SendKnockBackAck(Pet, counter);
+
+    EXPECT_EQ(ControlledMoverRelayCapture::Receivers, std::vector<Player*>{ NearUnit });
+    EXPECT_EQ(ControlledMoverRelayCapture::Units, std::vector<ObjectGuid>{ Pet->GetGUID() });
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ControlledMoverRelayTest, KnockbackStopsPossessedCreatureChargeWithoutMovementInform)
+{
+    auto* spy = new MovementInformSpyAI(Pet);
+    Pet->AIM_Initialize(spy);
+    PossessPet();
+    Pet->GetMotionMaster()->MoveCharge(UnitPos.GetPositionX() + 20.0f, UnitPos.GetPositionY(), UnitPos.GetPositionZ(),
+        SPEED_CHARGE, EVENT_CHARGE);
+    ASSERT_FALSE(Pet->movespline->Finalized());
+
+    ControlledMoverRelayCapture::Watch(SMSG_MONSTER_MOVE, SMSG_MOVE_KNOCK_BACK);
+    uint32 const counter = KnockBack(Pet);
+
+    EXPECT_TRUE(Pet->movespline->Finalized());
+    EXPECT_EQ(Pet->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED), NULL_MOTION_TYPE);
+    EXPECT_FALSE(Pet->HasUnitState(UNIT_STATE_CHARGING | UNIT_STATE_ROAMING | UNIT_STATE_ROAMING_MOVE));
+    EXPECT_FALSE(spy->Informed);
+    ASSERT_EQ(ControlledMoverRelayCapture::Opcodes,
+        (std::vector<uint16>{ SMSG_MONSTER_MOVE, SMSG_MONSTER_MOVE, SMSG_MOVE_KNOCK_BACK }));
+    EXPECT_EQ(ControlledMoverRelayCapture::Receivers.back(), Controller);
 
     ControlledMoverRelayCapture::Watch(MSG_MOVE_KNOCK_BACK);
     SendKnockBackAck(Pet, counter);
