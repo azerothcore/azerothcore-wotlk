@@ -2686,7 +2686,7 @@ void ObjectMgr::LoadCreatureSparring()
 
         if (!GetCreatureData(spawnId))
         {
-            LOG_ERROR("sql.sql", "Entry {} has a record in `creature_sparring` but doesn't exist in `creatures` table");
+            LOG_ERROR("sql.sql", "Creature (GUID: {}) has a record in `creature_sparring` but doesn't exist in `creature` table", spawnId);
             continue;
         }
 
@@ -10805,7 +10805,7 @@ void ObjectMgr::LoadTrainers()
             if (trainerType == Trainer::Type::Class)
             {
                 if (!requirement || requirement >= MAX_CLASSES)
-                    LOG_ERROR("sql.sql", "Table `trainer` has invalid class requirement for trainer {}, ignoring");
+                    LOG_ERROR("sql.sql", "Table `trainer` has invalid class requirement for trainer {}, ignoring", trainerId);
                 else
                 {
                     uint8 classId = static_cast<uint8>(requirement);
@@ -10838,8 +10838,8 @@ void ObjectMgr::LoadTrainers()
             if (Trainer::Trainer* trainer = Acore::Containers::MapGetValuePtr(_trainers, trainerId))
                 trainer->AddGreetingLocale(locale, fields[2].Get<std::string>());
             else
-                LOG_ERROR("sql.sql", "Table `trainer_locale` references non-existing trainer (TrainerId: {}) for locale %s, ignoring",
-                    trainerId, localeName.c_str());
+                LOG_ERROR("sql.sql", "Table `trainer_locale` references non-existing trainer (TrainerId: {}) for locale {}, ignoring",
+                    trainerId, localeName);
         } while (trainerLocalesResult->NextRow());
     }
 
@@ -10862,7 +10862,7 @@ void ObjectMgr::LoadCreatureDefaultTrainers()
 
             if (!GetCreatureTemplate(creatureId))
             {
-                LOG_ERROR("sql.sql", "Table `creature_default_trainer` references non-existing creature template (CreatureId: %u), ignoring", creatureId);
+                LOG_ERROR("sql.sql", "Table `creature_default_trainer` references non-existing creature template (CreatureId: {}), ignoring", creatureId);
                 continue;
             }
 
