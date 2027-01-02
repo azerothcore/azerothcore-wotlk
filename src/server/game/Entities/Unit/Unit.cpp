@@ -76,6 +76,7 @@
 #include "TemporarySummon.h"
 #include "Totem.h"
 #include "Transport.h"
+#include "UnitDefines.h"
 #include "UnitReactionUtils.h"
 #include "UpdateData.h"
 #include "UpdateFieldFlags.h"
@@ -8001,9 +8002,14 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
     if (HasSpiritOfRedemptionAura())
         return false;
 
-    // remove SPELL_AURA_MOD_UNATTACKABLE at attack (in case non-interruptible spells stun aura applied also that not let attack)
+    // remove SPELL_AURA_MOD_UNATTACKABLE at attack unless stunned, confused or fleeing
     if (HasUnattackableAura())
+    {
+        if (HasUnitState(UNIT_STATE_CONTROLLED))
+            return false;
+
         RemoveAurasByType(SPELL_AURA_MOD_UNATTACKABLE);
+    }
 
     bool const isNewAttack = !m_attacking;
 
