@@ -20,6 +20,7 @@
 #include "MoveSpline.h"
 #include "MovementPacketBuilder.h"
 #include "Opcodes.h"
+#include "Position.h"
 #include "Transport.h"
 #include "Unit.h"
 #include "Vehicle.h"
@@ -55,6 +56,16 @@ namespace Movement
             real_position.y = pos->GetPositionY();
             real_position.z = pos->GetPositionZ();
             real_position.orientation = unit->GetOrientation();
+            if (transport)
+            {
+                // Keep the unit's current facing relative to its direct vehicle or transport
+                if (Unit* vehicle = unit->GetVehicleBase())
+                    real_position.orientation -= vehicle->GetOrientation();
+                else if (Transport* trans = unit->GetTransport())
+                    real_position.orientation -= trans->GetOrientation();
+
+                real_position.orientation = Position::NormalizeOrientation(real_position.orientation);
+            }
         }
 
         // should i do the things that user should do? - no.
