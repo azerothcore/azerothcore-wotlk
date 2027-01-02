@@ -27,11 +27,13 @@
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "SocialMgr.h"
+#include "TestPlayer.h"
 #include "TradeData.h"
 #include "UpdateFields.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "gtest/gtest.h"
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -40,6 +42,7 @@ namespace
 {
 constexpr uint32 TEST_TRADE_DISPLAY_ITEM_ENTRY_A = 900421;
 constexpr uint32 TEST_TRADE_DISPLAY_ITEM_ENTRY_B = 900422;
+constexpr uint32 TEST_TRADE_DISPLAY_SPELL = 900423;
 
 struct TradeDisplayStatusEvent
 {
@@ -503,6 +506,7 @@ TEST_F(TradeDisplaySyncTest, NotOnTaplistInEmptySlotResetsAcceptAndUpdatesBoth)
     bopItem->SetSoulboundTradeable(otherLooters);
 
     OpenTrade(PlayerA, PlayerB);
+    PlayerA->GetTradeData()->SetSpell(TEST_TRADE_DISPLAY_SPELL);
     SendAcceptTrade(PlayerB, PlayerA->GetTradeData()->GetServerStateIndex());
     ASSERT_TRUE(PlayerB->GetTradeData()->IsAccepted());
 
@@ -514,6 +518,7 @@ TEST_F(TradeDisplaySyncTest, NotOnTaplistInEmptySlotResetsAcceptAndUpdatesBoth)
     ASSERT_NE(status, nullptr);
     EXPECT_EQ(status->Slot, 0u);
     EXPECT_EQ(PlayerA->GetTradeData()->GetItem(TradeSlots(0)), nullptr);
+    EXPECT_EQ(PlayerA->GetTradeData()->GetSpell(), TEST_TRADE_DISPLAY_SPELL);
     EXPECT_FALSE(PlayerB->GetTradeData()->IsAccepted());
     EXPECT_EQ(TradeDisplayPacketCapture::CountUpdates(PlayerA->GetSession(), 0), 1u);
     EXPECT_EQ(TradeDisplayPacketCapture::CountUpdates(PlayerB->GetSession(), 1), 1u);
@@ -524,10 +529,10 @@ TEST_F(TradeDisplaySyncTest, NotOnTaplistInEmptySlotResetsAcceptAndUpdatesBoth)
     ASSERT_NE(ownUpd, nullptr);
     EXPECT_EQ(partnerUpd->Slot0Entry, 0u);
     EXPECT_EQ(partnerUpd->UpdateSeq, 2u);
-    EXPECT_EQ(partnerUpd->AcceptSeq, 2u);
+    EXPECT_EQ(partnerUpd->AcceptSeq, 3u);
     EXPECT_EQ(ownUpd->Slot0Entry, 0u);
     EXPECT_EQ(ownUpd->UpdateSeq, 2u);
-    EXPECT_EQ(ownUpd->AcceptSeq, 2u);
+    EXPECT_EQ(ownUpd->AcceptSeq, 3u);
 
     // Accepting now must not complete the trade because the partner's acceptance was cleared.
     SendAcceptTrade(PlayerA, PlayerB->GetTradeData()->GetServerStateIndex());

@@ -56,7 +56,9 @@ Item* TradeData::GetSpellCastItem() const
 
 void TradeData::SetItem(TradeSlots slot, Item* item)
 {
-    m_items[slot] = item ? item->GetGUID() : ObjectGuid::Empty;
+    ObjectGuid const itemGuid = item ? item->GetGUID() : ObjectGuid::Empty;
+    bool const slotChanged = m_items[slot] != itemGuid;
+    m_items[slot] = itemGuid;
 
     // The client resets acceptance on the offer update; no status message is needed.
     ClearAccepted();
@@ -65,6 +67,9 @@ void TradeData::SetItem(TradeSlots slot, Item* item)
     ++_serverStateIndex;
     Update(true);
     Update(false);
+
+    if (!slotChanged)
+        return;
 
     // need remove possible trader spell applied to changed item
     if (slot == TRADE_SLOT_NONTRADED)
