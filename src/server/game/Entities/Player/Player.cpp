@@ -49,6 +49,7 @@
 #include "CreatureAI.h"
 #include "CreatureData.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "Formulas.h"
@@ -12113,21 +12114,33 @@ void Player::SendInitialPacketsAfterAddToMap()
     if (pendingDynamicDifficulty && GetMap()->GetEntry()->IsDynamicDifficultyMap())
     {
         // The client gets the difficulty of the group again when it leaves the raid
-        SetStoredRaidDifficulty(Difficulty(MAX_DIFFICULTY));
+        SetStoredRaidDifficulty(Difficulty(GetMap()->GetDifficulty() ^ 2));
         GetSession()->SendChangePlayerDifficultyResult(
             WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_SET_HEROIC, GetMap()->IsHeroic() ? 1 : 0);
         GetSession()->SendChangePlayerDifficultyResult(WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_COMPLETE);
     }
     else
     {
-        Difficulty raidDifficulty = GetMap()->IsRaid() ? GetMap()->GetDifficulty() : GetRaidDifficulty();
-        if (raidDifficulty != GetRaidDifficulty() || raidDifficulty != GetStoredRaidDifficulty())
+        Group* group = GetGroup();
+        if (group && (group->isBGGroup() || group->isBFGroup()))
+            group = GetOriginalGroup();
+
+        Difficulty const activeRaidDifficulty = GetRaidDifficulty();
+        Difficulty const raidDifficulty = GetMap()->IsRaid() ? GetMap()->GetDifficulty() : activeRaidDifficulty;
+        if (raidDifficulty != activeRaidDifficulty || raidDifficulty != GetStoredRaidDifficulty())
         {
-            // With dynamic difficulty the client takes the value of the group only from the group list
-            bool isDynamicDifficulty = GetMap()->GetEntry()->IsDynamicDifficultyMap();
-            SendRaidDifficulty(GetGroup() && !isDynamicDifficulty, raidDifficulty);
-            if (GetGroup() && isDynamicDifficulty)
-                GetGroup()->SendUpdateToPlayer(GetGUID());
+            if (!group)
+                SendRaidDifficulty(false, raidDifficulty);
+            else if (GetMap()->GetEntry()->IsDynamicDifficultyMap())
+            {
+                // With dynamic difficulty the client takes the value of the group only from the group list
+                SendRaidDifficulty(false);
+                group->SendUpdateToPlayer(GetGUID());
+            }
+            else if (GetStoredRaidDifficulty() == Difficulty(MAX_DIFFICULTY))
+                SendRaidDifficulty(false);
+            else
+                SendGroupDifficulty(true, raidDifficulty);
         }
 
         SetStoredRaidDifficulty(raidDifficulty);
@@ -15691,7 +15704,7 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         stmt->SetData(index++, (uint32)GetPlayerFlags());
         stmt->SetData(index++, (uint16)GetMapId());
         stmt->SetData(index++, (uint32)GetInstanceId());
-        stmt->SetData(index++, (uint8(GetDungeonDifficulty()) | uint8(GetRaidDifficulty()) << 4));
+        stmt->SetData(index++, (uint8(GetOwnDungeonDifficulty()) | uint8(GetOwnRaidDifficulty()) << 4));
         stmt->SetData(index++, finiteAlways(GetPositionX()));
         stmt->SetData(index++, finiteAlways(GetPositionY()));
         stmt->SetData(index++, finiteAlways(GetPositionZ()));
@@ -15781,16 +15794,9 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
 
         if (!_movementMgr->IsBeingTeleported())
         {
-            Difficulty dd = GetDungeonDifficulty(), rd = GetRaidDifficulty();
-            if (Map* m = FindMap())
-                if (m->IsDungeon())
-                {
-                    if (m->IsNonRaidDungeon()) dd = m->GetDifficulty();
-                    else rd = m->GetDifficulty();
-                }
             stmt->SetData(index++, (uint16)GetMapId());
             stmt->SetData(index++, (uint32)GetInstanceId());
-            stmt->SetData(index++, (uint8(dd) | uint8(rd) << 4));
+            stmt->SetData(index++, (uint8(GetOwnDungeonDifficulty()) | uint8(GetOwnRaidDifficulty()) << 4));
             stmt->SetData(index++, finiteAlways(GetPositionX()));
             stmt->SetData(index++, finiteAlways(GetPositionY()));
             stmt->SetData(index++, finiteAlways(GetPositionZ()));
@@ -15800,7 +15806,7 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         {
             stmt->SetData(index++, (uint16)_movementMgr->GetTeleportDest().GetMapId());
             stmt->SetData(index++, (uint32)0);
-            stmt->SetData(index++, (uint8(GetDungeonDifficulty()) | uint8(GetRaidDifficulty()) << 4));
+            stmt->SetData(index++, (uint8(GetOwnDungeonDifficulty()) | uint8(GetOwnRaidDifficulty()) << 4));
             stmt->SetData(index++, finiteAlways(_movementMgr->GetTeleportDest().GetPositionX()));
             stmt->SetData(index++, finiteAlways(_movementMgr->GetTeleportDest().GetPositionY()));
             stmt->SetData(index++, finiteAlways(_movementMgr->GetTeleportDest().GetPositionZ()));

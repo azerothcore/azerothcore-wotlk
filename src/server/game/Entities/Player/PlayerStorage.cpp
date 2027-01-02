@@ -29,6 +29,7 @@
 #include "Config.h"
 #include "Creature.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "Define.h"
@@ -5302,8 +5303,8 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     uint32 raidDiff = (fields[43].Get<uint8>() >> 4) & 0x0F;
     if (raidDiff >= MAX_RAID_DIFFICULTY)
         raidDiff = RAID_DIFFICULTY_10MAN_NORMAL;
-    SetDungeonDifficulty(Difficulty(dungeonDiff));          // may be changed in _LoadGroup
-    SetRaidDifficulty(Difficulty(raidDiff));                // may be changed in _LoadGroup
+    SetDungeonDifficulty(Difficulty(dungeonDiff));
+    SetRaidDifficulty(Difficulty(raidDiff));
 
     std::string taxi_nodes = fields[42].Get<std::string>();
 
@@ -5330,24 +5331,44 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
 
     Map* map = nullptr;
 
-    // pussywizard: group changed difficulty when player was offline, teleport to the enterance of new difficulty
-    if (mapEntry && ((mapEntry->IsNonRaidDungeon() && dungeonDiff != GetDungeonDifficulty()) || (mapEntry->IsRaid() && raidDiff != GetRaidDifficulty())))
+    // Move the player to the entrance if the group changed difficulty while offline
+    if (GetGroup() && mapEntry && mapEntry->IsDungeon() && instanceId)
     {
-        bool fixed = false;
-        if (uint32 destInstId = sInstanceSaveMgr->PlayerGetDestinationInstanceId(this, mapId, GetDifficulty(mapEntry->IsRaid())))
+        Difficulty targetDiff = GetDifficulty(mapEntry->IsRaid());
+        GetDownscaledMapDifficultyData(mapId, targetDiff);
+        Difficulty const savedDiff = IsSharedDifficultyMap(mapId) ? Difficulty(targetDiff % 2) : targetDiff;
+        if (InstanceSave const* savedInstance = sInstanceSaveMgr->GetInstanceSave(instanceId);
+            savedInstance && savedInstance->GetDifficulty() != savedDiff)
         {
-            instanceId = destInstId;
-            if (AreaTriggerTeleport const* at = sObjectMgr->GetMapEntranceTrigger(mapId))
+            bool fixed = false;
+            if (uint32 destInstId = sInstanceSaveMgr->PlayerGetDestinationInstanceId(this, mapId, targetDiff))
             {
-                Relocate(at->target_X, at->target_Y, at->target_Z, at->target_Orientation);
-                fixed = true;
+                instanceId = destInstId;
+                if (AreaTriggerTeleport const* at = sObjectMgr->GetMapEntranceTrigger(mapId))
+                {
+                    Relocate(at->target_X, at->target_Y, at->target_Z, at->target_Orientation);
+                    fixed = true;
+                }
+            }
+            if (!fixed)
+            {
+                RelocateToHomebind();
+                mapEntry = sMapStore.LookupEntry(mapId);
             }
         }
-        if (!fixed)
-        {
-            RelocateToHomebind();
-            mapEntry = sMapStore.LookupEntry(mapId);
-        }
+    }
+
+    // check whether player was unbound or is bound to another instance
+    if (mapEntry && !mapEntry->IsBattlegroundOrArena() && instanceId)
+    {
+        Difficulty checkDiff = GetDifficulty(mapEntry->IsRaid());
+        if (!GetGroup())
+            if (InstanceSave const* savedInstance = sInstanceSaveMgr->GetInstanceSave(instanceId))
+                checkDiff = savedInstance->GetDifficulty();
+
+        InstanceSave* save = sInstanceSaveMgr->PlayerGetInstanceSave(GetGUID(), mapId, checkDiff);
+        if (!save || save->GetInstanceId() != instanceId)
+            instanceId = 0;
     }
 
     if (!mapEntry || !IsPositionValid())
@@ -5401,6 +5422,7 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
         }
         else
         {
+            SetLocationInstanceId(instanceId);
             map = sMapMgr->CreateMap(mapId, this);
             if (map)
             {
@@ -5471,14 +5493,6 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
             LOG_DEBUG("entities.player.loading", "Player {} using client without required expansion tried login at non accessible map {}", GetName(), mapId);
             RelocateToHomebind();
         }
-
-        // check whether player was unbound or is bound to another instance
-        if (instanceId)
-        {
-            InstanceSave* save = sInstanceSaveMgr->PlayerGetInstanceSave(GetGUID(), mapId, GetDifficulty(mapEntry->IsRaid()));
-            if (!save || save->GetInstanceId() != instanceId)
-                instanceId = 0;
-        }
     }
 
     // if the player is in an instance and it has been reset in the meantime teleport him to the entrance
@@ -5494,11 +5508,15 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     // NOW player must have valid map
     // load the player's map here if it's not already loaded
     if (!map)
+    {
+        SetLocationInstanceId(instanceId);
         map = sMapMgr->CreateMap(mapId, this);
+    }
 
     if (!map)
     {
         instanceId = 0;
+        SetLocationInstanceId(0);
         AreaTriggerTeleport const* at = sObjectMgr->GetGoBackTrigger(mapId);
         if (at)
         {
@@ -6773,10 +6791,6 @@ void Player::_LoadGroup()
             {
                 uint8 subgroup = group->GetMemberGroup(GetGUID());
                 SetGroup(group, subgroup);
-
-                // the group leader may change the instance difficulty while the player is offline
-                SetDungeonDifficulty(group->GetDungeonDifficulty());
-                SetRaidDifficulty(group->GetRaidDifficulty());
             }
         }
     }

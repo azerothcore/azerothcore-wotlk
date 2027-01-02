@@ -17,7 +17,10 @@
 
 #include "AccountMgr.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
+#include "Define.h"
 #include "GameTime.h"
+#include "Group.h"
 #include "InstancePackets.h"
 #include "Mail.h"
 #include "MapMgr.h"
@@ -168,20 +171,70 @@ void Player::SendExplorationExperience(uint32 Area, uint32 Experience)
     SendDirectMessage(&data);
 }
 
+namespace
+{
+template <typename Packet>
+void SendDifficultyPacket(Player* player, uint32 difficulty, bool setLocal, bool setParty)
+{
+    Packet packet;
+    packet.Difficulty = difficulty;
+    packet.Unk = setLocal ? 1 : 0;
+    packet.IsInGroup = setParty ? 1 : 0;
+    player->SendDirectMessage(packet.Write());
+}
+}
+
+Difficulty Player::GetDifficulty(bool isRaid) const
+{
+    Group const* group = GetGroup();
+    if (group && (group->isBGGroup() || group->isBFGroup()))
+        group = GetOriginalGroup();
+
+    if (group)
+        return group->GetDifficulty(isRaid);
+
+    return isRaid ? m_raidDifficulty : m_dungeonDifficulty;
+}
+
+void Player::SendGroupDifficulty(bool isRaid, Difficulty difficulty)
+{
+    if (isRaid)
+        SendDifficultyPacket<WorldPackets::Instance::SetRaidDifficulty>(this, difficulty, false, true);
+    else
+        SendDifficultyPacket<WorldPackets::Instance::SetDungeonDifficulty>(this, difficulty, false, true);
+}
+
 void Player::SendDungeonDifficulty(bool IsInGroup)
 {
-    WorldPackets::Instance::SetDungeonDifficulty setDungeonDifficulty;
-    setDungeonDifficulty.Difficulty = GetDungeonDifficulty();
-    setDungeonDifficulty.IsInGroup = IsInGroup;
-    SendDirectMessage(setDungeonDifficulty.Write());
+    Difficulty const ownDifficulty = GetOwnDungeonDifficulty();
+    Difficulty const activeDifficulty = IsInGroup ? GetDungeonDifficulty() : ownDifficulty;
+    if (IsInGroup && activeDifficulty != ownDifficulty)
+    {
+        SendDifficultyPacket<WorldPackets::Instance::SetDungeonDifficulty>(this, ownDifficulty, true, false);
+        SendGroupDifficulty(false, activeDifficulty);
+        return;
+    }
+
+    SendDifficultyPacket<WorldPackets::Instance::SetDungeonDifficulty>(this, activeDifficulty, true, IsInGroup);
 }
 
 void Player::SendRaidDifficulty(bool IsInGroup, int32 forcedDifficulty)
 {
-    WorldPackets::Instance::SetRaidDifficulty setRaidDifficulty;
-    setRaidDifficulty.Difficulty = (forcedDifficulty == -1 ? GetRaidDifficulty() : forcedDifficulty);
-    setRaidDifficulty.IsInGroup = IsInGroup;
-    SendDirectMessage(setRaidDifficulty.Write());
+    Difficulty const ownDifficulty = GetOwnRaidDifficulty();
+    if (IsInGroup && forcedDifficulty == -1)
+    {
+        Difficulty const activeDifficulty = GetRaidDifficulty();
+        if (activeDifficulty != ownDifficulty)
+        {
+            SendDifficultyPacket<WorldPackets::Instance::SetRaidDifficulty>(this, ownDifficulty, true, false);
+            SendGroupDifficulty(true, activeDifficulty);
+            return;
+        }
+    }
+
+    Difficulty const difficulty = forcedDifficulty != -1 ? Difficulty(forcedDifficulty)
+        : IsInGroup ? GetRaidDifficulty() : ownDifficulty;
+    SendDifficultyPacket<WorldPackets::Instance::SetRaidDifficulty>(this, difficulty, true, IsInGroup);
 }
 
 void Player::SendResetFailedNotify(uint32 mapid)

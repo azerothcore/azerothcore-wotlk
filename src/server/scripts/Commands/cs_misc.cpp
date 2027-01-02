@@ -26,8 +26,8 @@
 #include "CommandScript.h"
 #include "Common.h"
 #include "Creature.h"
-#include "DBCStores.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "GameGraveyard.h"
 #include "GameObject.h"
 #include "GameTime.h"
@@ -40,11 +40,11 @@
 #include "GridTerrainLoader.h"
 #include "Group.h"
 #include "GuildMgr.h"
-#include "IPLocation.h"
 #include "InstanceSaveMgr.h"
+#include "IPLocation.h"
+#include "Language.h"
 #include "LFG.h"
 #include "LFGMgr.h"
-#include "Language.h"
 #include "Map.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
@@ -843,7 +843,8 @@ public:
                 }
 
                 // if the GM is bound to another instance, he will not be bound to another one
-                InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(_player->GetGUID(), targetPlayer->GetMapId(), targetPlayer->GetDifficulty(map->IsRaid()));
+                InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(
+                    _player->GetGUID(), targetPlayer->GetMapId(), map->GetDifficulty());
                 if (!bind)
                 {
                     if (InstanceSave* save = sInstanceSaveMgr->GetInstanceSave(target->GetConnectedPlayer()->GetInstanceId()))
@@ -852,13 +853,21 @@ public:
                     }
                 }
 
-                if (map->IsRaid())
+                if (!_player->GetGroup())
                 {
-                    _player->SetRaidDifficulty(targetPlayer->GetRaidDifficulty());
-                }
-                else
-                {
-                    _player->SetDungeonDifficulty(targetPlayer->GetDungeonDifficulty());
+                    if (map->IsRaid())
+                    {
+                        if (_player->GetOwnRaidDifficulty() != map->GetDifficulty())
+                        {
+                            _player->SetRaidDifficulty(map->GetDifficulty());
+                            _player->SendRaidDifficulty(false);
+                        }
+                    }
+                    else if (_player->GetOwnDungeonDifficulty() != map->GetDifficulty())
+                    {
+                        _player->SetDungeonDifficulty(map->GetDifficulty());
+                        _player->SendDungeonDifficulty(false);
+                    }
                 }
             }
 
