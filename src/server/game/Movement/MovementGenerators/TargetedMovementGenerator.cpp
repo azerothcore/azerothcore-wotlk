@@ -352,7 +352,8 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
     bool const isPaused = owner->HasUnitState(UNIT_STATE_NOT_MOVE) || HasLostTarget(owner) || isStoppedBecauseOfCasting;
 
     // splines cannot launch at this speed (see MoveSplineInitArgs::Validate), e.g. Hardened Bark (62663) at 20 stacks
-    bool const isSlowedToStop = !isPaused && owner->GetSpeed(MOVE_RUN) <= 0.01f;
+    // distancing only ends with its movement, so it is not paused
+    bool const isSlowedToStop = !isPaused && m_currentMode != CHASE_MODE_DISTANCING && owner->GetSpeed(MOVE_RUN) <= 0.01f;
 
     // the owner might be unable to move (rooted, casting or slowed to a stop), or we have lost the target, pause movement
     if (isPaused || isSlowedToStop)
