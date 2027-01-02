@@ -1824,8 +1824,17 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx3 |= SPELL_ATTR3_DOT_STACKING_RULE;
     });
 
+    // Malygos picks one of his four portals
+    ApplySpellFix({
+        56047,  // Random Portal
+        56140   // Summon Power Spark
+        }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->MaxAffectedTargets = 1;
+    });
+
     // Vortex (Control Vehicle)
-    ApplySpellFix({ 56263 }, [](SpellInfo* spellInfo)
+    ApplySpellFix({ 55853, 56263, 61071, 61072, 61073, 61074, 61075 }, [](SpellInfo* spellInfo)
     {
         spellInfo->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
     });
@@ -1902,12 +1911,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_1].BasePoints = 2499;
         spellInfo->RangeEntry = sSpellRangeStore.LookupEntry(1);
         spellInfo->AttributesEx2 |= SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
-    });
-
-    //Alexstrasza - Gift
-    ApplySpellFix({ 61028 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(TARGET_DEST_DEST);
     });
 
     // Meeting Stone Summon

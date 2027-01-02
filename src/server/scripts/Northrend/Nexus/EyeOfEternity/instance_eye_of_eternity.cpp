@@ -18,6 +18,7 @@
 #include "eye_of_eternity.h"
 #include "GameObject.h"
 #include "InstanceMapScript.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "Vehicle.h"
@@ -27,6 +28,15 @@
 ObjectData const creatureData[] =
 {
     { NPC_MALYGOS, DATA_MALYGOS },
+    { NPC_ALEXSTRASZA_INVISIBLE, DATA_ALEXSTRASZA_INVISIBLE },
+    { 0, 0 }
+};
+
+// Power Sparks are summoned by the portals, Nexus Lords by their disks
+ObjectData const summonData[] =
+{
+    { NPC_POWER_SPARK, DATA_MALYGOS },
+    { NPC_NEXUS_LORD, DATA_MALYGOS },
     { 0, 0 }
 };
 
@@ -46,11 +56,14 @@ struct instance_eye_of_eternity : public InstanceScript
         SetHeaders(DataHeader);
         SetBossNumber(EncounterCount);
         LoadObjectData(creatureData, gameobjectData);
+        LoadSummonData(summonData);
         Initialize();
         _pokeAchievementValid = false;
+        _lowerExitPortalSummoned = false;
     }
 
     bool _pokeAchievementValid = false;
+    bool _lowerExitPortalSummoned = false;
     GuidVector _vortexTriggers;
 
     void OnCreatureCreate(Creature* creature) override
@@ -73,30 +86,40 @@ struct instance_eye_of_eternity : public InstanceScript
         return InstanceScript::GetGuidData(data);
     }
 
-    void VortexHandling()
+    void SummonLowerExitPortal()
     {
-        if (_vortexTriggers.empty())
+        if (_lowerExitPortalSummoned)
             return;
 
-        size_t triggerIndex = 0;
-        size_t triggerCount = _vortexTriggers.size();
-
-        instance->DoForAllPlayers([&](Player* player)
-        {
-            if (!player->IsAlive() || player->IsGameMaster())
-                return;
-
-            if (Creature* trigger = instance->GetCreature(_vortexTriggers[triggerIndex]))
-                player->CastSpell(trigger, SPELL_VORTEX_4, true);
-
-            triggerIndex = (triggerIndex + 1) % triggerCount;
-        });
+        _lowerExitPortalSummoned = true;
+        instance->SummonGameObject(GO_EXIT_PORTAL, LowerExitPortalPos, 0.0f, 0.0f, -0.544639f, 0.838671f, 0);
     }
 
     void OnPlayerEnter(Player* player) override
     {
-        if (player && player->IsAlive() && IsBossDone(DATA_MALYGOS))
+        if (!player || !IsBossDone(DATA_MALYGOS))
+            return;
+
+        SummonLowerExitPortal();
+
+        if (player->IsAlive())
+        {
             player->CastSpell(player, SPELL_SUMMON_RED_DRAGON_BUDDY, true);
+            return;
+        }
+
+        // A player who died at the kill is resurrected only after entering, and the platform is gone
+        uint32 instanceId = instance->GetInstanceId();
+        player->m_Events.AddEventAtOffset([playerGUID = player->GetGUID(), instanceId]
+        {
+            Player* player = ObjectAccessor::FindPlayer(playerGUID);
+            if (!player || !player->IsAlive() || player->GetInstanceId() != instanceId)
+                return;
+
+            if (InstanceScript* instance = player->GetInstanceScript())
+                if (instance->IsBossDone(DATA_MALYGOS))
+                    player->CastSpell(player, SPELL_SUMMON_RED_DRAGON_BUDDY, true);
+        }, 0ms);
     }
 
     void OnGameObjectCreate(GameObject* gameobject) override
@@ -107,7 +130,7 @@ struct instance_eye_of_eternity : public InstanceScript
 
         if (IsBossDone(DATA_MALYGOS))
         {
-            if (entry == GO_IRIS_N || entry == GO_IRIS_H)
+            if (entry == GO_IRIS_N || entry == GO_IRIS_H || (entry == GO_EXIT_PORTAL && gameobject->GetSpawnId()))
                 gameobject->SetPhaseMask(2, true);
             else if (entry == GO_NEXUS_PLATFORM)
             {
@@ -129,16 +152,14 @@ struct instance_eye_of_eternity : public InstanceScript
                     if (Creature* trigger = iris->SummonCreature(NPC_WORLD_TRIGGER_LAOI, *iris, TEMPSUMMON_TIMED_DESPAWN, 10000))
                         trigger->CastSpell(trigger, SPELL_IRIS_ACTIVATED, true);
                 }
-                break;
-            }
-            case DATA_HIDE_IRIS_AND_PORTAL:
-                if (GameObject* iris = GetGameObject(DATA_IRIS))
-                    iris->SetPhaseMask(2, true);
+                // The exit portal goes as the fight starts, the Iris later
                 if (GameObject* portal = GetGameObject(DATA_EXIT_PORTAL))
                     portal->SetPhaseMask(2, true);
                 break;
-            case DATA_VORTEX_HANDLING:
-                VortexHandling();
+            }
+            case DATA_HIDE_IRIS:
+                if (GameObject* iris = GetGameObject(DATA_IRIS))
+                    iris->SetPhaseMask(2, true);
                 break;
         }
     }
@@ -173,10 +194,15 @@ struct instance_eye_of_eternity : public InstanceScript
                 break;
             case DONE:
                 _pokeAchievementValid = false;
-                if (GameObject* portal = GetGameObject(DATA_EXIT_PORTAL))
-                    portal->SetPhaseMask(1, true);
-                if (Creature* malygos = GetCreature(DATA_MALYGOS))
-                    malygos->SummonCreature(NPC_ALEXSTRASZA, 798.0f, 1268.0f, 299.0f, 2.45f, TEMPSUMMON_MANUAL_DESPAWN);
+                scheduler.Schedule(3700ms, [this](TaskContext)
+                {
+                    instance->SummonCreature(NPC_ALEXSTRASZA, AlexstraszaSpawnPos);
+                });
+                // Together with Alexstrasza's gift
+                scheduler.Schedule(11800ms, [this](TaskContext)
+                {
+                    SummonLowerExitPortal();
+                });
                 break;
             default:
                 break;
