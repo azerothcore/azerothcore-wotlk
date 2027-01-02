@@ -4538,10 +4538,10 @@ void Unit::_UpdateAutoRepeatSpell()
         SpellCastResult result = m_currentSpells[CURRENT_AUTOREPEAT_SPELL]->CheckCast(true);
         if (result != SPELL_CAST_OK)
         {
-            if (spellProto->Id != HUNTER_AUTOSHOOT)
-            {
+            // Auto Shot waits when it can't shoot, but not without a target
+            if (spellProto->Id != HUNTER_AUTOSHOOT ||
+                !m_currentSpells[CURRENT_AUTOREPEAT_SPELL]->m_targets.GetUnitTargetGUID())
                 InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
-            }
 
             return;
         }

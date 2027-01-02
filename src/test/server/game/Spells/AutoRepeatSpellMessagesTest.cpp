@@ -31,6 +31,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "Unit.h"
+#include "UnitDefines.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
@@ -45,6 +46,7 @@ constexpr uint32 TEST_MODEL_ID = 99880;
 constexpr uint32 TEST_AUTOREPEAT_SPELL_ID = 99881;
 constexpr uint32 TEST_CAST_TIME_SPELL_ID = 99882;
 constexpr uint32 TEST_FEIGN_DEATH_SPELL_ID = 99883;
+constexpr uint32 AUTO_SHOT_SPELL_ID = 75;
 constexpr uint8 INITIAL_CAST_COUNT = 5;
 constexpr uint8 RECAST_COUNT = 9;
 constexpr int32 CAST_TIME_MS = 3000;
@@ -53,7 +55,8 @@ constexpr uint32 TEST_SPELL_IDS[] =
 {
     TEST_AUTOREPEAT_SPELL_ID,
     TEST_CAST_TIME_SPELL_ID,
-    TEST_FEIGN_DEATH_SPELL_ID
+    TEST_FEIGN_DEATH_SPELL_ID,
+    AUTO_SHOT_SPELL_ID
 };
 
 struct CapturedCastFailed
@@ -156,15 +159,18 @@ protected:
         _rangeEntry.RangeMax[0] = 100.0f;
         _rangeEntry.RangeMax[1] = 100.0f;
 
-        SpellInfo* autoRepeatInfo = SpellInfoBuilder()
-            .WithId(TEST_AUTOREPEAT_SPELL_ID)
-            .WithEffect(EFFECT_0, SPELL_EFFECT_DUMMY)
-            .WithEffectImplicitTargets(EFFECT_0, TARGET_UNIT_TARGET_ENEMY)
-            .Build();
-        autoRepeatInfo->AttributesEx2 |= SPELL_ATTR2_AUTO_REPEAT | SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
-        autoRepeatInfo->ExplicitTargetMask = TARGET_FLAG_UNIT;
-        autoRepeatInfo->RangeEntry = &_rangeEntry;
-        sSpellMgr->SetSpellInfoForTest(TEST_AUTOREPEAT_SPELL_ID, autoRepeatInfo);
+        for (uint32 id : { TEST_AUTOREPEAT_SPELL_ID, AUTO_SHOT_SPELL_ID })
+        {
+            SpellInfo* autoRepeatInfo = SpellInfoBuilder()
+                .WithId(id)
+                .WithEffect(EFFECT_0, SPELL_EFFECT_DUMMY)
+                .WithEffectImplicitTargets(EFFECT_0, TARGET_UNIT_TARGET_ENEMY)
+                .Build();
+            autoRepeatInfo->AttributesEx2 |= SPELL_ATTR2_AUTO_REPEAT | SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
+            autoRepeatInfo->ExplicitTargetMask = TARGET_FLAG_UNIT_ENEMY;
+            autoRepeatInfo->RangeEntry = &_rangeEntry;
+            sSpellMgr->SetSpellInfoForTest(id, autoRepeatInfo);
+        }
 
         SpellInfo* castTimeInfo = SpellInfoBuilder()
             .WithId(TEST_CAST_TIME_SPELL_ID)
@@ -191,7 +197,7 @@ protected:
         Caster->SetPhaseMask(1, false);
         Caster->SetNativeDisplayId(TEST_MODEL_ID);
         ObjectAccessor::AddObject<Player>(Caster);
-        for (uint32 id : { TEST_AUTOREPEAT_SPELL_ID, TEST_CAST_TIME_SPELL_ID })
+        for (uint32 id : { TEST_AUTOREPEAT_SPELL_ID, TEST_CAST_TIME_SPELL_ID, AUTO_SHOT_SPELL_ID })
         {
             Caster->GetSpellMap()[id] = new PlayerSpell{
                 PLAYERSPELL_UNCHANGED, true, static_cast<uint8>(1u << Caster->GetActiveSpec())
@@ -205,6 +211,13 @@ protected:
         Enemy->SetNativeDisplayId(TEST_MODEL_ID);
         GetTestMap()->GetObjectsStore().Insert<Creature>(Enemy->GetGUID(), Enemy);
         EnemyInserted = true;
+
+        Other = CreateTestCreature(9883, 12346, TEST_FACTION_HOSTILE_TO_ALL);
+        Other->SetMaxHealth(10000);
+        Other->SetHealth(10000);
+        Other->SetPhaseMask(1, false);
+        Other->SetNativeDisplayId(TEST_MODEL_ID);
+        GetTestMap()->GetObjectsStore().Insert<Creature>(Other->GetGUID(), Other);
 
         AutoRepeatPacketCapture::Reset(Caster->GetSession());
     }
@@ -230,17 +243,23 @@ protected:
                 GetTestMap()->GetObjectsStore().Remove<Creature>(Enemy->GetGUID());
         }
 
+        if (Other)
+        {
+            Other->GetObjectVisibilityContainer().CleanVisibilityReferences();
+            GetTestMap()->GetObjectsStore().Remove<Creature>(Other->GetGUID());
+        }
+
         IntegrationTestFixture::TearDown();
 
         for (uint32 id : TEST_SPELL_IDS)
             sSpellMgr->SetSpellInfoForTest(id, nullptr);
     }
 
-    void StartPlayerAutoRepeat()
+    void StartPlayerAutoRepeat(uint32 spellId = TEST_AUTOREPEAT_SPELL_ID)
     {
         SpellCastTargets targets;
         targets.SetUnitTarget(Enemy);
-        Spell* spell = new Spell(Caster, sSpellMgr->GetSpellInfo(TEST_AUTOREPEAT_SPELL_ID), TRIGGERED_NONE);
+        Spell* spell = new Spell(Caster, sSpellMgr->GetSpellInfo(spellId), TRIGGERED_NONE);
         spell->SetFromClient();
         spell->m_cast_count = INITIAL_CAST_COUNT;
         ASSERT_EQ(spell->prepare(&targets), SPELL_CAST_OK);
@@ -248,8 +267,26 @@ protected:
         ASSERT_EQ(spell->getState(), SPELL_STATE_PREPARING);
     }
 
+    void Select(Unit const* target)
+    {
+        WorldPacket selection(CMSG_SET_SELECTION, 8);
+        selection << (target ? target->GetGUID() : ObjectGuid::Empty);
+        Caster->GetSession()->HandleSetSelectionOpcode(selection);
+    }
+
+    void NextShot()
+    {
+        // The first update of a wand only starts its delay of half a second
+        for (uint8 i = 0; i < 2; ++i)
+        {
+            Caster->setAttackTimer(RANGED_ATTACK, 0);
+            Caster->_UpdateAutoRepeatSpell();
+        }
+    }
+
     TestPlayer* Caster = nullptr;
     TestCreature* Enemy = nullptr;
+    TestCreature* Other = nullptr;
     bool EnemyInserted = false;
 
 private:
@@ -335,6 +372,46 @@ TEST_F(AutoRepeatSpellMessagesTest, RecastingActiveAutoRepeatSpellSendsDontRepor
     EXPECT_EQ(AutoRepeatPacketCapture::CastFailed[0].CastCount, RECAST_COUNT);
     EXPECT_EQ(AutoRepeatPacketCapture::CastFailed[0].SpellId, TEST_AUTOREPEAT_SPELL_ID);
     EXPECT_EQ(AutoRepeatPacketCapture::CastFailed[0].Reason, uint8(SPELL_FAILED_DONT_REPORT));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(AutoRepeatSpellMessagesTest, AutoShotEndsAfterSelectingAnUnattackableEnemy)
+{
+    Other->SetUnitFlag(UNIT_FLAG_NOT_ATTACKABLE_1);
+    StartPlayerAutoRepeat(AUTO_SHOT_SPELL_ID);
+    AutoRepeatPacketCapture::Reset(Caster->GetSession());
+
+    // Back on the enemy before the next shot: nothing ends
+    Select(Other);
+    Select(Enemy);
+    ASSERT_NE(Caster->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL), nullptr);
+    EXPECT_EQ(Caster->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_targets.GetUnitTargetGUID(), Enemy->GetGUID());
+
+    Select(Other);
+    NextShot();
+
+    EXPECT_EQ(Caster->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL), nullptr);
+    EXPECT_EQ(AutoRepeatPacketCapture::CancelAutoRepeatGuids, std::vector<ObjectGuid>{ Caster->GetGUID() });
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(AutoRepeatSpellMessagesTest, AutoRepeatEndsAfterSelectingAFriendOrNobody)
+{
+    Other->SetFaction(Caster->GetFaction());
+    ASSERT_TRUE(Caster->IsFriendlyTo(Other));
+    for (uint32 id : { TEST_AUTOREPEAT_SPELL_ID, AUTO_SHOT_SPELL_ID })
+        for (Unit* selected : { static_cast<Unit*>(Other), static_cast<Unit*>(nullptr) })
+        {
+            StartPlayerAutoRepeat(id);
+            AutoRepeatPacketCapture::Reset(Caster->GetSession());
+
+            Select(selected);
+            NextShot();
+
+            EXPECT_EQ(Caster->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL), nullptr);
+            EXPECT_EQ(AutoRepeatPacketCapture::CancelAutoRepeatGuids, std::vector<ObjectGuid>{ Caster->GetGUID() });
+            Caster->InterruptNonMeleeSpells(true);
+        }
 }
 
 // cppcheck-suppress syntaxError
