@@ -241,12 +241,17 @@ bool GameObjectModel::GetLiquidLevel(G3D::Vector3 const& point, VMAP::LocationIn
 {
     // child bounds are defined in object space:
     Vector3 pModel = iInvRot * (point - iPos) * iInvScale;
-    //Vector3 zDirModel = iInvRot * Vector3(0.f, 0.f, -1.f);
-    float zDist;
-    if (info.hitModel->GetLiquidLevel(pModel, zDist))
+    Vector3 upModel = iInvRot * Vector3::unitZ();
+
+    // no water surface when the model lies on its side or upside down
+    if (upModel.z < 0.01f)
+        return false;
+
+    float modelLevel;
+    if (info.hitModel->GetLiquidLevel(pModel, modelLevel))
     {
-        // calculate world height (zDist in model coords):
-        liqHeight = (Vector3(pModel.x, pModel.y, zDist) * iInvRot * iScale + iPos).z;
+        // follow the world's vertical line through the point up or down to the surface
+        liqHeight = point.z + (modelLevel - pModel.z) * iScale / upModel.z;
         return true;
     }
     return false;

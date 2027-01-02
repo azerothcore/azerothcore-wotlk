@@ -24,6 +24,7 @@
 #include <G3D/Quat.h>
 #include <G3D/Ray.h>
 #include <G3D/Vector3.h>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -225,7 +226,7 @@ TEST_F(GameObjectModelTest, TiltedWmoLiquidLevelUsesFullRotation)
         GameObjectModel::Create(std::make_unique<TestModelOwner>(&state), DataPath()));
     ASSERT_NE(model, nullptr);
 
-    // Pick a point directly above model (2, 1, 0) in tilted world space
+    // Pick a point slightly above model (2, 1, 0) in tilted world space
     G3D::Matrix3 rot = state.Rotation.toRotationMatrix();
     G3D::Vector3 worldPoint = rot * G3D::Vector3(2.0f, 1.0f, 0.5f);
 
@@ -235,8 +236,13 @@ TEST_F(GameObjectModelTest, TiltedWmoLiquidLevelUsesFullRotation)
 
     float liqHeight = 0.0f;
     ASSERT_TRUE(model->GetLiquidLevel(worldPoint, info, liqHeight));
-    // Model (2, 1, 0) rotated by -30 deg around Y sits at world z = 2 * sin(30 deg) = 1.0
-    EXPECT_NEAR(liqHeight, 1.0f, 1e-3f);
+    // The surface rises by tan(30 deg) for each yard along world X
+    float const expected = worldPoint.x * std::tan(-angle);
+    EXPECT_NEAR(liqHeight, expected, 1e-3f);
+
+    // The height belongs to world X/Y: a higher point gives the same surface
+    ASSERT_TRUE(model->GetLiquidLevel(worldPoint + G3D::Vector3(0.0f, 0.0f, 0.1f), info, liqHeight));
+    EXPECT_NEAR(liqHeight, expected, 1e-3f);
 }
 
 TEST_F(GameObjectModelTest, CreateRejectsNonPositiveScale)
