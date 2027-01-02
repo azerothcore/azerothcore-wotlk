@@ -2292,6 +2292,7 @@ public:
     void SendEquipmentSetList();
     void SetEquipmentSet(uint32 index, EquipmentSet eqset);
     void DeleteEquipmentSet(uint64 setGuid);
+    [[nodiscard]] EquipmentSets const& GetEquipmentSets() const { return m_EquipmentSets; }
 
     void SendInitWorldStates(uint32 zoneId, uint32 areaId);
     void SendUpdateWorldState(uint32 variable, uint32 value) const;
