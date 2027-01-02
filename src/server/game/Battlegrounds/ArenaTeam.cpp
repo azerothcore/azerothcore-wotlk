@@ -19,6 +19,7 @@
 #include "ArenaSeasonMgr.h"
 #include "ArenaTeamMgr.h"
 #include "BattlegroundMgr.h"
+#include "BattlegroundQueue.h"
 #include "CharacterCache.h"
 #include "DatabaseEnv.h"
 #include "Group.h"
@@ -203,6 +204,11 @@ bool ArenaTeam::AddMember(ObjectGuid playerGuid)
         // Hide promote/remove buttons
         if (CaptainGuid != playerGuid)
             player->SetArenaTeamInfoField(GetSlot(), ARENA_TEAM_MEMBER, 1);
+
+        player->SetArenaTeamInfoField(GetSlot(), ARENA_TEAM_GAMES_WEEK, newMember.WeekGames);
+        player->SetArenaTeamInfoField(GetSlot(), ARENA_TEAM_GAMES_SEASON, newMember.SeasonGames);
+        player->SetArenaTeamInfoField(GetSlot(), ARENA_TEAM_WINS_SEASON, newMember.SeasonWins);
+        player->SetArenaTeamInfoField(GetSlot(), ARENA_TEAM_PERSONAL_RATING, newMember.PersonalRating);
     }
 
     return true;
@@ -355,7 +361,7 @@ void ArenaTeam::DelMember(ObjectGuid guid, bool cleanDb)
                     BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(bgQueue);
                     if (queue.GetPlayerGroupInfoData(playerMember->GetGUID(), &ginfo))
                     {
-                        if (!ginfo.IsInvitedToBGInstanceGUID)
+                        if (ginfo.IsRated && ginfo.ArenaTeamId == GetId() && !ginfo.IsInvitedToBGInstanceGUID)
                         {
                             WorldPacket data;
                             uint32 queueSlot = playerMember->GetBattlegroundQueueIndex(bgQueue);

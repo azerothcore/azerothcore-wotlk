@@ -18,6 +18,7 @@
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
 #include "BattlegroundMgr.h"
+#include "BattlegroundQueue.h"
 #include "CharacterCache.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -228,7 +229,10 @@ void WorldSession::HandleArenaTeamLeaveOpcode(WorldPacket& recvData)
 
     ArenaTeam* arenaTeam = sArenaTeamMgr->GetArenaTeamById(arenaTeamId);
     if (!arenaTeam)
+    {
+        SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, "", "", ERR_ARENA_TEAM_PLAYER_NOT_IN_TEAM);
         return;
+    }
 
     // Only members can leave the team
     if (!arenaTeam->GetMember(_player->GetGUID()))
@@ -258,7 +262,7 @@ void WorldSession::HandleArenaTeamLeaveOpcode(WorldPacket& recvData)
         BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(bgQueue);
         if (queue.GetPlayerGroupInfoData(_player->GetGUID(), &ginfo))
         {
-            if (ginfo.IsInvitedToBGInstanceGUID)
+            if (ginfo.IsRated && ginfo.ArenaTeamId == arenaTeam->GetId() && ginfo.IsInvitedToBGInstanceGUID)
             {
                 SendArenaTeamCommandResult(ERR_ARENA_TEAM_QUIT_S, "", "", ERR_ARENA_TEAMS_LOCKED);
                 return;
@@ -291,7 +295,10 @@ void WorldSession::HandleArenaTeamDisbandOpcode(WorldPacket& recvData)
     {
         // Only captain can disband the team
         if (arenaTeam->GetCaptain() != _player->GetGUID())
+        {
+            SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, "", "", ERR_ARENA_TEAM_PERMISSIONS);
             return;
+        }
 
         // Teams cannot be disbanded while any member holds an arena invite
         if (BattlegroundQueueTypeId bgQueue = BattlegroundMgr::BGQueueTypeId(BATTLEGROUND_AA, arenaTeam->GetType()))
@@ -300,7 +307,8 @@ void WorldSession::HandleArenaTeamDisbandOpcode(WorldPacket& recvData)
             for (ArenaTeamMember const& member : arenaTeam->GetMembers())
             {
                 GroupQueueInfo ginfo;
-                if (queue.GetPlayerGroupInfoData(member.Guid, &ginfo) && ginfo.IsInvitedToBGInstanceGUID)
+                if (queue.GetPlayerGroupInfoData(member.Guid, &ginfo) && ginfo.IsRated &&
+                    ginfo.ArenaTeamId == arenaTeam->GetId() && ginfo.IsInvitedToBGInstanceGUID)
                 {
                     SendArenaTeamCommandResult(ERR_ARENA_TEAM_QUIT_S, "", "", ERR_ARENA_TEAMS_LOCKED);
                     return;
@@ -318,6 +326,8 @@ void WorldSession::HandleArenaTeamDisbandOpcode(WorldPacket& recvData)
         arenaTeam->Disband(this);
         delete arenaTeam;
     }
+    else
+        SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, "", "", ERR_ARENA_TEAM_PLAYER_NOT_IN_TEAM);
 }
 
 void WorldSession::HandleArenaTeamRemoveOpcode(WorldPacket& recvData)
@@ -333,7 +343,10 @@ void WorldSession::HandleArenaTeamRemoveOpcode(WorldPacket& recvData)
     // Check for valid arena team
     ArenaTeam* arenaTeam = sArenaTeamMgr->GetArenaTeamById(arenaTeamId);
     if (!arenaTeam)
+    {
+        SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, "", "", ERR_ARENA_TEAM_PLAYER_NOT_IN_TEAM);
         return;
+    }
 
     // Only captain can remove members
     if (arenaTeam->GetCaptain() != _player->GetGUID())
@@ -367,7 +380,7 @@ void WorldSession::HandleArenaTeamRemoveOpcode(WorldPacket& recvData)
         BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(bgQueue);
         if (queue.GetPlayerGroupInfoData(member->Guid, &ginfo))
         {
-            if (ginfo.IsInvitedToBGInstanceGUID)
+            if (ginfo.IsRated && ginfo.ArenaTeamId == arenaTeam->GetId() && ginfo.IsInvitedToBGInstanceGUID)
             {
                 SendArenaTeamCommandResult(ERR_ARENA_TEAM_QUIT_S, "", "", ERR_ARENA_TEAMS_LOCKED);
                 return;
@@ -401,7 +414,10 @@ void WorldSession::HandleArenaTeamLeaderOpcode(WorldPacket& recvData)
     // Check for valid arena team
     ArenaTeam* arenaTeam = sArenaTeamMgr->GetArenaTeamById(arenaTeamId);
     if (!arenaTeam)
+    {
+        SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, "", "", ERR_ARENA_TEAM_PLAYER_NOT_IN_TEAM);
         return;
+    }
 
     // Only captain can pass leadership
     if (arenaTeam->GetCaptain() != _player->GetGUID())
