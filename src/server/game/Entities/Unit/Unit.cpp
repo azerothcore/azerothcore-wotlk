@@ -14935,7 +14935,7 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         Map* instanceMap = creature->GetMap();
         if (instanceMap->IsDungeon() && player && instanceMap->IsRaidOrHeroicDungeon() &&
             creature->HasFlagsExtra(CREATURE_FLAG_EXTRA_INSTANCE_BIND))
-            instanceMap->ToInstanceMap()->PermBindAllPlayers(&creature->GetAllowedLooters());
+            instanceMap->ToInstanceMap()->PermBindAllPlayers(creature, player);
     }
 
     // Reward player, his pets, and group/raid members

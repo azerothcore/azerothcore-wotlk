@@ -2565,7 +2565,7 @@ std::string const& InstanceMap::GetScriptName() const
     return sObjectMgr->GetScriptName(i_script_id);
 }
 
-void InstanceMap::PermBindAllPlayers(GuidUnorderedSet const* extraPlayers)
+void InstanceMap::PermBindAllPlayers(Creature const* boss, Player const* looter)
 {
     if (!IsDungeon())
         return;
@@ -2577,19 +2577,6 @@ void InstanceMap::PermBindAllPlayers(GuidUnorderedSet const* extraPlayers)
         return;
     }
 
-    auto bindPlayer = [save](ObjectGuid guid, Player* player)
-    {
-        sInstanceSaveMgr->PlayerCreateBoundInstancesMaps(guid);
-        if (player)
-        {
-            WorldPacket data(SMSG_INSTANCE_SAVE_CREATED, 4);
-            data << uint32(0);
-            player->SendDirectMessage(&data);
-        }
-
-        sInstanceSaveMgr->PlayerBindToInstance(guid, save, true, player);
-    };
-
     // group members who never entered the instance don't get bound
     for (MapRefMgr::iterator itr = m_mapRefMgr.begin(); itr != m_mapRefMgr.end(); ++itr)
     {
@@ -2599,42 +2586,36 @@ void InstanceMap::PermBindAllPlayers(GuidUnorderedSet const* extraPlayers)
         // some players may already be permanently bound, in this case nothing happens
         InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(player->GetGUID(), save->GetMapId(), save->GetDifficulty());
         if (!bind || !bind->perm)
-            bindPlayer(player->GetGUID(), player);
+        {
+            WorldPacket data(SMSG_INSTANCE_SAVE_CREATED, 4);
+            data << uint32(0);
+            player->SendDirectMessage(&data);
+            sInstanceSaveMgr->PlayerBindToInstance(player->GetGUID(), save, true, player);
+        }
 
         // Xinef: Difficulty change prevention
         if (Group* group = player->GetGroup())
             group->SetDifficultyChangePrevention(DIFFICULTY_PREVENTION_CHANGE_BOSS_KILLED);
     }
 
-    if (!extraPlayers)
+    if (!boss)
         return;
 
-    // Bind participants who left or disconnected mid-encounter (e.g. released spirit or logged out)
-    for (ObjectGuid const& guid : *extraPlayers)
+    // The same group that gets the loot: the boss can still have the group from the start of the fight
+    if (!looter)
+        looter = GetPlayer(boss->GetLootRecipientGUID());
+
+    Group const* lootGroup = looter ? looter->GetGroup() : boss->GetLootRecipientGroup();
+    ObjectGuid const looterGuid = looter ? looter->GetGUID() : boss->GetLootRecipientGUID();
+
+    // Participants who left or disconnected during the fight, for example because they released the spirit
+    for (ObjectGuid const& guid : boss->GetAllowedLooters())
     {
-        if (!guid)
+        if (!guid || GetPlayer(guid))
             continue;
 
-        InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(guid, save->GetMapId(), save->GetDifficulty());
-        if (bind && bind->perm)
-            continue;
-
-        Player* extraPlayer = ObjectAccessor::FindConnectedPlayer(guid);
-        bindPlayer(guid, extraPlayer);
-
-        if (extraPlayer && !extraPlayer->IsGameMaster())
-        {
-            Map const* extraMap = extraPlayer->FindMap();
-            if (extraMap && extraMap->IsDungeon() && extraMap->GetId() == save->GetMapId() &&
-                extraMap->GetInstanceId() != save->GetInstanceId())
-            {
-                Difficulty const extraDiff = IsSharedDifficultyMap(extraMap->GetId())
-                    ? Difficulty(extraMap->GetDifficulty() % 2)
-                    : extraMap->GetDifficulty();
-                if (extraDiff == save->GetDifficulty())
-                    extraPlayer->m_InstanceValid = false;
-            }
-        }
+        if (lootGroup ? lootGroup->IsMember(guid) : guid == looterGuid)
+            sInstanceSaveMgr->QueuePermanentBind(guid, save->GetInstanceId());
     }
 }
 

@@ -896,7 +896,7 @@ struct boss_sartharion_dragonAI : public BossAI
         if (!isCalledBySartharion)
         {
             ClearInstance();
-            me->GetMap()->ToInstanceMap()->PermBindAllPlayers(&me->GetAllowedLooters());
+            me->GetMap()->ToInstanceMap()->PermBindAllPlayers(me);
         }
         else
         {

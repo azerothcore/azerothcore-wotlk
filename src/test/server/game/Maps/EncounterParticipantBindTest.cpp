@@ -249,6 +249,8 @@ public:
 
         if (packet.GetOpcode() == SMSG_INSTANCE_SAVE_CREATED)
             SaveCreatedSessions.push_back(session);
+        else if (packet.GetOpcode() == SMSG_CALENDAR_RAID_LOCKOUT_ADDED)
+            LockoutAddedSessions.push_back(session);
     }
 
     static void EnsureRegistered()
@@ -260,11 +262,60 @@ public:
     static void Clear()
     {
         SaveCreatedSessions.clear();
+        LockoutAddedSessions.clear();
     }
 
     inline static ParticipantBindPacketCapture* Instance = nullptr;
     inline static bool Capturing = false;
     inline static std::vector<WorldSession*> SaveCreatedSessions;
+    inline static std::vector<WorldSession*> LockoutAddedSessions;
+};
+
+class EncounterBindHookProbe : public PlayerScript
+{
+public:
+    EncounterBindHookProbe() : PlayerScript("EncounterBindHookProbe", { PLAYERHOOK_ON_BIND_TO_INSTANCE }) { }
+
+    void OnPlayerBindToInstance(Player* player, Difficulty difficulty, uint32 mapId, bool permanent) override
+    {
+        if (!Capturing)
+            return;
+
+        Calls.push_back({ player->GetGUID(), difficulty, mapId, permanent });
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new EncounterBindHookProbe();
+    }
+
+    static void Clear()
+    {
+        Calls.clear();
+    }
+
+    static uint32 CallCount(ObjectGuid guid)
+    {
+        uint32 count = 0;
+        for (BindCall const& call : Calls)
+            if (call.Guid == guid)
+                ++count;
+
+        return count;
+    }
+
+    struct BindCall
+    {
+        ObjectGuid Guid;
+        Difficulty Diff;
+        uint32 MapId;
+        bool Permanent;
+    };
+
+    inline static EncounterBindHookProbe* Instance = nullptr;
+    inline static bool Capturing = false;
+    inline static std::vector<BindCall> Calls;
 };
 
 class TestParticipantGroup : public Group
@@ -343,6 +394,9 @@ protected:
 
         ParticipantBindPacketCapture::EnsureRegistered();
         ParticipantBindPacketCapture::Clear();
+        EncounterBindHookProbe::EnsureRegistered();
+        EncounterBindHookProbe::Clear();
+        EncounterBindHookProbe::Capturing = false;
         EncounterBindRepopProbe::EnsureRegistered();
         EncounterBindRepopProbe::Count = 0;
         EncounterBindRepopProbe::Active = false;
@@ -426,6 +480,8 @@ protected:
     {
         ParticipantBindPacketCapture::Capturing = false;
         ParticipantBindPacketCapture::Clear();
+        EncounterBindHookProbe::Capturing = false;
+        EncounterBindHookProbe::Clear();
         EncounterBindRepopProbe::Active = false;
         EncounterBindRepopProbe::Count = 0;
 
@@ -515,6 +571,9 @@ protected:
         delete HeroicMap;
         HeroicMap = nullptr;
         HeroicSave = nullptr;
+
+        // Drain any queued permanent binds now that saves and players are torn down
+        sInstanceSaveMgr->Update();
 
         for (uint32 key : _addedMapDifficulties)
             sMapDifficultyMap.erase(key);
@@ -784,6 +843,16 @@ protected:
         return count;
     }
 
+    static uint32 LockoutAddedCount(Player const* player)
+    {
+        uint32 count = 0;
+        for (WorldSession* session : ParticipantBindPacketCapture::LockoutAddedSessions)
+            if (session == player->GetSession())
+                ++count;
+
+        return count;
+    }
+
     InstanceSave* HeroicSave = nullptr;
     InstanceSave* OtherSave = nullptr;
     InstanceMap* HeroicMap = nullptr;
@@ -824,6 +893,7 @@ TEST_F(EncounterParticipantBindTest, ParticipantsWhoLeftOrDisconnectedMidFightAr
     DisconnectPlayer(OfflineMember);
 
     Unit::Kill(Killer, Boss.get());
+    sInstanceSaveMgr->Update();
 
     EXPECT_FALSE(HeroicSave->CanReset());
 
@@ -855,6 +925,7 @@ TEST_F(EncounterParticipantBindTest, InstanceBindFlagBossTracksParticipantsWitho
 
     MovePlayerToMap(Leaver, GetTestMap());
     Unit::Kill(Killer, Boss.get());
+    sInstanceSaveMgr->Update();
 
     EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC));
 }
@@ -865,8 +936,10 @@ TEST_F(EncounterParticipantBindTest, OfflineParticipantWithoutExistingBindMapIsB
     ObjectGuid const unseenGuid = ObjectGuid::Create<HighGuid::Player>(UNSEEN_OFFLINE_GUID_LOW);
     ExtraBoundGuids.push_back(unseenGuid);
 
+    GroupObj->AddOfflineMemberSlot(unseenGuid, "UnseenOffline");
     Boss->AddAllowedLooter(unseenGuid);
     Unit::Kill(Killer, Boss.get());
+    sInstanceSaveMgr->Update();
 
     EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(unseenGuid, TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC));
     EXPECT_EQ(sInstanceSaveMgr->PlayerGetInstanceSave(unseenGuid, TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC), HeroicSave);
@@ -883,6 +956,7 @@ TEST_F(EncounterParticipantBindTest, ExistingPermanentBindToOtherInstanceIsNotOv
 
     ParticipantBindPacketCapture::Clear();
     Unit::Kill(Killer, Boss.get());
+    sInstanceSaveMgr->Update();
 
     EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC));
     EXPECT_EQ(sInstanceSaveMgr->PlayerGetInstanceSave(Leaver->GetGUID(), TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC), OtherSave);
@@ -904,6 +978,7 @@ TEST_F(EncounterParticipantBindTest, PendingBindPlayerWhoLeavesMidPullIsNotBound
     ASSERT_FALSE(Boss->HasAllowedLooter(Leaver->GetGUID()));
 
     Unit::Kill(Killer, Boss.get());
+    sInstanceSaveMgr->Update();
 
     EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC));
     EXPECT_FALSE(Boss->HasAllowedLooter(Leaver->GetGUID()));
@@ -951,14 +1026,17 @@ TEST_F(EncounterParticipantBindTest, PendingBindPlayerWhoStaysUnderGroupLootCanB
 TEST_F(EncounterParticipantBindTest, ParticipantWhoJoinedOtherGroupDoesNotLockUnrelatedGroupDifficulty)
 {
     MovePlayerToMap(Leaver, GetTestMap());
+    GroupObj->RemoveMemberSlot(Leaver->GetGUID());
     Leaver->SetGroup(nullptr);
 
     OtherGroup = std::make_unique<TestParticipantGroup>(96202, std::vector<Player*>{ Leaver });
     sGroupMgr->AddGroup(OtherGroup.get());
 
     Unit::Kill(Killer, Boss.get());
+    sInstanceSaveMgr->Update();
 
-    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
     EXPECT_GT(GroupObj->GetDifficultyChangePreventionTime(), 0u);
     EXPECT_EQ(OtherGroup->GetDifficultyChangePreventionTime(), 0u);
 }
@@ -978,8 +1056,19 @@ TEST_F(EncounterParticipantBindTest, ParticipantInDifferentCopyOfSameInstanceBec
 
     Unit::Kill(Killer, Boss.get());
 
-    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC));
-    EXPECT_EQ(sInstanceSaveMgr->PlayerGetInstanceSave(Leaver->GetGUID(), TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC), HeroicSave);
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(sInstanceSaveMgr->PlayerGetInstanceSave(Leaver->GetGUID(), TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC),
+              OtherSave);
+    EXPECT_TRUE(Leaver->m_InstanceValid);
+    EXPECT_EQ(SaveCreatedCount(Leaver), 0u);
+
+    sInstanceSaveMgr->Update();
+
+    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                              DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(sInstanceSaveMgr->PlayerGetInstanceSave(Leaver->GetGUID(), TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC),
+              HeroicSave);
     EXPECT_FALSE(Leaver->m_InstanceValid);
     EXPECT_EQ(SaveCreatedCount(Leaver), 1u);
 
@@ -1348,7 +1437,7 @@ TEST_F(EncounterParticipantBindTest, PendingBindPlayerBoPTradeAndJustDiedRollAnd
     EXPECT_TRUE(wonItem->IsBOPTradable());
     EXPECT_FALSE(wonItem->IsBindedNotWith(Leaver));
 
-    HeroicMap->PermBindAllPlayers(&Boss->GetAllowedLooters());
+    HeroicMap->PermBindAllPlayers(Boss.get());
 
     EXPECT_FALSE(Leaver->HasPendingBind());
     EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
@@ -1853,4 +1942,284 @@ TEST_F(EncounterParticipantBindTest, EmptyChestClosesWhenPlayerWithOpenSaveQuest
     SendInstanceLockResponse(Leaver, false);
 
     EXPECT_EQ(chest->getLootState(), GO_JUST_DEACTIVATED);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, FormerGroupMemberOutsideIsNotBoundWhileRemainingMembersAre)
+{
+    MovePlayerToMap(NeverEntered, HeroicMap);
+    sInstanceSaveMgr->PlayerBindToInstance(NeverEntered->GetGUID(), HeroicSave, false, NeverEntered);
+    Boss->SetLootRecipient(nullptr);
+    Boss->SetLootRecipient(Killer, true);
+    ASSERT_TRUE(Boss->HasAllowedLooter(NeverEntered->GetGUID()));
+
+    // NeverEntered leaves the group and zones out; Leaver stays in the group outside; OfflineMember disconnects
+    GroupObj->RemoveMemberSlot(NeverEntered->GetGUID());
+    NeverEntered->SetGroup(nullptr);
+    MovePlayerToMap(NeverEntered, GetTestMap());
+    MovePlayerToMap(Leaver, GetTestMap());
+    DisconnectPlayer(OfflineMember);
+
+    ParticipantBindPacketCapture::Clear();
+    EncounterBindHookProbe::Clear();
+    EncounterBindHookProbe::Capturing = true;
+
+    Unit::Kill(Killer, Boss.get());
+    sInstanceSaveMgr->Update();
+
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(NeverEntered->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(SaveCreatedCount(NeverEntered), 0u);
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(NeverEntered->GetGUID()), 0u);
+
+    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                              DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Leaver->GetGUID()), 1u);
+
+    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(OfflineMember->GetGUID(), TEST_MAP_ID,
+                                                              DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(OfflineMember->GetGUID()), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, FormerGroupMemberInsideStillBoundAndDisbandedGroupOnlyBindsLootRecipientOutside)
+{
+    // Leaver leaves the group while remaining inside; GroupObj then disbands with Killer and OfflineMember outside
+    GroupObj->RemoveMemberSlot(Leaver->GetGUID());
+    Leaver->SetGroup(nullptr);
+
+    Killer->SetGroup(nullptr);
+    OfflineMember->SetGroup(nullptr);
+    NeverEntered->SetGroup(nullptr);
+    sGroupMgr->RemoveGroup(GroupObj.get());
+    GroupObj.reset();
+
+    MovePlayerToMap(Killer, GetTestMap());
+    MovePlayerToMap(OfflineMember, GetTestMap());
+
+    ParticipantBindPacketCapture::Clear();
+    EncounterBindHookProbe::Clear();
+    EncounterBindHookProbe::Capturing = true;
+
+    HeroicMap->PermBindAllPlayers(Boss.get());
+
+    // Inside player is bound immediately even without a group
+    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                              DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Leaver->GetGUID()), 1u);
+
+    // Without a loot group, only the boss's loot recipient outside is queued for Update
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Killer->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Killer->GetGUID()), 0u);
+    EXPECT_EQ(SaveCreatedCount(Killer), 0u);
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(OfflineMember->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
+
+    sInstanceSaveMgr->Update();
+
+    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Killer->GetGUID(), TEST_MAP_ID,
+                                                              DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Killer->GetGUID()), 1u);
+    EXPECT_EQ(SaveCreatedCount(Killer), 1u);
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(OfflineMember->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(OfflineMember->GetGUID()), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, CrossMapParticipantDefersHookAndNotificationsToInstanceSaveUpdate)
+{
+    MovePlayerToMap(Leaver, GetTestMap());
+    Leaver->SetPendingBind(TEST_INSTANCE_ID, 60000);
+
+    ParticipantBindPacketCapture::Clear();
+    EncounterBindHookProbe::Clear();
+    EncounterBindHookProbe::Capturing = true;
+
+    Unit::Kill(Killer, Boss.get());
+
+    // Same-map player is handled immediately
+    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Killer->GetGUID(), TEST_MAP_ID,
+                                                              DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Killer->GetGUID()), 1u);
+    EXPECT_EQ(SaveCreatedCount(Killer), 1u);
+    EXPECT_EQ(LockoutAddedCount(Killer), 1u);
+
+    // Cross-map player is only queued; bind, player state, packets and hooks wait for Update
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(Leaver->GetPendingBind(), TEST_INSTANCE_ID);
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Leaver->GetGUID()), 0u);
+    EXPECT_EQ(SaveCreatedCount(Leaver), 0u);
+    EXPECT_EQ(LockoutAddedCount(Leaver), 0u);
+
+    sInstanceSaveMgr->Update();
+
+    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                              DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(sInstanceSaveMgr->PlayerGetInstanceSave(Leaver->GetGUID(), TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC),
+              HeroicSave);
+    EXPECT_EQ(Leaver->GetPendingBind(), 0u);
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Leaver->GetGUID()), 1u);
+    EXPECT_EQ(SaveCreatedCount(Leaver), 1u);
+    EXPECT_EQ(LockoutAddedCount(Leaver), 1u);
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Killer->GetGUID()), 1u);
+
+    // A second Update finds the queue empty and does not fire again
+    sInstanceSaveMgr->Update();
+
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Leaver->GetGUID()), 1u);
+    EXPECT_EQ(SaveCreatedCount(Leaver), 1u);
+    EXPECT_EQ(LockoutAddedCount(Leaver), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, CrossMapParticipantLoggingOutBeforeUpdateTriggersNoHookOrPackets)
+{
+    MovePlayerToMap(Leaver, GetTestMap());
+
+    ParticipantBindPacketCapture::Clear();
+    EncounterBindHookProbe::Clear();
+    EncounterBindHookProbe::Capturing = true;
+
+    Unit::Kill(Killer, Boss.get());
+
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Leaver->GetGUID()), 0u);
+    EXPECT_EQ(SaveCreatedCount(Leaver), 0u);
+    EXPECT_EQ(LockoutAddedCount(Leaver), 0u);
+
+    DisconnectPlayer(Leaver);
+    sInstanceSaveMgr->Update();
+
+    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                              DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(sInstanceSaveMgr->PlayerGetInstanceSave(Leaver->GetGUID(), TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC),
+              HeroicSave);
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Leaver->GetGUID()), 0u);
+    EXPECT_EQ(SaveCreatedCount(Leaver), 0u);
+    EXPECT_EQ(LockoutAddedCount(Leaver), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, ReformedGroupBindsAbsentNewMemberAndSkipsOldOnlyMember)
+{
+    // Leaver and OfflineMember participated and left; old group disbands and reforms without OfflineMember
+    MovePlayerToMap(Leaver, GetTestMap());
+    MovePlayerToMap(OfflineMember, GetTestMap());
+
+    Killer->SetGroup(nullptr);
+    Leaver->SetGroup(nullptr);
+    OfflineMember->SetGroup(nullptr);
+    NeverEntered->SetGroup(nullptr);
+    sGroupMgr->RemoveGroup(GroupObj.get());
+    GroupObj.reset();
+
+    OtherGroup = std::make_unique<TestParticipantGroup>(96202, std::vector<Player*>{ Killer, Leaver, NeverEntered });
+    sGroupMgr->AddGroup(OtherGroup.get());
+
+    ASSERT_EQ(Boss->GetLootRecipientGroup(), nullptr);
+    ASSERT_TRUE(Boss->HasAllowedLooter(Leaver->GetGUID()));
+    ASSERT_TRUE(Boss->HasAllowedLooter(OfflineMember->GetGUID()));
+    ASSERT_FALSE(Boss->HasAllowedLooter(NeverEntered->GetGUID()));
+
+    ParticipantBindPacketCapture::Clear();
+    EncounterBindHookProbe::Clear();
+    EncounterBindHookProbe::Capturing = true;
+
+    Unit::Kill(Killer, Boss.get());
+
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
+
+    sInstanceSaveMgr->Update();
+
+    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                              DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(sInstanceSaveMgr->PlayerGetInstanceSave(Leaver->GetGUID(), TEST_MAP_ID, DUNGEON_DIFFICULTY_HEROIC),
+              HeroicSave);
+    EXPECT_EQ(SaveCreatedCount(Leaver), 1u);
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Leaver->GetGUID()), 1u);
+
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(OfflineMember->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(SaveCreatedCount(OfflineMember), 0u);
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(OfflineMember->GetGUID()), 0u);
+
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(NeverEntered->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(SaveCreatedCount(NeverEntered), 0u);
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(NeverEntered->GetGUID()), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, LootRecipientLeavingGroupInsideSkipsAbsentOldGroupMembers)
+{
+    // Killer leaves the group while staying inside; Leaver and OfflineMember remain in the old group outside
+    GroupObj->RemoveMemberSlot(Killer->GetGUID());
+    Killer->SetGroup(nullptr);
+    MovePlayerToMap(Leaver, GetTestMap());
+    DisconnectPlayer(OfflineMember);
+
+    ASSERT_EQ(Boss->GetLootRecipientGroup(), GroupObj.get());
+    ASSERT_EQ(Killer->GetGroup(), nullptr);
+    ASSERT_TRUE(GroupObj->IsMember(Leaver->GetGUID()));
+    ASSERT_TRUE(GroupObj->IsMember(OfflineMember->GetGUID()));
+    ASSERT_TRUE(Boss->HasAllowedLooter(Leaver->GetGUID()));
+    ASSERT_TRUE(Boss->HasAllowedLooter(OfflineMember->GetGUID()));
+
+    ParticipantBindPacketCapture::Clear();
+    EncounterBindHookProbe::Clear();
+    EncounterBindHookProbe::Capturing = true;
+
+    Unit::Kill(Killer, Boss.get());
+    sInstanceSaveMgr->Update();
+
+    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Killer->GetGUID(), TEST_MAP_ID,
+                                                              DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(SaveCreatedCount(Killer), 1u);
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Killer->GetGUID()), 1u);
+
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(SaveCreatedCount(Leaver), 0u);
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(Leaver->GetGUID()), 0u);
+
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(OfflineMember->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_EQ(SaveCreatedCount(OfflineMember), 0u);
+    EXPECT_EQ(EncounterBindHookProbe::CallCount(OfflineMember->GetGUID()), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EncounterParticipantBindTest, GroupOfTheKillerCountsWhenTheLootRecipientIsOutside)
+{
+    // The group disbands, Killer (who has the loot right) leaves, the other two finish the boss in a new group
+    MovePlayerToMap(Killer, GetTestMap());
+    MovePlayerToMap(OfflineMember, GetTestMap());
+
+    Killer->SetGroup(nullptr);
+    Leaver->SetGroup(nullptr);
+    OfflineMember->SetGroup(nullptr);
+    NeverEntered->SetGroup(nullptr);
+    sGroupMgr->RemoveGroup(GroupObj.get());
+    GroupObj.reset();
+
+    OtherGroup = std::make_unique<TestParticipantGroup>(96202, std::vector<Player*>{ Leaver, OfflineMember });
+    sGroupMgr->AddGroup(OtherGroup.get());
+
+    ASSERT_EQ(Boss->GetLootRecipientGUID(), Killer->GetGUID());
+    ASSERT_TRUE(Boss->HasAllowedLooter(OfflineMember->GetGUID()));
+
+    Unit::Kill(Leaver, Boss.get());
+    sInstanceSaveMgr->Update();
+
+    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Leaver->GetGUID(), TEST_MAP_ID,
+                                                              DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_TRUE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(OfflineMember->GetGUID(), TEST_MAP_ID,
+                                                              DUNGEON_DIFFICULTY_HEROIC));
+    EXPECT_FALSE(sInstanceSaveMgr->PlayerIsPermBoundToInstance(Killer->GetGUID(), TEST_MAP_ID,
+                                                               DUNGEON_DIFFICULTY_HEROIC));
 }
