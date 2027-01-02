@@ -24,6 +24,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
 #include "SpellInfoTestHelper.h"
@@ -46,6 +47,7 @@ constexpr uint32 TEST_DAMAGED_RARE_ENTRY  = 904208;
 constexpr uint32 TEST_DAMAGED_VEST_ENTRY  = 904209;
 constexpr uint32 TEST_DAMAGED_STARTER_ENTRY = 904210;
 constexpr uint32 TEST_DAMAGED_EXACT_ENTRY = 904212;
+constexpr uint32 TEST_SELLABLE_BAG_ENTRY  = 904213;
 constexpr uint32 TEST_VENDOR_ENTRY        = 904211;
 
 constexpr uint32 TEST_SPELL_ID            = 904221;
@@ -61,6 +63,7 @@ constexpr uint32 OIL_SELL_PRICE           = 1000;
 constexpr int32 OIL_CHARGES               = -5;     // negative: the item is gone after the last use
 constexpr uint32 CHEAP_SELL_PRICE         = 25;
 constexpr int32 CHEAP_CHARGES             = -50;
+constexpr uint32 BAG_SELL_PRICE           = 200;
 
 struct SellAnswer
 {
@@ -156,8 +159,8 @@ protected:
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         _oldTemplateSize = templates->size();
-        if (templates->size() <= TEST_DAMAGED_EXACT_ENTRY)
-            templates->resize(TEST_DAMAGED_EXACT_ENTRY + 1);
+        if (templates->size() <= TEST_SELLABLE_BAG_ENTRY)
+            templates->resize(TEST_SELLABLE_BAG_ENTRY + 1);
 
         (*templates)[TEST_WEAPON_ENTRY] = &_weaponTemplate;
         (*templates)[TEST_OIL_ENTRY] = &_oilTemplate;
@@ -181,6 +184,12 @@ protected:
         _bagTemplate.InventoryType = INVTYPE_BAG;
         _bagTemplate.ContainerSlots = TEST_BAG_SLOTS;
         (*templates)[TEST_BAG_ENTRY] = &_bagTemplate;
+
+        _sellableBagTemplate = MakeTemplate(TEST_SELLABLE_BAG_ENTRY, BAG_SELL_PRICE, 0);
+        _sellableBagTemplate.Class = ITEM_CLASS_CONTAINER;
+        _sellableBagTemplate.InventoryType = INVTYPE_BAG;
+        _sellableBagTemplate.ContainerSlots = TEST_BAG_SLOTS;
+        (*templates)[TEST_SELLABLE_BAG_ENTRY] = &_sellableBagTemplate;
         for (uint32 i = 0; i < _costTemplates.size(); ++i)
         {
             _costTemplates[i] = MakeTemplate(TEST_COST_ENTRY + i, 0, 0);
@@ -227,6 +236,7 @@ protected:
         (*templates)[TEST_DAMAGED_VEST_ENTRY] = nullptr;
         (*templates)[TEST_DAMAGED_STARTER_ENTRY] = nullptr;
         (*templates)[TEST_DAMAGED_EXACT_ENTRY] = nullptr;
+        (*templates)[TEST_SELLABLE_BAG_ENTRY] = nullptr;
         for (uint32 i = 0; i < _costTemplates.size(); ++i)
             (*templates)[TEST_COST_ENTRY + i] = nullptr;
         templates->resize(_oldTemplateSize);
@@ -422,6 +432,7 @@ private:
     ItemTemplate _oilTemplate{};
     ItemTemplate _cheapTemplate{};
     ItemTemplate _bagTemplate{};
+    ItemTemplate _sellableBagTemplate{};
     ItemTemplate _damagedRareTemplate{};
     ItemTemplate _damagedVestTemplate{};
     ItemTemplate _damagedStarterTemplate{};
@@ -668,4 +679,35 @@ TEST_F(VendorItemSaleTest, DamagedItemSellsForOneCopperWhenRepairEqualsSellPrice
 
     EXPECT_EQ(Seller->GetMoney(), 1u);
     EXPECT_EQ(Seller->GetUInt32Value(PLAYER_FIELD_BUYBACK_PRICE_1 + 1), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(VendorItemSaleTest, SellingNonEmptyBagSendsOnlyEmptyBagError)
+{
+    Item* bagItem = Seller->EquipNewItem((INVENTORY_SLOT_BAG_0 << 8) | INVENTORY_SLOT_BAG_START,
+        TEST_SELLABLE_BAG_ENTRY, true);
+    ASSERT_NE(bagItem, nullptr);
+    Bag* bag = bagItem->ToBag();
+    ASSERT_NE(bag, nullptr);
+
+    Item* content = Seller->StoreNewItem({ ItemPosCount(INVENTORY_SLOT_BAG_START << 8, 1) }, TEST_WEAPON_ENTRY, true);
+    ASSERT_EQ(bag->GetItemByPos(0), content);
+
+    SendSell(bag);
+
+    ASSERT_EQ(SellAnswerCapture::Answers.size(), 1u);
+    EXPECT_EQ(SellAnswerCapture::Answers[0].ItemGuid, bag->GetGUID());
+    EXPECT_EQ(SellAnswerCapture::Answers[0].Result, uint8(SELL_ERR_ONLY_EMPTY_BAG));
+    EXPECT_EQ(Seller->GetItemByPos(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_BAG_START), bag);
+    EXPECT_EQ(bag->GetItemByPos(0), content);
+    EXPECT_EQ(Seller->GetMoney(), 0u);
+
+    // Once emptied, the same bag sells normally
+    SellAnswerCapture::Answers.clear();
+    Seller->DestroyItem(INVENTORY_SLOT_BAG_START, 0, true);
+    SendSell(bag);
+
+    EXPECT_TRUE(SellAnswerCapture::Answers.empty());
+    EXPECT_EQ(Seller->GetItemByPos(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_BAG_START), nullptr);
+    EXPECT_EQ(Seller->GetMoney(), BAG_SELL_PRICE);
 }
