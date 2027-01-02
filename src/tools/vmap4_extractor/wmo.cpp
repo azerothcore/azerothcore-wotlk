@@ -17,6 +17,7 @@
 
 #include "wmo.h"
 #include "adtfile.h"
+#include "mpq_libmpq04.h"
 #include "vec3d.h"
 #include "vmapexport.h"
 #include <cassert>
@@ -25,7 +26,6 @@
 #include <map>
 #undef min
 #undef max
-#include "mpq_libmpq04.h"
 
 WMORoot::WMORoot(std::string const& filename)
     : filename(filename), color(0), nTextures(0), nGroups(0), nPortals(0), nLights(0),
@@ -179,6 +179,8 @@ bool WMOGroup::open(WMORoot* rootWMO)
     }
     uint32 size;
     char fourcc[5];
+    LiquEx_size = 0;
+    liquflags = 0;
     while (!f.isEof())
     {
         f.read(fourcc, 4);
@@ -190,8 +192,6 @@ bool WMOGroup::open(WMORoot* rootWMO)
         }
         fourcc[4] = 0;
         std::size_t nextpos = f.getPos() + size;
-        LiquEx_size = 0;
-        liquflags = 0;
 
         if (!strcmp(fourcc, "MOGP")) //header
         {
@@ -559,13 +559,10 @@ void MapObject::Extract(ADT::MODF const& mapObjDef, char const* WmoInstName, uin
 
     Vec3D position = mapObjDef.Position;
 
-    float x, z;
-    x = position.x;
-    z = position.z;
-    if (x == 0 && z == 0)
+    if (tileX == 65 && tileY == 65)
     {
-        position.x = 533.33333f * 32;
-        position.z = 533.33333f * 32;
+        position.x += 533.33333f * 32;
+        position.z += 533.33333f * 32;
     }
     position = fixCoords(position);
     AaBox3D bounds;
