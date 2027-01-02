@@ -2493,6 +2493,7 @@ public:
     void SetPendingBind(uint32 instanceId, uint32 bindTimer) { _pendingBindId = instanceId; _pendingBindTimer = bindTimer; }
     [[nodiscard]] bool HasPendingBind() const { return _pendingBindId > 0; }
     [[nodiscard]] uint32 GetPendingBind() const { return _pendingBindId; }
+    [[nodiscard]] uint32 GetPendingBindTimer() const { return _pendingBindTimer; }
     void SendRaidInfo();
     void SendSavedInstances();
     void PrettyPrintRequirementsQuestList(std::vector<ProgressionRequirement const*> const& missingQuests) const;

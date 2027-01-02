@@ -813,6 +813,7 @@ public:
     void UnloadAll() override;
     EnterState CannotEnter(Player* player, bool loginCheck = false) override;
     void SendResetWarnings(uint32 timeLeft) const;
+    void SendInstanceLockWarningQuery(Player const* player, uint32 timeLeft) const;
 
     [[nodiscard]] uint32 GetMaxPlayers() const;
     [[nodiscard]] uint32 GetMaxResetDelay() const;
