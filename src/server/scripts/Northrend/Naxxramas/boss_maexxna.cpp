@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "MovementTypedefs.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -27,13 +28,16 @@
 enum Spells
 {
     SPELL_WEB_SPRAY                     = 29484,
-    SPELL_POISON_SHOCK                  = 28741,
-    SPELL_NECROTIC_POISON               = 54121,
+    SPELL_POISON_SHOCK_10               = 28741,
+    SPELL_POISON_SHOCK_25               = 54122,
+    SPELL_NECROTIC_POISON_10            = 54121,
+    SPELL_NECROTIC_POISON_25            = 28776,
     SPELL_FRENZY                        = 54123,
+    SPELL_WEB_WRAP                      = 28673,
     SPELL_WEB_WRAP_STUN                 = 28622,
     SPELL_WEB_WRAP_SUMMON               = 28627,
     SPELL_WEB_WRAP_KILL_WEBS            = 52512,
-    SPELL_WEB_WRAP_PACIFY_5             = 28618 // 5 seconds pacify silence
+    SPELL_WEB_WRAP_PACIFY_5             = 28618 // 3 seconds pacify silence
 };
 
 enum Events
@@ -116,14 +120,28 @@ public:
             return true;
         }
 
+        void Reset() override
+        {
+            BossAI::Reset();
+            wraps.clear();
+            _frenzied = false;
+        }
+
+        void JustDied(Unit* killer) override
+        {
+            // Spiderlings keep fighting after her death
+            summons.clear();
+            BossAI::JustDied(killer);
+        }
+
         void JustEngagedWith(Unit* who) override
         {
             BossAI::JustEngagedWith(who);
             me->SetInCombatWithZone();
-            events.ScheduleEvent(EVENT_WEB_WRAP, 20s);
+            events.ScheduleEvent(EVENT_WEB_WRAP, 16s);
             events.ScheduleEvent(EVENT_WEB_SPRAY, 40s);
-            events.ScheduleEvent(EVENT_POISON_SHOCK, 10s);
-            events.ScheduleEvent(EVENT_NECROTIC_POISON, 5s);
+            events.ScheduleEvent(EVENT_POISON_SHOCK, 6s, RAID_MODE(13s, 10s));
+            events.ScheduleEvent(EVENT_NECROTIC_POISON, 10s, RAID_MODE(20s, 17s));
             events.ScheduleEvent(EVENT_HEALTH_CHECK, 1s);
             events.ScheduleEvent(EVENT_SUMMON_SPIDERLINGS, 30s);
         }
@@ -147,49 +165,32 @@ public:
                 instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
         }
 
+        // In 25-man she goes back to the 10-man poisons once she is in Frenzy. They have no spelldifficulty_dbc row,
+        // because that would turn them into the 25-man versions for the whole fight
+        bool UsesSpellsFor25() const
+        {
+            return Is25ManRaid() && !_frenzied;
+        }
+
         void DoCastWebWrap()
         {
             std::list<Unit*> candidates;
             SelectTargetList(candidates, RAID_MODE(1, 2), SelectTargetMethod::Random, 0, WebTargetSelector(me));
 
-            std::vector<uint32> positions {0, 1, 2, 3, 4, 5, 6};
-            Acore::Containers::RandomShuffle(positions);
-
-            if (candidates.empty())
-                return;
-
-            for (int i = 0; i < RAID_MODE(1, 2) ; i++)
+            // Every target gets one of the spots at random, two can get the same one
+            for (Unit* target : candidates)
             {
-                if (candidates.empty())
-                    break;
-                Position const& randomPos = PosWrap[positions[i]];
+                Position const& randomPos = PosWrap[urand(0, 6)];
 
-                auto itr = candidates.begin();
-
-                if (candidates.size() > 1)
-                    std::advance(itr, urand(0, candidates.size() - 1));
-
-                Unit *target = *itr;
-                candidates.erase(itr);
-
-                float dx = randomPos.GetPositionX() - target->GetPositionX();
-                float dy = randomPos.GetPositionY() - target->GetPositionY();
-                float distXY = std::hypotf(dx, dy);
-
-                // smooth knockback arc that avoids the ceiling
-                float horizontalSpeed = distXY / 1.5f;
-                float verticalSpeed = 28.0f;
-                if (distXY <= 10.0f)
-                    verticalSpeed = 12.0f;
-                else if (distXY <= 20.0f)
-                    verticalSpeed = 16.0f;
-                else if (distXY <= 30.0f)
-                    verticalSpeed = 20.0f;
-                else if (distXY <= 40.0f)
-                    verticalSpeed = 24.0f;
+                // Web Wrap throws at 30 yards per second (28619), or at 40 (28620) from farther away
+                float dist = target->GetExactDist(randomPos);
+                float horizontalSpeed = dist < 65.0f ? 30.0f : 40.0f;
+                float flightTime = dist / horizontalSpeed;
+                float verticalSpeed = (randomPos.GetPositionZ() - target->GetPositionZ()) / flightTime
+                    + float(Movement::gravity) * flightTime / 2.0f - 1.0f;
 
                 target->KnockbackFrom(randomPos.GetPositionX(), randomPos.GetPositionY(), -horizontalSpeed, verticalSpeed);
-                me->CastSpell(target, SPELL_WEB_WRAP_PACIFY_5, true); // pacify silence for 5 seconds
+                me->CastSpell(target, SPELL_WEB_WRAP_PACIFY_5, true); // pacify silence for 3 seconds
 
                 wraps.push_back(target->GetGUID());
             }
@@ -216,16 +217,16 @@ public:
                     events.Repeat(40s);
                     break;
                 case EVENT_POISON_SHOCK:
-                    me->CastSpell(me->GetVictim(), SPELL_POISON_SHOCK, false);
-                    events.Repeat(10s);
+                    DoCastAOE(UsesSpellsFor25() ? SPELL_POISON_SHOCK_25 : SPELL_POISON_SHOCK_10);
+                    events.Repeat(6s, RAID_MODE(18s, 16s));
                     break;
                 case EVENT_NECROTIC_POISON:
-                    me->CastSpell(me->GetVictim(), SPELL_NECROTIC_POISON, false);
-                    events.Repeat(30s);
+                    DoCastVictim(UsesSpellsFor25() ? SPELL_NECROTIC_POISON_25 : SPELL_NECROTIC_POISON_10);
+                    events.Repeat(10s, RAID_MODE(30s, 24s));
                     break;
                 case EVENT_SUMMON_SPIDERLINGS:
                     Talk(EMOTE_SPIDERS);
-                    for (uint8 i = 0; i < 8; ++i)
+                    for (uint8 i = 0; i < RAID_MODE(8, 10); ++i)
                     {
                         me->SummonCreature(NPC_MAEXXNA_SPIDERLING, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), me->GetOrientation());
                     }
@@ -235,11 +236,13 @@ public:
                     if (me->GetHealthPct() < 30)
                     {
                         me->CastSpell(me, SPELL_FRENZY, true);
+                        _frenzied = true;
                         break;
                     }
                     events.Repeat(1s);
                     break;
                 case EVENT_WEB_WRAP:
+                    DoCastSelf(SPELL_WEB_WRAP);
                     Talk(EMOTE_WEB_WRAP);
                     DoCastWebWrap();
                     events.Repeat(40s);
@@ -259,6 +262,9 @@ public:
             }
             DoMeleeAttackIfReady();
         }
+
+    private:
+        bool _frenzied = false;
     };
 };
 

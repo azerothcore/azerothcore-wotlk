@@ -9352,8 +9352,9 @@ void ObjectMgr::LoadSpawnGroupEntries()
                     "{} members.",
                     minimum, groupId, uint32(type), members);
 
+            // A valid setup: which of the spots stay empty is rolled per map
             if (limited && maximum < members)
-                LOG_ERROR("sql.sql",
+                LOG_WARN("sql.sql",
                     "Table `spawn_group_entry` allows at most {} spawns in spawn group {} (spawnType {}), which has {} "
                     "members: the others stay down.",
                     maximum, groupId, uint32(type), members);

@@ -3059,9 +3059,12 @@ void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollDat
             continue;
         }
 
+        // Killed before the map was unloaded: it was up, so its spawn chance isn't rolled again
+        bool const killed = GetRespawnTime(type, member->spawnId) != 0;
+
         // Not on this difficulty, or its spawn chance failed: it stays down and takes no entry
         if (!(member->spawnMask & (1 << GetSpawnMode())) ||
-            (member->spawnGroupChance > 0.0f && !roll_chance_f(member->spawnGroupChance)))
+            (!killed && member->spawnGroupChance > 0.0f && !roll_chance_f(member->spawnGroupChance)))
             chosen[member->spawnId] = 0;
         else
             members.push_back(member);
@@ -3069,6 +3072,12 @@ void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollDat
 
     // Random order, so the minimums don't always land on the same spawn points
     Acore::Containers::RandomShuffle(members);
+
+    // Killed members take their entries first, or spots that were left empty would fill up in a cleared instance
+    std::stable_partition(members.begin(), members.end(), [this, type](SpawnData const* member)
+    {
+        return GetRespawnTime(type, member->spawnId) != 0;
+    });
 
     for (SpawnData const* member : members)
     {

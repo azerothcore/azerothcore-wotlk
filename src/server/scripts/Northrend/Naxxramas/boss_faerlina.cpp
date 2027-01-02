@@ -23,6 +23,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "naxxramas.h"
+#include <list>
 
 enum Yells
 {
@@ -45,13 +46,16 @@ enum Spells
 
 enum Groups
 {
-    GROUP_FRENZY                        = 1
+    GROUP_FRENZY                        = 1,
+    GROUP_POISON_BOLT_VOLLEY            = 2
 };
 
 enum Misc
 {
     NPC_NAXXRAMAS_WORSHIPPER            = 16506,
-    NPC_NAXXRAMAS_FOLLOWER              = 16505
+    NPC_NAXXRAMAS_FOLLOWER              = 16505,
+    NPC_NAXXRAMAS_CULTIST               = 15980,
+    NPC_NAXXRAMAS_ACOLYTE               = 15981
 };
 
 class boss_faerlina : public CreatureScript
@@ -68,6 +72,11 @@ public:
     {
         boss_faerlinaAI(Creature* c) : BossAI(c, BOSS_FAERLINA) { }
 
+        bool HasWidowsEmbrace() const
+        {
+            return me->HasAura(sSpellMgr->GetSpellIdForDifficulty(SPELL_WIDOWS_EMBRACE, me));
+        }
+
         void SummonHelpers()
         {
             me->SummonCreature(NPC_NAXXRAMAS_WORSHIPPER, 3362.66f, -3620.97f, 261.08f, 4.57276f);
@@ -76,8 +85,8 @@ public:
             me->SummonCreature(NPC_NAXXRAMAS_WORSHIPPER, 3350.26f, -3619.11f, 261.08f, 4.67748f);
             if (Is25ManRaid())
             {
-                me->SummonCreature(NPC_NAXXRAMAS_FOLLOWER, 3347.49f, -3617.59f, 261.0f, 4.49f);
-                me->SummonCreature(NPC_NAXXRAMAS_FOLLOWER, 3359.64f, -3619.16f, 261.0f, 4.56f);
+                me->SummonCreature(NPC_NAXXRAMAS_FOLLOWER, 3347.554f, -3616.5378f, 261.08005f, 4.8345618f);
+                me->SummonCreature(NPC_NAXXRAMAS_FOLLOWER, 3360.4963f, -3618.1133f, 261.08005f, 4.4331365f);
             }
         }
 
@@ -93,26 +102,33 @@ public:
             BossAI::JustEngagedWith(who);
             Talk(SAY_AGGRO);
 
+            // The cultists and acolytes left alive in front of her join the fight
+            std::list<Creature*> cultists;
+            me->GetCreatureListWithEntryInGrid(cultists, { NPC_NAXXRAMAS_CULTIST, NPC_NAXXRAMAS_ACOLYTE }, 100.0f);
+            for (Creature* cultist : cultists)
+                if (cultist->IsAlive() && !cultist->GetVictim() && cultist->IsValidAttackTarget(who))
+                    cultist->EngageWithTarget(who);
+
             scheduler.Schedule(1200ms, [this](TaskContext /*context*/) {
                 this->summons.DoZoneInCombat();
             });
 
-            ScheduleTimedEvent(7s, 15s, [&]{
-                if (!me->HasAura(SPELL_WIDOWS_EMBRACE))
-                    DoCastVictim(SPELL_POISON_BOLT_VOLLEY);
-            }, 7s, 15s);
+            scheduler.Schedule(15s, 22s, GROUP_POISON_BOLT_VOLLEY, [this](TaskContext context) {
+                me->CastCustomSpell(SPELL_POISON_BOLT_VOLLEY, SPELLVALUE_MAX_TARGETS, RAID_MODE(3, 10), nullptr, false);
+                context.Repeat(7s, 15s);
+            });
 
-            ScheduleTimedEvent(8s, 18s, [&] {
+            ScheduleTimedEvent(RAID_MODE(8s, 7s), RAID_MODE(16s, 12s), [&] {
                 DoCastRandomTarget(SPELL_RAIN_OF_FIRE);
-            }, 8s, 18s);
+            }, 7s, RAID_MODE(18s, 15s));
 
-            scheduler.Schedule(60s, 80s, GROUP_FRENZY, [this](TaskContext context) {
-                if (!me->HasAura(SPELL_WIDOWS_EMBRACE))
+            scheduler.Schedule(60s, 66s, GROUP_FRENZY, [this](TaskContext context) {
+                if (!HasWidowsEmbrace())
                 {
                     Talk(SAY_FRENZY);
                     Talk(EMOTE_FRENZY);
                     DoCastSelf(SPELL_FRENZY, true);
-                    context.Repeat(1min);
+                    context.Repeat(60s, 66s);
                 }
                 else
                     context.Repeat(30s);
@@ -132,6 +148,8 @@ public:
 
         void JustDied(Unit*  killer) override
         {
+            // Worshippers and Followers keep fighting after her death
+            summons.clear();
             BossAI::JustDied(killer);
             Talk(SAY_DEATH);
         }
@@ -141,9 +159,18 @@ public:
             if (spell->Id == sSpellMgr->GetSpellIdForDifficulty(SPELL_WIDOWS_EMBRACE, me))
             {
                 Talk(EMOTE_WIDOWS_EMBRACE);
-                scheduler.RescheduleGroup(GROUP_FRENZY, 1min);
-                me->RemoveAurasDueToSpell(SPELL_FRENZY);
-                instance->SetData(DATA_FRENZY_REMOVED, 0);
+                // It stops Poison Bolt Volley for its full 30 seconds
+                scheduler.RescheduleGroup(GROUP_POISON_BOLT_VOLLEY, 30s, 36s);
+
+                // Used before Frenzy, it doesn't delay it
+                uint32 const frenzy = sSpellMgr->GetSpellIdForDifficulty(SPELL_FRENZY, me);
+                if (me->HasAura(frenzy))
+                {
+                    me->RemoveAurasDueToSpell(frenzy);
+                    scheduler.RescheduleGroup(GROUP_FRENZY, 1min);
+                    instance->SetData(DATA_FRENZY_REMOVED, 0);
+                }
+
                 if (Is25ManRaid())
                     caster->KillSelf();
             }
