@@ -19,9 +19,11 @@
 #include "Chat.h"
 #include "CommandScript.h"
 #include "Common.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "GitRevision.h"
 #include "GridTerrainLoader.h"
+#include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
 #include "ModuleMgr.h"
@@ -34,6 +36,7 @@
 #include "UpdateTime.h"
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
+#include "WorldConfig.h"
 #include "WorldSessionMgr.h"
 #include <filesystem>
 #include <map>
@@ -192,7 +195,7 @@ public:
         for (uint8 i = 0; i < TOTAL_LOCALES; ++i)
         {
             LocaleConstant locale = static_cast<LocaleConstant>(i);
-            if (locale == defaultLocale)
+            if (locale == defaultLocale || !IsLocaleRegistered(locale))
                 continue;
 
             if (sWorld->GetAvailableDbcLocale(locale) != defaultLocale)

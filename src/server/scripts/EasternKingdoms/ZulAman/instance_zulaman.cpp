@@ -15,11 +15,13 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "GameObject.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Player.h"
 #include "TemporarySummon.h"
 #include "WorldStateDefines.h"
+#include "WorldStatePackets.h"
 #include "zulaman.h"
 
 enum Misc
@@ -87,7 +89,7 @@ BossBoundaryData const boundaries =
 {
     { DATA_AKILZON,  new ZRangeBoundary(72.0f, 100.0f)},
     { DATA_HALAZZI,  new RectangleBoundary(304.0f, 432.0f, 1052.0f, 1156.0f)},
-    { DATA_HEXLORD,  new RectangleBoundary(80.50557f, 920.9858f, 155.88986f, 1015.27563f)},
+    { DATA_HEXLORD,  new RectangleBoundary(80.50557f, 155.88986f, 914.0f, 1023.0f)},
     { DATA_JANALAI,  new ZRangeBoundary(16.0f, 46.0f)},
     { DATA_NALORAKK, new ZRangeBoundary(38.0f, 68.0f)},
     { DATA_ZULJIN,   new ZRangeBoundary(43.0f, 73.0f)}
@@ -116,6 +118,13 @@ public:
                 RandVendor[i] = NOT_STARTED;
 
             StorePersistentData(DATA_TIMED_RUN, 0);
+        }
+
+        void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override
+        {
+            uint32 const timer = GetPersistentData(DATA_TIMED_RUN);
+            packet.Worldstates.emplace_back(WORLD_STATE_ZUL_AMAN_SHOW_TIMER, timer ? 1 : 0);
+            packet.Worldstates.emplace_back(WORLD_STATE_ZUL_AMAN_TIME_TO_SACRIFICE, timer);
         }
 
         void OnPlayerEnter(Player* /*player*/) override

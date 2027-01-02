@@ -18,9 +18,9 @@
 #ifndef PetPackets_h__
 #define PetPackets_h__
 
+#include "G3D/Vector3.h"
 #include "ObjectGuid.h"
 #include "Packet.h"
-#include "G3D/Vector3.h"
 
 namespace WorldPackets
 {
@@ -96,6 +96,30 @@ namespace WorldPackets
             void Read() override { }
         };
 
+        class PetMode final : public ServerPacket
+        {
+        public:
+            PetMode() : ServerPacket(SMSG_PET_MODE, 8 + 1 + 1 + 2) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid PetGUID;
+            uint8 ReactState = 0;
+            uint8 CommandState = 0;
+            uint16 Flags = 0;
+        };
+
+        class PetActionFeedback final : public ServerPacket
+        {
+        public:
+            PetActionFeedback() : ServerPacket(SMSG_PET_ACTION_FEEDBACK, 1 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint8 Response = 0;
+            uint32 SpellID = 0;
+        };
+
         class PetActionSound final : public ServerPacket
         {
         public:
@@ -118,6 +142,24 @@ namespace WorldPackets
 
             int32 ModelId = 0;
             G3D::Vector3 ModelPosition;
+        };
+
+        class PetGUIDs final : public ServerPacket
+        {
+        public:
+            PetGUIDs() : ServerPacket(SMSG_PET_GUIDS, 4 + 8) { }
+
+            WorldPacket const* Write() override;
+
+            GuidVector GUIDs;
+        };
+
+        class PetRenameable final : public ServerPacket
+        {
+        public:
+            PetRenameable() : ServerPacket(SMSG_PET_RENAMEABLE, 0) { }
+
+            WorldPacket const* Write() override { return &_worldPacket; }
         };
     }
 }

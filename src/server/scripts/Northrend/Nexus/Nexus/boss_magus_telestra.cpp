@@ -20,10 +20,10 @@
 #include "GameEventMgr.h"
 #include "GridNotifiers.h"
 #include "ScriptedCreature.h"
-#include "SpellScriptLoader.h"
-#include "nexus.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
+#include "SpellScriptLoader.h"
+#include "nexus.h"
 
 enum Spells
 {
@@ -85,14 +85,18 @@ struct boss_magus_telestra : public BossAI
 
     bool achievement;
 
+    void WearWinterHat()
+    {
+        if (sGameEventMgr->IsActiveEvent(GAME_EVENT_WINTER_VEIL) && !me->HasAura(SPELL_WEAR_CHRISTMAS_HAT))
+            me->AddAura(SPELL_WEAR_CHRISTMAS_HAT, me);
+    }
+
     void Reset() override
     {
         BossAI::Reset();
         achievement = true;
 
-        if (IsHeroic() && sGameEventMgr->IsActiveEvent(GAME_EVENT_WINTER_VEIL) && !me->HasAura(SPELL_WEAR_CHRISTMAS_HAT))
-            me->AddAura(SPELL_WEAR_CHRISTMAS_HAT, me);
-
+        WearWinterHat();
         SetInvincibility(false);
     }
 
@@ -210,6 +214,7 @@ struct boss_magus_telestra : public BossAI
         case EVENT_MAGUS_MERGED:
             me->CastSpell(me, SPELL_TELESTRA_BACK, true);
             me->RemoveAllAuras();
+            WearWinterHat();
             Talk(SAY_MERGE);
             SetInvincibility(false);
             break;

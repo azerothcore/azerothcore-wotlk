@@ -20,18 +20,13 @@
 #include "CreatureScript.h"
 #include "GameObjectScript.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 enum deathsdoorfell
 {
@@ -309,6 +304,7 @@ public:
             if (id == 0)
             {
                 me->setDeathState(DeathState::JustDied);
+                me->DestroyForVisiblePlayers(false);
                 me->RemoveCorpse();
                 me->SetHealth(0);
             }
@@ -1134,7 +1130,7 @@ class spell_oscillating_field : public SpellScript
     {
         if (Player* player = GetHitPlayer())
             if (player->GetAuraCount(SPELL_OSCILLATION_FIELD) == 5 && player->GetQuestStatus(QUEST_GAUGING_THE_RESONANT_FREQUENCY) == QUEST_STATUS_INCOMPLETE)
-                player->CompleteQuest(QUEST_GAUGING_THE_RESONANT_FREQUENCY);
+                player->AreaExploredOrEventHappens(QUEST_GAUGING_THE_RESONANT_FREQUENCY);
     }
 
     void Register() override

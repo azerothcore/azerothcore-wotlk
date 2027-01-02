@@ -18,6 +18,7 @@
 #include "Cell.h"
 #include "CellImpl.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Pet.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
@@ -30,12 +31,6 @@
  * Ordered alphabetically using scriptname.
  * Scriptnames of files in this file should be prefixed with "spell_hun_".
  */
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 enum HunterSpells
 {
@@ -220,13 +215,12 @@ class spell_hun_generic_scaling : public AuraScript
             if (AuraEffect* wildHuntEff = GetUnitOwner()->GetDummyAuraEffect(SPELLFAMILY_PET, 3748, EFFECT_1))
                 AddPct(modifier, wildHuntEff->GetAmount());
 
-            float ownerAP = owner->GetTotalAttackPowerValue(RANGED_ATTACK);
+            amount = CalculatePct(std::max<int32>(0, owner->GetTotalAttackPowerValue(RANGED_ATTACK)), modifier);
 
             // Xinef: Hunter vs. Wild
             if (AuraEffect* HvWEff = owner->GetAuraEffect(SPELL_AURA_MOD_ATTACK_POWER_OF_STAT_PERCENT, SPELLFAMILY_HUNTER, 3647, EFFECT_0))
-                ownerAP += CalculatePct(owner->GetStat(STAT_STAMINA), HvWEff->GetAmount());
+                amount += int32(CalculatePct(owner->GetStat(STAT_STAMINA), HvWEff->GetAmount()));
 
-            amount = CalculatePct(std::max<int32>(0, ownerAP), modifier);
             if (owner->HasAura(SPELL_HUNTER_PET_LEGGINGS_OF_BEAST_MASTERY))
             {
                 amount += 70;
@@ -502,15 +496,14 @@ class spell_hun_chimera_shot : public SpellScript
                     // Scorpid Sting - Attempts to Disarm the target for 10 sec. This effect cannot occur more than once per 1 minute.
                     else if (familyFlag[0] & 0x00008000)
                     {
-                        if (caster->ToPlayer()) // Scorpid Sting - Add 1 minute cooldown
+                        Player* player = caster->ToPlayer();
+                        if (!player || !player->GetSpellHistory()->HasCooldown(SPELL_HUNTER_CHIMERA_SHOT_SCORPID))
                         {
-                            if (caster->ToPlayer()->GetSpellHistory()->HasCooldown(SPELL_HUNTER_CHIMERA_SHOT_SCORPID))
-                                break;
+                            if (player)
+                                player->GetSpellHistory()->AddCooldown(SPELL_HUNTER_CHIMERA_SHOT_SCORPID, 0, 1min);
 
-                            caster->ToPlayer()->GetSpellHistory()->AddCooldown(SPELL_HUNTER_CHIMERA_SHOT_SCORPID, 0, 1min);
+                            spellId = SPELL_HUNTER_CHIMERA_SHOT_SCORPID;
                         }
-
-                        spellId = SPELL_HUNTER_CHIMERA_SHOT_SCORPID;
                     }
 
                     // Refresh aura duration
@@ -686,7 +679,7 @@ class spell_hun_readiness : public SpellScript
 
         caster->GetSpellHistory()->ResetCooldowns([](SpellHistory::CooldownStorageType::iterator itr) -> bool
         {
-            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
             return spellInfo
                 && spellInfo->SpellFamilyName == SPELLFAMILY_HUNTER
                 && spellInfo->Id != SPELL_HUNTER_READINESS
@@ -1136,7 +1129,8 @@ class spell_hun_glyph_of_arcane_shot : public AuraScript
         int32 mana = procSpell->CalcPowerCost(GetTarget(), procSpell->GetSchoolMask());
         ApplyPct(mana, aurEff->GetAmount());
 
-        GetTarget()->CastCustomSpell(SPELL_HUNTER_GLYPH_OF_ARCANE_SHOT, SPELLVALUE_BASE_POINT0, mana, GetTarget());
+        GetTarget()->CastCustomSpell(SPELL_HUNTER_GLYPH_OF_ARCANE_SHOT, SPELLVALUE_BASE_POINT0, mana, GetTarget(),
+            TRIGGERED_FULL_MASK, nullptr, aurEff);
     }
 
     void Register() override

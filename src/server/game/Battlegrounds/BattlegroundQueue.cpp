@@ -23,6 +23,7 @@
 #include "BattlegroundUtils.h"
 #include "Channel.h"
 #include "Chat.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "Language.h"
@@ -30,6 +31,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include <unordered_map>
 
 /*********************************************************/

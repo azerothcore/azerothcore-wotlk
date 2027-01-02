@@ -20,9 +20,10 @@
 #include "InstanceMapScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "trial_of_the_crusader.h"
 #include "Vehicle.h"
 #include "WorldStateDefines.h"
-#include "trial_of_the_crusader.h"
+#include "WorldStatePackets.h"
 #include <algorithm>
 #include <array>
 #include <list>
@@ -189,13 +190,16 @@ struct instance_trial_of_the_crusader : public InstanceScript
         }
     }
 
+    void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override
+    {
+        packet.Worldstates.emplace_back(WORLD_STATE_TRIAL_OF_THE_CRUSADER_UI_SHOW, instance->IsHeroic() ? 1 : 0);
+        if (instance->IsHeroic())
+            packet.Worldstates.emplace_back(WORLD_STATE_TRIAL_OF_THE_CRUSADER_UI_COUNT, _attemptsLeft);
+    }
+
     void OnPlayerEnter(Player* player) override
     {
         InstanceScript::OnPlayerEnter(player);
-
-        player->SendUpdateWorldState(WORLD_STATE_TRIAL_OF_THE_CRUSADER_UI_SHOW, instance->IsHeroic() ? 1 : 0);
-        if (instance->IsHeroic())
-            player->SendUpdateWorldState(WORLD_STATE_TRIAL_OF_THE_CRUSADER_UI_COUNT, _attemptsLeft);
 
         if (DoNeedCleanup(player))
             InstanceCleanup();
@@ -451,6 +455,16 @@ struct instance_trial_of_the_crusader : public InstanceScript
                     SetSnoboldCarriers(true);
 
                 _events.Repeat(5s);
+                break;
+            case EVENT_RESPAWN_ANUBARAK:
+                if (GetCreature(DATA_ANUBARAK))
+                    break;
+
+                if (DoNeedCleanup())
+                    _events.Repeat(5s);
+                else
+                    SpawnAnubArak();
+
                 break;
             case EVENT_SCENE_001:
                 CreatureTalk(DATA_TIRION, SAY_STAGE_0_01);
@@ -1262,10 +1276,7 @@ private:
         player->SendMessageToSet(&data, true);
 
         if (apply)
-        {
-            data.Initialize(SMSG_ON_CANCEL_EXPECTED_RIDE_VEHICLE_AURA, 0);
-            player->SendDirectMessage(&data);
-        }
+            player->SendOnCancelExpectedVehicleRideAura();
     }
 
     void SetSnoboldCarriers(bool apply)
@@ -1400,6 +1411,9 @@ private:
         SummonBarrett();
         _events.Reset();
         _events.RescheduleEvent(EVENT_CHECK_PLAYERS, 5s);
+        // Players revived in place (e.g. Reincarnation) never enter the map, so OnPlayerEnter can't bring him back
+        if (_instanceProgress == INSTANCE_PROGRESS_ANUB_ARAK)
+            _events.RescheduleEvent(EVENT_RESPAWN_ANUBARAK, 20s);
     }
 
     bool _cleaned;

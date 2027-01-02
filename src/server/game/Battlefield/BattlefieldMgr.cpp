@@ -18,6 +18,7 @@
 #include "BattlefieldMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "Zones/BattlefieldWG.h"
 
 BattlefieldMgr::BattlefieldMgr() : _updateTimer(0)
@@ -90,6 +91,12 @@ void BattlefieldMgr::HandlePlayerLeaveZone(Player* player, uint32 zoneId)
     sScriptMgr->OnBattlefieldPlayerLeaveZone(itr->second, player);
     itr->second->HandlePlayerLeaveZone(player, zoneId);
     LOG_DEBUG("bg.battlefield", "Player {} left outdoorpvp id {}", player->GetGUID().ToString(), itr->second->GetTypeId());
+}
+
+void BattlefieldMgr::SendQueueStatusOnLogin(Player* player) const
+{
+    for (Battlefield* bf : _battlefieldSet)
+        bf->SendQueueStatusOnLogin(player);
 }
 
 Battlefield* BattlefieldMgr::GetBattlefieldToZoneId(uint32 zoneId)

@@ -27,12 +27,23 @@ namespace MMAP
 {
     namespace
     {
+        std::string NormalizeDataDir(std::string_view dataPath)
+        {
+            std::string dir = dataPath.empty()
+                ? sConfigMgr->GetOption<std::string>("DataDir", ".")
+                : std::string(dataPath);
+
+            while (dir.size() > 1 && (dir.back() == '/' || dir.back() == '\\'))
+                dir.pop_back();
+
+            return dir;
+        }
+
         // Opens a .mmtile file and reads its header. Returns nullptr if it is missing, corrupt or outdated.
-        FILE* OpenTile(uint32 mapId, int32 x, int32 y, MmapTileHeader& fileHeader)
+        FILE* OpenTile(uint32 mapId, int32 x, int32 y, MmapTileHeader& fileHeader, std::string_view dataPath)
         {
             // load this tile :: mmaps/MMMXXYY.mmtile
-            std::string fileName = Acore::StringFormat(TILE_FILE_NAME_FORMAT,
-                sConfigMgr->GetOption<std::string>("DataDir", "."), mapId, x, y);
+            std::string fileName = Acore::StringFormat(TILE_FILE_NAME_FORMAT, NormalizeDataDir(dataPath), mapId, x, y);
             FILE* file = fopen(fileName.c_str(), "rb");
             if (!file)
             {
@@ -69,10 +80,10 @@ namespace MMAP
     }
 
     // ######################## MMapMgr ########################
-    std::shared_ptr<dtNavMesh> MMapMgr::LoadNavMesh(uint32 mapId)
+    std::shared_ptr<dtNavMesh> MMapMgr::LoadNavMesh(uint32 mapId, std::string_view dataPath)
     {
         // load and init dtNavMesh - read parameters from file
-        std::string fileName = Acore::StringFormat(MAP_FILE_NAME_FORMAT, sConfigMgr->GetOption<std::string>("DataDir", "."), mapId);
+        std::string fileName = Acore::StringFormat(MAP_FILE_NAME_FORMAT, NormalizeDataDir(dataPath), mapId);
 
         FILE* file = fopen(fileName.c_str(), "rb");
         if (!file)
@@ -112,7 +123,7 @@ namespace MMAP
 
     bool MMapMgr::ExistTile(uint32 mapId, int32 x, int32 y)
     {
-        std::string const dataDir = sConfigMgr->GetOption<std::string>("DataDir", ".");
+        std::string const dataDir = NormalizeDataDir({});
 
         // LoadNavMesh reads the parameters from the start of the .mmap file, an empty or cut off one has none
         std::error_code ec;
@@ -122,7 +133,7 @@ namespace MMAP
             return false;
 
         MmapTileHeader fileHeader;
-        FILE* file = OpenTile(mapId, x, y, fileHeader);
+        FILE* file = OpenTile(mapId, x, y, fileHeader, {});
         if (!file)
             return false;
 
@@ -130,10 +141,10 @@ namespace MMAP
         return true;
     }
 
-    bool MMapMgr::LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y)
+    bool MMapMgr::LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y, std::string_view dataPath)
     {
         MmapTileHeader fileHeader;
-        FILE* file = OpenTile(mapId, x, y, fileHeader);
+        FILE* file = OpenTile(mapId, x, y, fileHeader, dataPath);
         if (!file)
             return false;
 

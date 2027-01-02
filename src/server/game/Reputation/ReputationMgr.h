@@ -20,21 +20,12 @@
 
 #include "DatabaseEnvFwd.h"
 #include "DBCStructure.h"
-#include "Language.h"
+#include "Define.h"
 #include "SharedDefines.h"
+#include <array>
 #include <map>
 
-constexpr std::array<uint32, MAX_REPUTATION_RANK> ReputationRankStrIndex =
-{
-    LANG_REP_HATED,
-    LANG_REP_HOSTILE,
-    LANG_REP_UNFRIENDLY,
-    LANG_REP_NEUTRAL,
-    LANG_REP_FRIENDLY,
-    LANG_REP_HONORED,
-    LANG_REP_REVERED,
-    LANG_REP_EXALTED
-};
+AC_GAME_API extern std::array<uint32, MAX_REPUTATION_RANK> const ReputationRankStrIndex;
 
 typedef uint32 RepListID;
 struct FactionState
@@ -139,7 +130,7 @@ private:                                                // internal helper funct
     void Initialize();
     uint32 GetDefaultStateFlags(FactionEntry const* factionEntry) const;
     bool SetReputation(FactionEntry const* factionEntry, float standing, bool incremental, bool noSpillOver = false, Optional<ReputationRank> repMaxCap = { });
-    void SetVisible(FactionState* faction);
+    void SetVisible(FactionState* faction, bool sendPacket = true);
     void SetAtWar(FactionState* faction, bool atWar) const;
     void SetInactive(FactionState* faction, bool inactive) const;
     void SendVisible(FactionState const* faction) const;

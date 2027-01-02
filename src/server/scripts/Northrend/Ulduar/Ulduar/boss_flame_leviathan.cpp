@@ -22,6 +22,7 @@
 #include "CreatureScript.h"
 #include "GameObjectScript.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -33,12 +34,6 @@
 #include "SpellScriptLoader.h"
 #include "Vehicle.h"
 #include "ulduar.h"
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 enum LeviathanSpells
 {
@@ -507,7 +502,10 @@ struct boss_flame_leviathan : public BossAI
         {
             if (me->IsWithinCombatRange(me->GetVictim(), 15.0f))
             {
+                // The spell waits for a swing, but here it takes the place of the swing
                 me->CastSpell(me->GetVictim(), SPELL_BATTERING_RAM, false);
+                if (Spell* batteringRam = me->GetCurrentSpell(CURRENT_MELEE_SPELL))
+                    batteringRam->cast(true);
                 me->resetAttackTimer();
             }
         }
@@ -1765,8 +1763,9 @@ class spell_vehicle_grab_pyrite : public SpellScript
         if (!target)
             return;
 
-        // The grabbing vehicle: the demolisher's mechanic seat, or the chopper itself.
-        Unit* seat = GetCaster()->GetVehicleBase();
+        // The grabbing vehicle: the demolisher's mechanic seat, or the chopper itself. The caster is its
+        // controlling player, who may have switched seats while the crate spell was in flight.
+        Unit* seat = GetOriginalCaster();
         if (!seat)
             return;
 

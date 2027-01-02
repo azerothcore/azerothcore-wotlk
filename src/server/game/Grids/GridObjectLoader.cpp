@@ -23,7 +23,6 @@
 #include "GameObject.h"
 #include "GridNotifiers.h"
 #include "ObjectMgr.h"
-#include "PoolMgr.h"
 #include "Transport.h"
 #include "Vehicle.h"
 
@@ -41,13 +40,8 @@ void GridObjectLoader::LoadCreatures(CellGuidSet const& guid_set, Map* map)
 {
     for (ObjectGuid::LowType const& guid : guid_set)
     {
-        // Skip spawns whose spawn group is not active on this map
         CreatureData const* cData = sObjectMgr->GetCreatureData(guid);
-        if (cData && !map->IsSpawnGroupActive(cData->spawnGroupId))
-            continue;
-
-        // Skip pool members this map's pool state has not rolled as spawned
-        if (cData && cData->poolId && !map->GetPoolData().IsSpawnedObject<Creature>(guid))
+        if (cData && !map->ShouldSpawnOnGridLoad(cData, guid))
             continue;
 
         Creature* obj = new Creature();
@@ -63,9 +57,11 @@ void GridObjectLoader::LoadCreatures(CellGuidSet const& guid_set, Map* map)
         if (Vehicle* vehicle = obj->GetVehicleKit())
             vehicle->Reset();
 
-        if (!obj->IsMoveInLineOfSightDisabled() && obj->GetDefaultMovementType() == IDLE_MOTION_TYPE && !obj->isNeedNotify(NOTIFY_VISIBILITY_CHANGED | NOTIFY_AI_RELOCATION))
+        if (obj->GetDefaultMovementType() == IDLE_MOTION_TYPE &&
+            !obj->isNeedNotify(NOTIFY_VISIBILITY_CHANGED | NOTIFY_AI_RELOCATION))
         {
-            if (obj->IsAlive() && !obj->HasUnitState(UNIT_STATE_SIGHTLESS) && obj->HasReactState(REACT_AGGRESSIVE) && !obj->IsImmuneToNPC())
+            if (obj->IsAlive() && !obj->HasUnitState(UNIT_STATE_SIGHTLESS) &&
+                obj->HasReactState(REACT_AGGRESSIVE) && !obj->IsImmuneToNPC())
             {
                 // call MoveInLineOfSight for nearby grid creatures
                 Acore::AIRelocationNotifier notifier(*obj);
@@ -81,12 +77,7 @@ void GridObjectLoader::LoadGameObjects(CellGuidSet const& guid_set, Map* map)
     {
         GameObjectData const* data = sObjectMgr->GetGameObjectData(guid);
 
-        // Skip spawns whose spawn group is not active on this map
-        if (data && !map->IsSpawnGroupActive(data->spawnGroupId))
-            continue;
-
-        // Skip pool members this map's pool state has not rolled as spawned
-        if (data && data->poolId && !map->GetPoolData().IsSpawnedObject<GameObject>(guid))
+        if (data && !map->ShouldSpawnOnGridLoad(data, guid))
             continue;
 
         if (data && sObjectMgr->IsGameObjectStaticTransport(data->id))

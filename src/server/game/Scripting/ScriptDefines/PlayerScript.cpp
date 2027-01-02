@@ -19,6 +19,7 @@
 #include "ScriptMgr.h"
 #include "ScriptMgrMacros.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 #include <algorithm>
 
@@ -552,6 +553,11 @@ bool ScriptMgr::OnPlayerCanSendErrorAlreadyLooted(Player* player)
     CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_CAN_SEND_ERROR_ALREADY_LOOTED, !script->OnPlayerCanSendErrorAlreadyLooted(player));
 }
 
+bool ScriptMgr::OnPlayerCanRollNeed(Player const* player, ItemTemplate const* proto, LootItem const& item, WorldObject const* source)
+{
+    CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_CAN_ROLL_NEED, !script->OnPlayerCanRollNeed(player, proto, item, source));
+}
+
 void ScriptMgr::OnPlayerAfterCreatureLoot(Player* player)
 {
     CALL_ENABLED_HOOKS(PlayerScript, PLAYERHOOK_ON_AFTER_CREATURE_LOOT, script->OnPlayerAfterCreatureLoot(player));
@@ -720,6 +726,11 @@ void ScriptMgr::OnPlayerApplyAmmoBonuses(Player* player, ItemTemplate const* pro
 bool ScriptMgr::OnPlayerCanEquipItem(Player* player, uint8 slot, uint16& dest, Item* pItem, bool swap, bool not_loading)
 {
     CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_CAN_EQUIP_ITEM, !script->OnPlayerCanEquipItem(player, slot, dest, pItem, swap, not_loading));
+}
+
+bool ScriptMgr::OnPlayerCanConsumeAmmo(Player* player, uint32 itemEntry)
+{
+    CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_CAN_CONSUME_AMMO, !script->OnPlayerCanConsumeAmmo(player, itemEntry));
 }
 
 bool ScriptMgr::OnPlayerCanUnequipItem(Player* player, uint16 pos, bool swap)

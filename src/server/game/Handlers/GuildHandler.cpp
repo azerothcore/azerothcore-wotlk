@@ -20,8 +20,10 @@
 #include "GuildPackets.h"
 #include "Log.h"
 #include "ObjectMgr.h"
+#include "Player.h"
 #include "SocialMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 void WorldSession::HandleGuildQueryOpcode(WorldPackets::Guild::QueryGuildInfo& query)
@@ -42,34 +44,49 @@ void WorldSession::HandleGuildCreateOpcode(WorldPackets::Guild::GuildCreate& pac
 void WorldSession::HandleGuildInviteOpcode(WorldPackets::Guild::GuildInviteByName& packet)
 {
     LOG_DEBUG("guild", "CMSG_GUILD_INVITE [{}]: Invited: {}", GetPlayerInfo(), packet.Name);
+
+    Guild* guild = GetPlayer()->GetGuild();
+    if (!guild)
+    {
+        Guild::SendCommandResult(this, GUILD_COMMAND_INVITE, ERR_GUILD_PLAYER_NOT_IN_GUILD);
+        return;
+    }
+
     if (normalizePlayerName(packet.Name))
-        if (Guild* guild = GetPlayer()->GetGuild())
-            guild->HandleInviteMember(this, packet.Name);
+        guild->HandleInviteMember(this, packet.Name);
 }
 
 void WorldSession::HandleGuildRemoveOpcode(WorldPackets::Guild::GuildOfficerRemoveMember& packet)
 {
     LOG_DEBUG("guild", "CMSG_GUILD_REMOVE [{}]: Target: {}", GetPlayerInfo(), packet.Removee);
 
+    Guild* guild = GetPlayer()->GetGuild();
+    if (!guild)
+    {
+        Guild::SendCommandResult(this, GUILD_COMMAND_REMOVE, ERR_GUILD_PLAYER_NOT_IN_GUILD);
+        return;
+    }
+
     if (normalizePlayerName(packet.Removee))
-        if (Guild* guild = GetPlayer()->GetGuild())
-            guild->HandleRemoveMember(this, packet.Removee);
+        guild->HandleRemoveMember(this, packet.Removee);
 }
 
 void WorldSession::HandleGuildAcceptOpcode(WorldPackets::Guild::AcceptGuildInvite& /*invite*/)
 {
     LOG_DEBUG("guild", "CMSG_GUILD_ACCEPT [{}]", GetPlayer()->GetName());
 
+    uint32 guildId = GetPlayer()->GetGuildIdInvited();
+    GetPlayer()->SetGuildIdInvited(0);
+
     if (sWorld->getBoolConfig(CONFIG_TRIAL_RESTRICTION_GUILD) && IsTrialAccount())
     {
         Guild::SendCommandResult(this, GUILD_COMMAND_INVITE, ERR_GUILD_PERMISSIONS);
-        GetPlayer()->SetGuildIdInvited(0);
         GetPlayer()->SetInGuild(0);
         return;
     }
 
     if (!GetPlayer()->GetGuildId())
-        if (Guild* guild = sGuildMgr->GetGuildById(GetPlayer()->GetGuildIdInvited()))
+        if (Guild* guild = sGuildMgr->GetGuildById(guildId))
             guild->HandleAcceptMember(this);
 }
 
@@ -92,6 +109,8 @@ void WorldSession::HandleGuildInfoOpcode(WorldPackets::Guild::GuildGetInfo& /*pa
 
     if (Guild* guild = GetPlayer()->GetGuild())
         guild->SendInfo(this);
+    else
+        Guild::SendCommandResult(this, GUILD_COMMAND_CREATE, ERR_GUILD_PLAYER_NOT_IN_GUILD);
 }
 
 void WorldSession::HandleGuildRosterOpcode(WorldPackets::Guild::GuildGetRoster& /*packet*/)
@@ -108,18 +127,30 @@ void WorldSession::HandleGuildPromoteOpcode(WorldPackets::Guild::GuildPromoteMem
 {
     LOG_DEBUG("guild", "CMSG_GUILD_PROMOTE [{}]: Target: {}", GetPlayerInfo(), promote.Promotee);
 
+    Guild* guild = GetPlayer()->GetGuild();
+    if (!guild)
+    {
+        Guild::SendCommandResult(this, GUILD_COMMAND_PROMOTE, ERR_GUILD_PLAYER_NOT_IN_GUILD);
+        return;
+    }
+
     if (normalizePlayerName(promote.Promotee))
-        if (Guild* guild = GetPlayer()->GetGuild())
-            guild->HandleUpdateMemberRank(this, promote.Promotee, false);
+        guild->HandleUpdateMemberRank(this, promote.Promotee, false);
 }
 
 void WorldSession::HandleGuildDemoteOpcode(WorldPackets::Guild::GuildDemoteMember& demote)
 {
     LOG_DEBUG("guild", "CMSG_GUILD_DEMOTE [{}]: Target: {}", GetPlayerInfo(), demote.Demotee);
 
+    Guild* guild = GetPlayer()->GetGuild();
+    if (!guild)
+    {
+        Guild::SendCommandResult(this, GUILD_COMMAND_DEMOTE, ERR_GUILD_PLAYER_NOT_IN_GUILD);
+        return;
+    }
+
     if (normalizePlayerName(demote.Demotee))
-        if (Guild* guild = GetPlayer()->GetGuild())
-            guild->HandleUpdateMemberRank(this, demote.Demotee, true);
+        guild->HandleUpdateMemberRank(this, demote.Demotee, true);
 }
 
 void WorldSession::HandleGuildLeaveOpcode(WorldPackets::Guild::GuildLeave& /*leave*/)
@@ -128,6 +159,8 @@ void WorldSession::HandleGuildLeaveOpcode(WorldPackets::Guild::GuildLeave& /*lea
 
     if (Guild* guild = GetPlayer()->GetGuild())
         guild->HandleLeaveMember(this);
+    else
+        Guild::SendCommandResult(this, GUILD_COMMAND_QUIT, ERR_GUILD_PLAYER_NOT_IN_GUILD);
 }
 
 void WorldSession::HandleGuildDisbandOpcode(WorldPackets::Guild::GuildDelete& /*packet*/)
@@ -142,9 +175,15 @@ void WorldSession::HandleGuildLeaderOpcode(WorldPackets::Guild::GuildSetGuildMas
 {
     LOG_DEBUG("guild", "CMSG_GUILD_LEADER [{}]: Target: {}", GetPlayerInfo(), packet.NewMasterName);
 
+    Guild* guild = GetPlayer()->GetGuild();
+    if (!guild)
+    {
+        Guild::SendCommandResult(this, GUILD_COMMAND_CHANGE_LEADER, ERR_GUILD_PLAYER_NOT_IN_GUILD);
+        return;
+    }
+
     if (normalizePlayerName(packet.NewMasterName))
-        if (Guild* guild = GetPlayer()->GetGuild())
-            guild->HandleSetLeader(this, packet.NewMasterName);
+        guild->HandleSetLeader(this, packet.NewMasterName);
 }
 
 void WorldSession::HandleGuildMOTDOpcode(WorldPackets::Guild::GuildUpdateMotdText& packet)
@@ -153,6 +192,8 @@ void WorldSession::HandleGuildMOTDOpcode(WorldPackets::Guild::GuildUpdateMotdTex
 
     if (Guild* guild = GetPlayer()->GetGuild())
         guild->HandleSetMOTD(this, packet.MotdText);
+    else
+        Guild::SendCommandResult(this, GUILD_COMMAND_EDIT_MOTD, ERR_GUILD_PLAYER_NOT_IN_GUILD);
 }
 
 void WorldSession::HandleGuildSetPublicNoteOpcode(WorldPackets::Guild::GuildSetMemberNote& packet)
@@ -185,23 +226,9 @@ void WorldSession::HandleGuildRankOpcode(WorldPackets::Guild::GuildSetRankPermis
     std::array<GuildBankRightsAndSlots, GUILD_BANK_MAX_TABS> rightsAndSlots;
 
     for (uint8 tabId = 0; tabId < GUILD_BANK_MAX_TABS; ++tabId)
-    {
-        // For some reason the client is sending - 1 for guildmaster tab withdraw item limit, that's ilegal for us because we expect unsigned int.
-        // Probably core handling for this should be changed.
-        if (packet.TabWithdrawItemLimit[tabId] <= 0)
-        {
-            packet.TabWithdrawItemLimit[tabId] = uint32(GUILD_WITHDRAW_SLOT_UNLIMITED);
-        }
         rightsAndSlots[tabId] = GuildBankRightsAndSlots(tabId, uint8(packet.TabFlags[tabId]), packet.TabWithdrawItemLimit[tabId]);
-    }
 
     LOG_DEBUG("guild", "CMSG_GUILD_RANK [{}]: Rank: {} ({})", GetPlayerInfo(), packet.RankName, packet.RankID);
-
-    // Same as the issue above but this time with rights.
-    if (packet.Flags <= 0)
-    {
-        packet.Flags = GUILD_BANK_RIGHT_FULL;
-    }
 
     guild->HandleSetRankInfo(this, packet.RankID, packet.RankName, packet.Flags, packet.WithdrawGoldLimit, rightsAndSlots);
 }
@@ -407,5 +434,6 @@ void WorldSession::HandleSetGuildBankTabText(WorldPackets::Guild::GuildBankSetTa
     LOG_DEBUG("guild", "CMSG_SET_GUILD_BANK_TEXT [{}]: TabId: {}, Text: {}", GetPlayerInfo(), packet.Tab, packet.TabText);
 
     if (Guild* guild = GetPlayer()->GetGuild())
-        guild->SetBankTabText(packet.Tab, packet.TabText);
+        if (guild->MemberHasTabRights(GetPlayer()->GetGUID(), packet.Tab, GUILD_BANK_RIGHT_UPDATE_TEXT))
+            guild->SetBankTabText(packet.Tab, packet.TabText);
 }

@@ -2,7 +2,7 @@
 name: generate-pr-description
 description: Generate the PR title and description from the current branch changes, following the repo's PR template.
 metadata:
-  version: "1.2"
+  version: "1.3"
 ---
 
 # Generate PR description
@@ -27,7 +27,8 @@ If all three are empty, say so and stop.
 
 ## Facts, never assumptions
 
-Only two sources may fill the description: the diff and facts stated in the conversation. Never
+Only two sources may fill the description: the diff and facts stated in the conversation. What the
+change does comes from the diff; the conversation supplies the why, sources and testing. Never
 present anything else as fact — no assumed testing, sources, issue links, or TODOs. A section
 without backing facts stays empty/unchecked, silently: an empty section is correct, a guessed one
 is wrong.

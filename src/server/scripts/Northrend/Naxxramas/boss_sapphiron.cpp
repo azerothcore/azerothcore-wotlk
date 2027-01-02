@@ -139,6 +139,17 @@ public:
             me->SetAnimTier(AnimTier::Fly);
         }
 
+        void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override
+        {
+            if (me->IsHovering())
+            {
+                me->SetDisableGravity(false);
+                me->SetHover(false);
+            }
+
+            BossAI::EnterEvadeMode(why);
+        }
+
         void EnterCombatSelfFunction()
         {
             Map::PlayerList const& PlList = me->GetMap()->GetPlayers();
@@ -292,6 +303,7 @@ public:
                     me->SendMeleeAttackStop(me->GetVictim());
                     me->HandleEmoteCommand(EMOTE_ONESHOT_LIFTOFF);
                     me->SetDisableGravity(true);
+                    me->SetHover(true);
                     currentTarget.Clear();
                     events.ScheduleEvent(EVENT_FLIGHT_ICEBOLT, 3s);
                     iceboltCount = RAID_MODE(2, 3);
@@ -375,6 +387,7 @@ public:
                 case EVENT_LAND:
                     me->HandleEmoteCommand(EMOTE_ONESHOT_LAND);
                     me->SetDisableGravity(false);
+                    me->SetHover(false);
                     events.ScheduleEvent(EVENT_GROUND, 1500ms);
                     return;
                 case EVENT_GROUND:

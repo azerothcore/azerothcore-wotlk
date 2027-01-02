@@ -18,11 +18,13 @@
 #include "AreaTriggerScript.h"
 #include "CreatureAI.h"
 #include "EventMap.h"
+#include "GameObject.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Player.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
+#include "TemporarySummon.h"
 #include "Unit.h"
 #include "sunken_temple.h"
 

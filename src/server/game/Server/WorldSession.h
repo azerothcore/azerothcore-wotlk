@@ -22,30 +22,40 @@
 #ifndef __WORLDSESSION_H
 #define __WORLDSESSION_H
 
-#include "AccountMgr.h"
-#include "AddonMgr.h"
+#include "AsyncCallbackProcessor.h"
 #include "AuthDefines.h"
 #include "CircularBuffer.h"
 #include "Common.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "Duration.h"
-#include "GossipDef.h"
+#include "LockedQueue.h"
+#include "ObjectGuid.h"
 #include "Optional.h"
 #include "Packet.h"
+#include "QueryCallback.h"
 #include "QueryHolder.h"
 #include "SharedDefines.h"
-#include "World.h"
+#include "StringFormat.h"
+#include "Transaction.h"
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <ctime>
+#include <list>
 #include <map>
 #include <memory>
 #include <set>
+#include <string>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+class ByteBuffer;
 class Creature;
 class GameObject;
+class Group;
 class InstanceSave;
 class Item;
 class LoadPetFromDBQueryHolder;
@@ -60,12 +70,16 @@ class Warden;
 class WorldPacket;
 class WorldSocket;
 class AsynchPetSummon;
+struct AddonInfo;
 struct AreaTableEntry;
 struct AuctionEntry;
 struct DeclinedName;
 struct ItemTemplate;
 struct MovementInfo;
 struct TradeStatusInfo;
+enum Difficulty : uint8;
+enum InventoryResult : uint8;
+enum Opcodes : uint16;
 
 namespace lfg
 {
@@ -76,6 +90,11 @@ namespace lfg
     struct LfgPlayerRewardData;
     struct LfgRoleCheck;
     struct LfgUpdateData;
+}
+
+namespace rbac
+{
+    class RBACData;
 }
 
 namespace WorldPackets
@@ -116,6 +135,15 @@ namespace WorldPackets
     namespace Combat
     {
         class SetSheathed;
+    }
+
+    namespace Commentator
+    {
+        class CommentatorEnable;
+        class CommentatorGetMapInfo;
+        class CommentatorGetPlayerInfo;
+        class CommentatorEnterInstance;
+        class CommentatorExitInstance;
     }
 
     namespace Guild
@@ -227,6 +255,7 @@ namespace WorldPackets
 
     namespace Instance
     {
+        class ChangePlayerDifficulty;
         class SetDungeonDifficultyClient;
         class SetRaidDifficultyClient;
         class ResetInstances;
@@ -273,7 +302,7 @@ enum BFLeaveReason
     //BF_LEAVE_REASON_UNK1      = 0x00000002, (not used)
     //BF_LEAVE_REASON_UNK2      = 0x00000004, (not used)
     BF_LEAVE_REASON_EXITED    = 0x00000008,
-    BF_LEAVE_REASON_LOW_LEVEL = 0x00000010,
+    BF_LEAVE_REASON_LOW_LEVEL = 10,
 };
 
 enum ChatRestrictionType
@@ -471,6 +500,8 @@ public:
     bool VerifyMovementPosition(MovementInfo const& movementInfo, Player* plrMover) const;
     bool VerifyMovementInfo(MovementInfo const& movementInfo, Player* plrMover, Unit* mover, Opcodes opcode) const;
     bool ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, Player* plrMover, WorldPacket& recvData);
+    void RelayAckDuringTeleport(Player* plrMover, Opcodes relayOpcode, MovementInfo const& ack, uint32 ackFlags,
+                                Optional<float> value = {});
 
     void SendPacket(WorldPacket const* packet);
     void SendPetNameInvalid(uint32 error, std::string const& name, DeclinedName* declinedName);
@@ -509,17 +540,27 @@ public:
 
     /// For unit testing - initializes RBAC data without database access
     void InitRBACDataForTest();
+    void AddLegitCharacterForTest(ObjectGuid guid) { _legitCharacters.insert(guid); }
     uint32 GetAccountId() const { return _accountId; }
     Player* GetPlayer() const { return _player; }
     std::string const& GetPlayerName() const;
     std::string GetPlayerInfo() const;
 
     uint32 GetCurrentVendor() const { return m_currentVendorEntry; }
-    void SetCurrentVendor(uint32 vendorEntry) { m_currentVendorEntry = vendorEntry; }
+    // The vendor whose list was sent last; GetCurrentVendor() is the list entry it was sent with (0 for its own list)
+    ObjectGuid GetCurrentVendorGuid() const { return _currentVendorGuid; }
+    void SetCurrentVendor(ObjectGuid vendorGuid, uint32 vendorEntry)
+    {
+        _currentVendorGuid = vendorGuid;
+        m_currentVendorEntry = vendorEntry;
+    }
 
     ObjectGuid::LowType GetGuidLow() const;
     void SetSecurity(AccountTypes security) { _security = security; }
     std::string const& GetRemoteAddress() { return m_Address; }
+    // Address to store in DB rows: "0.0.0.0" when AllowLoggingIPAddressesInDatabase is disabled
+    static std::string GetLoggableAddress(std::string const& address);
+    std::string GetLoggableRemoteAddress() const { return GetLoggableAddress(m_Address); }
     void SetPlayer(Player* player);
     uint8 Expansion() const { return m_expansion; }
 
@@ -589,7 +630,8 @@ public:
     void SendShowBank(ObjectGuid guid);
     bool CanOpenMailBox(ObjectGuid guid);
     void SendShowMailBox(ObjectGuid guid);
-    void SendMailList();
+    void SendMailList(bool keepShownOrder = false);
+    void ScheduleMailListRefill(uint32 removedMailId);
     void SendTabardVendorActivate(ObjectGuid guid);
     void SendSpiritResurrect();
     void SendBindPoint(Creature* npc);
@@ -666,8 +708,10 @@ public:
     //auction
     void SendAuctionHello(ObjectGuid guid, Creature* unit);
     void SendAuctionCommandResult(AuctionEntry const* auction, uint32 action, uint32 errorCode, uint32 bagResult = 0);
-    void SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff, uint32 item_template);
-    void SendAuctionOwnerNotification(AuctionEntry* auction);
+    void SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff,
+        uint32 item_template, int32 randomPropertyId = 0);
+    void SendAuctionOwnerNotification(AuctionEntry* auction, bool isLiveBid = false);
+    void SendAuctionRemovedNotification(AuctionEntry const* auction);
 
     //Item Enchantment
     void SendEnchantmentLog(ObjectGuid target, ObjectGuid caster, uint32 itemId, uint32 enchantId);
@@ -710,13 +754,7 @@ public:
         else
             m_timeOutTime -= diff;
     }
-    void ResetTimeOutTime(bool onlyActive)
-    {
-        if (GetPlayer())
-            m_timeOutTime = int32(sWorld->getIntConfig(CONFIG_SOCKET_TIMEOUTTIME_ACTIVE));
-        else if (!onlyActive)
-            m_timeOutTime = int32(sWorld->getIntConfig(CONFIG_SOCKET_TIMEOUTTIME));
-    }
+    void ResetTimeOutTime(bool onlyActive);
     bool IsConnectionIdle() const
     {
         return (m_timeOutTime <= 0 && !m_inQueue);
@@ -749,7 +787,7 @@ public:                                                 // opcodes handlers
     void HandlePlayerLoginOpcode(WorldPacket& recvPacket);
     void HandleCharEnum(PreparedQueryResult result);
     void HandlePlayerLoginFromDB(LoginQueryHolder const& holder);
-    void HandlePlayerLoginToCharInWorld(Player* pCurrChar);
+    void HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSession* oldSession = nullptr);
     void HandlePlayerLoginToCharOutOfWorld(Player* pCurrChar);
     void HandleCharFactionOrRaceChange(WorldPacket& recvData);
     void HandleCharFactionOrRaceChangeCallback(std::shared_ptr<CharacterFactionChangeInfo> factionChangeInfo, PreparedQueryResult result);
@@ -789,6 +827,9 @@ public:                                                 // opcodes handlers
     void HandleMoveKnockBackAck(WorldPacket& recvPacket);
 
     void HandleMoveTeleportAck(WorldPacket& recvPacket);
+    // Finishes the player's pending near teleport with the MSG_MOVE_TELEPORT_ACK steps, without an ack counter;
+    // does nothing when none is pending. For sessions whose client will not ack it (relogin, headless)
+    void CompleteNearTeleport();
     void HandleForceSpeedChangeAck(WorldPacket& recvData);
 
     void HandleRepopRequestOpcode(WorldPacket& recvPacket);
@@ -1082,7 +1123,8 @@ public:                                                 // opcodes handlers
     //Pet
     void HandlePetAction(WorldPacket& recvData);
     void HandlePetStopAttack(WorldPackets::Pet::PetStopAttack& packet);
-    void HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spellid, uint16 flag, ObjectGuid guid2);
+    void HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spellid, uint16 flag, ObjectGuid guid2,
+        bool fromAI = false);
     void HandlePetNameQuery(WorldPacket& recvData);
     void HandlePetSetAction(WorldPacket& recvData);
     void HandlePetAbandon(WorldPackets::Pet::PetAbandon& packet);
@@ -1113,13 +1155,22 @@ public:                                                 // opcodes handlers
     void HandleBattlemasterJoinArena(WorldPacket& recvData);
     void HandleReportPvPAFK(WorldPacket& recvData);
 
+    // Arena commentator
+    void HandleCommentatorEnableOpcode(WorldPackets::Commentator::CommentatorEnable& packet);
+    void HandleCommentatorGetMapInfoOpcode(WorldPackets::Commentator::CommentatorGetMapInfo& packet);
+    void HandleCommentatorGetPlayerInfoOpcode(WorldPackets::Commentator::CommentatorGetPlayerInfo& packet);
+    void HandleCommentatorEnterInstanceOpcode(WorldPackets::Commentator::CommentatorEnterInstance& packet);
+    void HandleCommentatorExitInstanceOpcode(WorldPackets::Commentator::CommentatorExitInstance& packet);
+
     void HandleWardenDataOpcode(WorldPacket& recvData);
     void HandleWorldTeleportOpcode(WorldPackets::Misc::WorldTeleport& packet);
     void HandleMinimapPingOpcode(WorldPackets::Misc::MinimapPingClient& packet);
     void HandleRandomRollOpcode(WorldPackets::Misc::RandomRollClient& packet);
     void HandleFarSightOpcode(WorldPacket& recvData);
+    void HandleChangePlayerDifficultyOpcode(WorldPackets::Instance::ChangePlayerDifficulty& packet);
     void HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetDungeonDifficultyClient& packet);
     void HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaidDifficultyClient& packet);
+    void SendChangePlayerDifficultyResult(uint32 result, uint32 param = 0);
     void HandleMoveFlagChangeOpcode(WorldPacket& recvData);
     void HandleSetTitleOpcode(WorldPacket& recvData);
     void HandleRealmSplitOpcode(WorldPacket& recvData);
@@ -1132,9 +1183,10 @@ public:                                                 // opcodes handlers
 
     // Battlefield
     void SendBfInvitePlayerToWar(uint32 battleId, uint32 zoneId, uint32 time);
-    void SendBfInvitePlayerToQueue(uint32 battleId);
-    void SendBfQueueInviteResponse(uint32 battleId, uint32 zoneId, bool canQueue = true, bool full = false);
+    void SendBfInvitePlayerToQueue(uint32 battleId, bool warmup);
+    void SendBfQueueInviteResponse(uint32 battleId, uint32 zoneId, bool accepted, bool warmup, bool loggingIn);
     void SendBfEntered(uint32 battleId);
+    void SendBfEjectPending(uint32 battleId, bool remote = false);
     void SendBfLeaveMessage(uint32 battleId, BFLeaveReason reason = BF_LEAVE_REASON_EXITED);
     void HandleBfQueueInviteResponse(WorldPacket& recvData);
     void HandleBfEntryInviteResponse(WorldPacket& recvData);
@@ -1289,6 +1341,9 @@ private:
     AsyncCallbackProcessor<TransactionCallback> _transactionCallbacks;
     AsyncCallbackProcessor<SQLQueryHolderCallback> _queryHolderProcessor;
 
+    // Held by the steps of a running character creation or race/faction change: it expires when the last one is gone
+    std::weak_ptr<void> _charChangeLock;
+
     friend class World;
 protected:
     class DosProtection
@@ -1325,6 +1380,8 @@ private:
     void moveItems(Item* myItems[], Item* hisItems[]);
 
     bool CanUseBank(ObjectGuid bankerGUID = ObjectGuid::Empty) const;
+
+    void ReleaseLogoutHold();
 
     // logging helper
     void LogUnexpectedOpcode(WorldPacket* packet, char const* status, char const* reason);
@@ -1389,11 +1446,15 @@ private:
     std::atomic<std::size_t> _recvQueueBytes{0};
     std::vector<WorldPacket*> _farTeleportDeferredPackets;
     uint32 m_currentVendorEntry;
+    ObjectGuid _currentVendorGuid;
     ObjectGuid m_currentBankerGUID;
     uint32 _offlineTime;
     bool _kicked;
     // Packets cooldown
     time_t _calendarEventCreationCooldown;
+    uint32 _mailListRefillTimer;
+    std::vector<uint32> _shownMailIds;
+    bool _shownMailTracked;
 
     // Addon Message count for Metric
     std::atomic<uint32> _addonMessageReceiveCount;
@@ -1401,6 +1462,8 @@ private:
     CircularBuffer<std::pair<int64, uint32>> _timeSyncClockDeltaQueue; // first member: clockDelta. Second member: latency of the packet exchange that was used to compute that clockDelta.
     int64 _timeSyncClockDelta;
     void ComputeNewClockDelta();
+    void ChangeGroupRaidDifficulty(Group* group, Difficulty newDifficulty, bool isDynamicRequest);
+    InventoryResult SwapEquipItem(Item* pSrcItem, uint16 dest, bool suppressInventoryFull = false);
 
     std::map<uint32, uint32> _pendingTimeSyncRequests; // key: counter. value: server time when packet with that counter was sent.
     uint32 _timeSyncNextCounter;

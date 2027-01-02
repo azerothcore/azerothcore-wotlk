@@ -17,11 +17,13 @@
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "CalendarPackets.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "MiscPackets.h"
 #include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
@@ -50,7 +52,8 @@ public:
             return;
 
         uint16 const opcode = packet.GetOpcode();
-        if (opcode != SMSG_UPDATE_ACCOUNT_DATA_COMPLETE && opcode != SMSG_COMPLAIN_RESULT)
+        if (opcode != SMSG_UPDATE_ACCOUNT_DATA_COMPLETE && opcode != SMSG_UPDATE_ACCOUNT_DATA &&
+            opcode != SMSG_COMPLAIN_RESULT)
             return;
 
         CapturedReply cap;
@@ -354,4 +357,27 @@ TEST(RejectedPacketLogLimiterTest, FlushIfElapsedAndFlushAllEmitPendingSummary)
 
     EXPECT_EQ(limiter.FlushAll(), 7u);
     EXPECT_EQ(limiter.FlushAll(), 0u);
+}
+
+// The client compares the time with that of its own copy, so data that was cleared needs its time too
+TEST_F(SessionThrottlesTest, ClearedAccountDataKeepsItsTime)
+{
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+
+    WorldPacket clear(CMSG_UPDATE_ACCOUNT_DATA, 12);
+    clear << uint32(GLOBAL_MACROS_CACHE) << uint32(100) << uint32(0);
+    Session->HandleUpdateAccountData(clear);
+    while (SQLOperation* op = CharacterDatabase.PopQueuedOperationForTest())
+        delete op;
+
+    EXPECT_EQ(Session->GetAccountData(GLOBAL_MACROS_CACHE)->Time, 100);
+
+    SessionThrottlePacketCapture::Replies.clear();
+    WorldPacket request(CMSG_REQUEST_ACCOUNT_DATA, 4);
+    request << uint32(GLOBAL_MACROS_CACHE);
+    Session->HandleRequestAccountData(request);
+
+    // guid, type, time and size, and no data
+    ASSERT_EQ(SessionThrottlePacketCapture::Replies.size(), 1u);
+    EXPECT_EQ(SessionThrottlePacketCapture::Replies[0].Data.size(), 20u);
 }

@@ -175,10 +175,17 @@ public:
 
         void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override
         {
+            Creature* controller = GetCreature(DATA_HALION_CONTROLLER);
+            auto const addState = [&packet, controller](uint32 worldState, uint32 noFight)
+            {
+                uint32 const value = controller ? controller->AI()->GetData(worldState) : noFight;
+                packet.Worldstates.emplace_back(worldState, value);
+            };
+
             packet.Worldstates.reserve(3);
-            packet.Worldstates.emplace_back(WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_MATERIAL, 50);
-            packet.Worldstates.emplace_back(WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_TWILIGHT, 50);
-            packet.Worldstates.emplace_back(WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_TOGGLE, 0);
+            addState(WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_MATERIAL, 50);
+            addState(WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_TWILIGHT, 50);
+            addState(WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_TOGGLE, 0);
         }
 
     private:

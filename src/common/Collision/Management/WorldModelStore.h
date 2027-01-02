@@ -20,7 +20,7 @@
 
 #include "WorldModel.h"
 #include <memory>
-#include <mutex>
+#include <shared_mutex>
 #include <unordered_map>
 
 class WorldModelStore
@@ -38,7 +38,7 @@ private:
     typedef std::unordered_map<std::string, std::shared_ptr<VMAP::WorldModel>> ModelFileMap;
     ModelFileMap _loadedModels;
 
-    std::mutex _lock;
+    std::shared_mutex _lock;
 };
 
 #define sWorldModelStore WorldModelStore::instance()

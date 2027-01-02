@@ -31,6 +31,9 @@
 
 using boost::asio::ip::tcp;
 
+// zlib stream of src at CONFIG_COMPRESSION. *dst_size: capacity of dst in, bytes written out, 0 on error
+AC_GAME_API void compressBuff(void* dst, uint32* dst_size, void* src, int src_size);
+
 class EncryptableAndCompressiblePacket : public WorldPacket
 {
 public:

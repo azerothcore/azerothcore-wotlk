@@ -20,9 +20,11 @@
 #include "ChatPackets.h"
 #include "GameTime.h"
 #include "Metric.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 WorldSessionMgr* WorldSessionMgr::Instance()

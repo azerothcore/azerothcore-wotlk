@@ -16,9 +16,10 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
+#include "PassiveAI.h"
 #include "ScriptedCreature.h"
 #include "nexus.h"
-#include "PassiveAI.h"
 
 enum eEnums
 {

@@ -87,8 +87,12 @@ INSERT INTO `areatrigger_scripts` VALUES
 (4052,'at_battleguard_sartura'),
 (4089,'SmartTrigger'),
 (4113,'at_thaddius_entrance'),
+(4115,'at_faerlina_entrance'),
+(4119,'at_anubrekhan_entrance'),
 (4156,'at_naxxramas_hub_portal'),
 (4216,'at_karazhan_atiesh_aran'),
+(4233,'at_duskwither_spire_orb'),
+(4267,'at_duskwither_spire_orb'),
 (4295,'at_quagmirran_lair'),
 (4302,'at_underbog_ghazan'),
 (4347,'at_rp_nethekurse'),
@@ -131,6 +135,7 @@ INSERT INTO `areatrigger_scripts` VALUES
 (4948,'SmartTrigger'),
 (4951,'SmartTrigger'),
 (4956,'SmartTrigger'),
+(4963,'SmartTrigger'),
 (4990,'SmartTrigger'),
 (4991,'SmartTrigger'),
 (5014,'at_karazhan_mirkblood_approach'),
@@ -174,13 +179,10 @@ INSERT INTO `areatrigger_scripts` VALUES
 (5339,'at_last_rites'),
 (5340,'at_last_rites'),
 (5401,'at_celestial_planetarium_enterance'),
-(5414,'SmartTrigger'),
-(5415,'SmartTrigger'),
-(5416,'SmartTrigger'),
-(5417,'SmartTrigger'),
+(5428,'at_ulduar_mechanostriker_spawn'),
 (5440,'SmartTrigger'),
-(5442,'SmartTrigger'),
-(5443,'SmartTrigger'),
+(5442,'at_ulduar_mechanostriker_spawn'),
+(5475,'SmartTrigger'),
 (5578,'SmartTrigger'),
 (5579,'SmartTrigger'),
 (5580,'SmartTrigger'),
@@ -221,4 +223,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:39:29
+-- Dump completed on 2026-12-27  1:37:12

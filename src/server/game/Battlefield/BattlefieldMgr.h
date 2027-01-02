@@ -43,6 +43,8 @@ public:
     void HandlePlayerLeaveZone(Player* player, uint32 areaflag);
     // called when player resurrects
     void HandlePlayerResurrects(Player* player, uint32 areaflag);
+    // called when a player logs in, after the zone is set
+    void SendQueueStatusOnLogin(Player* player) const;
     // return assigned battlefield
     Battlefield* GetBattlefieldToZoneId(uint32 zoneId);
     Battlefield* GetBattlefieldByBattleId(uint32 battleId);

@@ -35,7 +35,11 @@ Copied events should probably have a new owner
 #include "ArenaTeamMgr.h"
 #include "CalendarMgr.h"
 #include "CalendarPackets.h"
+#include "CharacterCache.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
 #include "GameTime.h"
@@ -48,8 +52,23 @@ Copied events should probably have a new owner
 #include "Player.h"
 #include "SocialMgr.h"
 #include "StringFormat.h"
+#include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
+#include <cstddef>
 #include <utf8.h>
+
+namespace
+{
+constexpr std::size_t CALENDAR_MAX_TITLE_LENGTH = 31;
+constexpr std::size_t CALENDAR_MAX_DESCRIPTION_LENGTH = 255;
+
+// Reading the text from the packet has already refused invalid UTF-8
+bool IsCalendarTextTooLong(std::string const& text, std::size_t maxChars)
+{
+    return static_cast<std::size_t>(utf8::distance(text.begin(), text.end())) > maxChars;
+}
+} // namespace
 
 void WorldSession::HandleCalendarGetCalendar(WorldPacket& /*recvData*/)
 {
@@ -69,16 +88,11 @@ void WorldSession::HandleCalendarGetCalendar(WorldPacket& /*recvData*/)
         data << uint8((*itr)->GetStatus());
         data << uint8((*itr)->GetRank());
 
-        if (CalendarEvent* calendarEvent = sCalendarMgr->GetEvent((*itr)->GetEventId()))
-        {
-            data << uint8(calendarEvent->IsGuildEvent());
-            data << calendarEvent->GetCreatorGUID().WriteAsPacked();
-        }
-        else
-        {
-            data << uint8(0);
-            data << (*itr)->GetSenderGUID().WriteAsPacked();
-        }
+        CalendarEvent* calendarEvent = sCalendarMgr->GetEvent((*itr)->GetEventId());
+        bool isGuildSignup = calendarEvent && calendarEvent->IsGuildEvent() &&
+            calendarEvent->GetGuildId() && calendarEvent->GetGuildId() == _player->GetGuildId();
+        data << uint8(isGuildSignup);
+        data << (*itr)->GetSenderGUID().WriteAsPacked();
     }
 
     CalendarEventStore playerEvents = sCalendarMgr->GetPlayerEvents(guid);
@@ -147,7 +161,8 @@ void WorldSession::HandleCalendarGetCalendar(WorldPacket& /*recvData*/)
         dataBuffer << int32(mapId);
         time_t period = sInstanceSaveMgr->GetExtendedResetTimeFor(mapId, (Difficulty)PAIR32_HIPART(itr->first)) - itr->second;
         dataBuffer << int32(period); // pussywizard: reset time period
-        dataBuffer << int32(0); // pussywizard: reset time offset, needed for other than 7-day periods if not aligned with relationTime
+        // The client expects a reset at relationTime + offset + N * period
+        dataBuffer << int32((itr->second - relationTime) % period);
         ++boundCounter;
     }
 
@@ -226,18 +241,6 @@ void WorldSession::HandleCalendarArenaTeam(WorldPackets::Calendar::ArenaTeam& pa
             team->MassInviteToEvent(this);
 }
 
-bool validUtf8String(WorldPacket& recvData, std::string& s, std::string action, ObjectGuid playerGUID)
-{
-    if (!utf8::is_valid(s.begin(), s.end()))
-    {
-        LOG_INFO("network.opcode", "CalendarHandler: Player ({}) attempt to {} an event with invalid name or description (packet modification)",
-            playerGUID.ToString(), action);
-        recvData.rfinish();
-        return false;
-    }
-    return true;
-}
-
 void WorldSession::HandleCalendarAddEvent(WorldPacket& recvData)
 {
     ObjectGuid guid = _player->GetGUID();
@@ -257,9 +260,14 @@ void WorldSession::HandleCalendarAddEvent(WorldPacket& recvData)
     recvData.ReadPackedTime(unkPackedTime);
     recvData >> flags;
 
-    // prevent attacks with non-utf8 chars -> with multiple packets it will hang up the db due to errors.
-    if (!validUtf8String(recvData, title, "create", guid) || title.size() > 31 || !validUtf8String(recvData, description, "create", guid) || description.size() > 255)
+    // The client limits titles to 31 and descriptions to 255 UTF-8 characters
+    if (IsCalendarTextTooLong(title, CALENDAR_MAX_TITLE_LENGTH) ||
+        IsCalendarTextTooLong(description, CALENDAR_MAX_DESCRIPTION_LENGTH))
+    {
+        recvData.rfinish();
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INTERNAL);
         return;
+    }
 
     // prevent events in the past
     // To Do: properly handle timezones and remove the "- time_t(86400L)" hack
@@ -327,8 +335,9 @@ void WorldSession::HandleCalendarAddEvent(WorldPacket& recvData)
     if (calendarEvent->IsGuildAnnouncement())
     {
         // 946684800 is 01/01/2000 00:00:00 - default response time
-        CalendarInvite* invite = new CalendarInvite(0, calendarEvent->GetEventId(), ObjectGuid::Empty, guid, 946684800, CALENDAR_STATUS_NOT_SIGNED_UP, CALENDAR_RANK_PLAYER, "");
-        sCalendarMgr->AddInvite(calendarEvent, invite);
+        CalendarInvite invite(0, calendarEvent->GetEventId(), ObjectGuid::Empty, guid, 946684800,
+            CALENDAR_STATUS_NOT_SIGNED_UP, CALENDAR_RANK_PLAYER, "");
+        sCalendarMgr->SendCalendarEventInviteAlert(*calendarEvent, invite);
     }
     else
     {
@@ -397,15 +406,21 @@ void WorldSession::HandleCalendarUpdateEvent(WorldPacket& recvData)
     recvData.ReadPackedTime(timeZoneTime);
     recvData >> flags;
 
-    // prevent attacks with non-utf8 chars -> with multiple packets it will hang up the db due to errors.
-    if (!validUtf8String(recvData, title, "update", guid) || title.size() > 31 || !validUtf8String(recvData, description, "update", guid) || description.size() > 255)
+    // The client limits titles to 31 and descriptions to 255 UTF-8 characters
+    if (IsCalendarTextTooLong(title, CALENDAR_MAX_TITLE_LENGTH) ||
+        IsCalendarTextTooLong(description, CALENDAR_MAX_DESCRIPTION_LENGTH))
+    {
+        recvData.rfinish();
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INTERNAL);
         return;
+    }
 
     // prevent events in the past
     // To Do: properly handle timezones and remove the "- time_t(86400L)" hack
     if (time_t(eventPackedTime) < (GameTime::GetGameTime().count() - time_t(86400L)))
     {
         recvData.rfinish();
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_PASSED);
         return;
     }
 
@@ -499,13 +514,13 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
                 return;
             }
         }
-        else
+        else if (!sCalendarMgr->CanEditEvent(*oldEvent, _player))
         {
-            if (oldEvent->GetCreatorGUID() != guid)
-            {
-                sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_INVALID);
-                return;
-            }
+            CalendarError err = sCalendarMgr->CanViewEvent(*oldEvent, _player)
+                ? CALENDAR_ERROR_PERMISSIONS
+                : CALENDAR_ERROR_EVENT_INVALID;
+            sCalendarMgr->SendCalendarCommandResult(guid, err);
+            return;
         }
 
         // Check if the player reached the max number of events allowed to create
@@ -526,6 +541,14 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
             }
         }
 
+        if (!oldEvent->IsGuildAnnouncement() &&
+            sCalendarMgr->GetEventInvites(eventId).size() >= CALENDAR_MAX_INVITES &&
+            !sCalendarMgr->GetEventInviteForPlayer(eventId, guid))
+        {
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INVITES_EXCEEDED);
+            return;
+        }
+
         if (GetCalendarEventCreationCooldown() > GameTime::GetGameTime().count())
         {
             sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INTERNAL);
@@ -534,20 +557,57 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
         SetCalendarEventCreationCooldown(GameTime::GetGameTime().count() + CALENDAR_CREATE_EVENT_COOLDOWN);
 
         CalendarEvent* newEvent = new CalendarEvent(*oldEvent, sCalendarMgr->GetFreeEventId());
+        newEvent->SetCreatorGUID(guid);
         newEvent->SetEventTime(time_t(eventTime));
-        sCalendarMgr->AddEvent(newEvent, CALENDAR_SENDTYPE_COPY);
 
-        CalendarInviteStore invites = sCalendarMgr->GetEventInvites(eventId);
-        CharacterDatabaseTransaction trans;
-        if (invites.size() > 1)
-            trans = CharacterDatabase.BeginTransaction();
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        if (newEvent->IsGuildAnnouncement())
+        {
+            // 946684800 is 01/01/2000 00:00:00 - default response time
+            CalendarInvite invite(0, newEvent->GetEventId(), ObjectGuid::Empty, guid, 946684800,
+                CALENDAR_STATUS_NOT_SIGNED_UP, CALENDAR_RANK_PLAYER, "");
+            sCalendarMgr->SendCalendarEventInviteAlert(*newEvent, invite);
+        }
+        else
+        {
+            CalendarInviteStore const& oldInvites = sCalendarMgr->GetEventInvites(eventId);
+            CalendarInvite* ownerInvite = nullptr;
+            for (CalendarInvite const* oldInvite : oldInvites)
+            {
+                if (ownerInvite && oldInvite->GetInviteeGUID() == guid)
+                    continue;
 
-        for (CalendarInviteStore::const_iterator itr = invites.begin(); itr != invites.end(); ++itr)
-            sCalendarMgr->AddInvite(newEvent, new CalendarInvite(**itr, sCalendarMgr->GetFreeInviteId(), newEvent->GetEventId()), trans);
+                CalendarInvite* invite = new CalendarInvite(*oldInvite, sCalendarMgr->GetFreeInviteId(),
+                    newEvent->GetEventId());
+                if (invite->GetInviteeGUID() == guid)
+                {
+                    invite->SetSenderGUID(guid);
+                    invite->SetStatus(CALENDAR_STATUS_CONFIRMED);
+                    invite->SetRank(CALENDAR_RANK_OWNER);
+                    ownerInvite = invite;
+                    continue;
+                }
 
-        if (invites.size() > 1)
-            CharacterDatabase.CommitTransaction(trans);
-        // should we change owner when somebody makes a copy of event owned by another person?
+                if (!CalendarMgr::IsGuildSignup(*newEvent, *invite))
+                    invite->SetSenderGUID(guid);
+
+                if (invite->GetRank() == CALENDAR_RANK_OWNER)
+                    invite->SetRank(CALENDAR_RANK_PLAYER);
+
+                sCalendarMgr->AddInvite(newEvent, invite, trans);
+            }
+
+            if (!ownerInvite)
+                // 946684800 is 01/01/2000 00:00:00 - default response time
+                ownerInvite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), newEvent->GetEventId(), guid, guid,
+                    946684800, CALENDAR_STATUS_CONFIRMED, CALENDAR_RANK_OWNER, "");
+
+            // Added last so guild members' copied invites are already stored before the guild alert goes out
+            sCalendarMgr->AddInvite(newEvent, ownerInvite, trans);
+        }
+
+        sCalendarMgr->AddEvent(newEvent, CALENDAR_SENDTYPE_COPY, trans);
+        CharacterDatabase.CommitTransaction(trans);
     }
     else
         sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_INVALID);
@@ -677,8 +737,9 @@ void WorldSession::HandleCalendarEventInvite(WorldPacket& recvData)
         }
 
         // 946684800 is 01/01/2000 00:00:00 - default response time
-        CalendarInvite* invite = new CalendarInvite(inviteId, 0, inviteeGuid, playerGuid, 946684800, CALENDAR_STATUS_INVITED, CALENDAR_RANK_PLAYER, "");
-        sCalendarMgr->SendCalendarEventInvite(*invite);
+        CalendarInvite invite(inviteId, 0, inviteeGuid, playerGuid, 946684800, CALENDAR_STATUS_INVITED,
+            CALENDAR_RANK_PLAYER, "");
+        sCalendarMgr->SendCalendarEventInvite(invite);
     }
 }
 
@@ -963,11 +1024,17 @@ void WorldSession::HandleSetSavedInstanceExtend(WorldPacket& recvData)
     recvData >> mapId >> difficulty >> toggleExtendOn;
 
     MapEntry const* entry = sMapStore.LookupEntry(mapId);
-    if (!entry || !entry->IsRaid())
+    if (!entry || !entry->IsDungeon() ||
+        difficulty >= (entry->IsRaid() ? MAX_RAID_DIFFICULTY : MAX_DUNGEON_DIFFICULTY))
         return;
 
-    InstancePlayerBind* instanceBind = sInstanceSaveMgr->PlayerGetBoundInstance(GetPlayer()->GetGUID(), mapId, Difficulty(difficulty));
-    if (!instanceBind || !instanceBind->perm || (bool)toggleExtendOn == instanceBind->extended)
+    if (!entry->IsRaid() && difficulty == DUNGEON_DIFFICULTY_NORMAL)
+        return;
+
+    InstancePlayerBind* instanceBind = sInstanceSaveMgr->PlayerGetBoundInstance(
+        GetPlayer()->GetGUID(), mapId, Difficulty(difficulty));
+    if (!instanceBind || !instanceBind->perm || !instanceBind->save->GetExtendedResetTime() ||
+        (bool)toggleExtendOn == instanceBind->extended)
         return;
 
     instanceBind->extended = (bool)toggleExtendOn;

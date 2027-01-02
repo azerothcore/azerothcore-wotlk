@@ -18,13 +18,14 @@
 #include "CharmInfo.h"
 #include "Creature.h"
 #include "Map.h"
-#include "Player.h"
-#include "SpellHistory.h"
+#include "MoveSpline.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
 #include "Tokenize.h"
 #include "Unit.h"
+#include "VehicleDefines.h"
+#include "WorldPacket.h"
 
 CharmInfo::CharmInfo(Unit* unit)
     : _unit(unit), _CommandState(COMMAND_FOLLOW), _petnumber(0), _oldReactState(REACT_PASSIVE),
@@ -85,10 +86,14 @@ void CharmInfo::InitPossessCreateSpells()
             uint32 spellId = _unit->ToCreature()->m_spells[i];
             SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
             if (spellInfo)
+            {
                 if (spellInfo->IsPassive())
                     _unit->CastSpell(_unit, spellInfo, true);
-
-            AddSpellToActionBar(spellInfo, ACT_PASSIVE, i);
+                else
+                    AddSpellToActionBar(spellInfo, ActiveStates(i + 8), i);
+            }
+            else if (i == ACTION_BAR_INDEX_START)
+                SetActionBar(ACTION_BAR_INDEX_START, COMMAND_ATTACK, ACT_COMMAND);
         }
     }
     else
@@ -120,12 +125,8 @@ void CharmInfo::InitCharmCreateSpells()
         }
         else
         {
-            _charmspells[i].SetActionAndType(spellId, ACT_DISABLED);
-
             ActiveStates newstate = spellInfo->IsAutocastable() ? ACT_ENABLED : ACT_PASSIVE;
-
-            if (newstate == ACT_ENABLED)
-                ToggleCreatureAutocast(spellInfo, true);
+            _charmspells[i].SetActionAndType(spellId, newstate);
 
             AddSpellToActionBar(spellInfo, newstate);
         }
@@ -171,27 +172,6 @@ bool CharmInfo::AddSpellToActionBar(SpellInfo const* spellInfo, ActiveStates new
                 SetActionBar(ACTION_BAR_INDEX_START, COMMAND_ATTACK, ACT_COMMAND);
             else
                 SetActionBar(i, spell_id, newstate == ACT_DECIDE ? autocastable ? ACT_DISABLED : ACT_PASSIVE : newstate);
-
-            if (_unit->GetCharmer() && _unit->GetCharmer()->IsPlayer())
-            {
-                if (Creature* creature = _unit->ToCreature())
-                {
-                    // Processing this packet needs to be delayed
-                    _unit->m_Events.AddEventAtOffset([creature, spell_id]()
-                    {
-                        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spell_id);
-                        if (uint32 cooldown = spellInfo ? creature->GetSpellHistory()->GetRemainingCooldown(spellInfo) : 0)
-                        {
-                            WorldPacket data;
-                            creature->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_NONE, spell_id, cooldown);
-                            if (creature->GetCharmer() && creature->GetCharmer()->IsPlayer())
-                            {
-                                creature->GetCharmer()->ToPlayer()->SendDirectMessage(&data);
-                            }
-                        }
-                    }, 500ms);
-                }
-            }
 
             return true;
         }

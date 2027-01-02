@@ -17,10 +17,12 @@
 
 #include "AccountMgr.h"
 #include "AchievementMgr.h"
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
+#include "Language.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -29,6 +31,7 @@
 #include "ReputationMgr.h"
 #include "Timer.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 using namespace Acore::ChatCommands;
@@ -328,6 +331,37 @@ public:
         return true;
     }
 
+    /**
+    * Checks that a new character name is allowed, reports an error if it is not
+    *
+    * @param newName the new name, already normalized
+    * @param locale  the locale used for the reserved and profanity name checks
+    * @return        returns false if the name can't be used; does not check if it is already taken
+    */
+    static bool CheckNewCharacterName(ChatHandler* handler, std::string const& newName, LocaleConstant locale)
+    {
+        ResponseCodes res = ResponseCodes(ObjectMgr::CheckPlayerName(newName, true, locale));
+        if (res != CHAR_NAME_SUCCESS)
+        {
+            switch (res)
+            {
+                case CHAR_NAME_RESERVED:
+                    handler->SendErrorMessage(LANG_RESERVED_NAME);
+                    break;
+                case CHAR_NAME_PROFANE:
+                    handler->SendErrorMessage(LANG_PROFANITY_NAME);
+                    break;
+                default:
+                    handler->SendErrorMessage(LANG_BAD_VALUE);
+                    break;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
     //rename characters
     static bool HandleCharacterRenameCommand(ChatHandler* handler, Optional<PlayerIdentifier> player, Optional<bool> reserveName, Optional<std::string_view> newNameV)
     {
@@ -352,24 +386,14 @@ public:
                 return false;
             }
 
-            ResponseCodes res = ResponseCodes(ObjectMgr::CheckPlayerName(newName, true));
-            if (res != CHAR_NAME_SUCCESS)
-            {
-                switch (res)
-                {
-                    case CHAR_NAME_RESERVED:
-                        handler->SendErrorMessage(LANG_RESERVED_NAME);
-                        break;
-                    case CHAR_NAME_PROFANE:
-                        handler->SendErrorMessage(LANG_PROFANITY_NAME);
-                        break;
-                    default:
-                        handler->SendErrorMessage(LANG_BAD_VALUE);
-                        break;
-                }
-
+            Player* connectedTarget = player->GetConnectedPlayer();
+            LocaleConstant locale = connectedTarget
+                ? connectedTarget->GetSession()->GetSessionDbLocaleIndex()
+                : (handler->GetSession()
+                    ? handler->GetSession()->GetSessionDbLocaleIndex()
+                    : sWorld->GetDefaultDbcLocale());
+            if (!CheckNewCharacterName(handler, newName, locale))
                 return false;
-            }
 
             CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHECK_NAME);
             stmt->SetData(0, newName);
@@ -657,7 +681,23 @@ public:
         if (foundList.size() == 1)
         {
             std::string newName{ *newCharName };
+            if (!normalizePlayerName(newName))
+            {
+                handler->SendErrorMessage(LANG_BAD_VALUE);
+                return false;
+            }
+
             DeletedInfo delInfo = foundList.front();
+            std::string originalName = delInfo.name;
+            normalizePlayerName(originalName);
+
+            // A new account can only be given together with a name, so always allow the original one
+            if (newName != originalName)
+            {
+                LocaleConstant locale = handler->GetSession() ? handler->GetSession()->GetSessionDbLocaleIndex() : sWorld->GetDefaultDbcLocale();
+                if (!CheckNewCharacterName(handler, newName, locale))
+                    return false;
+            }
 
             // update name
             delInfo.name = newName;
@@ -800,7 +840,7 @@ public:
                 return false;
             }
 
-            if (ObjectMgr::CheckPlayerName(name, true) != CHAR_NAME_SUCCESS)
+            if (ObjectMgr::CheckPlayerName(name, true, sWorld->GetDefaultDbcLocale()) != CHAR_NAME_SUCCESS)
             {
                 handler->SendErrorMessage(LANG_INVALID_CHARACTER_NAME);
                 return false;

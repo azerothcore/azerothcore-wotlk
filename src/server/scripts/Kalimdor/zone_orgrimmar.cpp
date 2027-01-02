@@ -17,10 +17,11 @@
 
 #include "AreaDefines.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
+#include "LFGMgr.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "TaskScheduler.h"
-#include "LFGMgr.h"
 
 /*######
 ## npc_shenthul
@@ -177,7 +178,7 @@ public:
                 break;
         }
 
-        return true;
+        return false;
     }
 
     CreatureAI* GetAI(Creature* creature) const override

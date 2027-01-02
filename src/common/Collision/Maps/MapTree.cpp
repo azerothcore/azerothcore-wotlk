@@ -20,12 +20,11 @@
 #include "Log.h"
 #include "Metric.h"
 #include "ModelInstance.h"
+#include "StringFormat.h"
 #include "VMapDefinitions.h"
 #include "VMapMgr2.h"
 #include "WorldModelStore.h"
-#include <iomanip>
 #include <limits>
-#include <sstream>
 #include <string>
 
 using G3D::Vector3;
@@ -76,12 +75,7 @@ namespace VMAP
 
     std::string StaticMapTree::getTileFileName(uint32 mapID, uint32 tileX, uint32 tileY)
     {
-        std::stringstream tilefilename;
-        tilefilename.fill('0');
-        tilefilename << std::setw(3) << mapID << '_';
-        //tilefilename << std::setw(2) << tileX << '_' << std::setw(2) << tileY << ".vmtile";
-        tilefilename << std::setw(2) << tileY << '_' << std::setw(2) << tileX << ".vmtile";
-        return tilefilename.str();
+        return Acore::StringFormat("{:03}_{:02}_{:02}.vmtile", mapID, tileY, tileX);
     }
 
     bool StaticMapTree::GetLocationInfo(Vector3 const& pos, LocationInfo& info) const
@@ -267,7 +261,7 @@ namespace VMAP
     bool StaticMapTree::InitMap(std::string const& fname)
     {
         //VMAP_DEBUG_LOG(LOG_FILTER_MAPS, "StaticMapTree::InitMap() : initializing StaticMapTree '{}'", fname);
-        bool success = false;
+        bool success = true;
         std::string fullname = iBasePath + fname;
         FILE* rf = fopen(fullname.c_str(), "rb");
         if (!rf)
@@ -278,36 +272,40 @@ namespace VMAP
         char chunk[8];
         char tiled = '\0';
 
-        if (readChunk(rf, chunk, VMAP_MAGIC, 8) && fread(&tiled, sizeof(char), 1, rf) == 1 &&
-                readChunk(rf, chunk, "NODE", 4) && iTree.readFromFile(rf))
+        // An outdated or corrupt file: reading on would treat the rest of it as a model spawn
+        if (!readChunk(rf, chunk, VMAP_MAGIC, 8) || fread(&tiled, sizeof(char), 1, rf) != 1 ||
+            !readChunk(rf, chunk, "NODE", 4) || !iTree.readFromFile(rf) || !readChunk(rf, chunk, "GOBJ", 4))
         {
-            iNTreeValues = iTree.primCount();
-            iTreeValues = new ModelInstance[iNTreeValues];
-            success = readChunk(rf, chunk, "GOBJ", 4);
+            fclose(rf);
+            return false;
         }
+
+        iNTreeValues = iTree.primCount();
+        iTreeValues = new ModelInstance[iNTreeValues];
 
         iIsTiled = bool(tiled);
 
-        // global model spawns
-        // only non-tiled maps have them, and if so exactly one (so far at least...)
+        // global model spawns on non-tiled maps (global WMO and its doodads)
         ModelSpawn spawn;
-#ifdef VMAP_DEBUG
-        //LOG_DEBUG(LOG_FILTER_MAPS, "StaticMapTree::InitMap() : map isTiled: {}", static_cast<uint32>(iIsTiled));
-#endif
-        if (!iIsTiled && ModelSpawn::readFromFile(rf, spawn))
+        uint32 spawnIndex = 0;
+        while (!iIsTiled && ModelSpawn::readFromFile(rf, spawn))
         {
-            std::shared_ptr<WorldModel> model = sWorldModelStore->AcquireModelInstance(iBasePath, spawn.name, spawn.flags);
-            //VMAP_DEBUG_LOG(LOG_FILTER_MAPS, "StaticMapTree::InitMap() : loading {}", spawn.name);
-            if (model)
+            if (spawnIndex >= iNTreeValues)
             {
-                // assume that global model always is the first and only tree value (could be improved...)
-                iTreeValues[0] = ModelInstance(spawn, model);
-            }
-            else
-            {
+                LOG_ERROR("maps", "StaticMapTree::InitMap() : global spawn index {} out of bounds ({}) in '{}'",
+                    spawnIndex, iNTreeValues, fname);
                 success = false;
-                //VMAP_ERROR_LOG(LOG_FILTER_GENERAL, "StaticMapTree::InitMap() : could not acquire WorldModel pointer for '{}'", spawn.name);
+                break;
             }
+
+            std::shared_ptr<WorldModel> model =
+                sWorldModelStore->AcquireModelInstance(iBasePath, spawn.name, spawn.flags);
+            if (model)
+                iTreeValues[spawnIndex] = ModelInstance(spawn, model);
+            else if (!(spawn.flags & MOD_M2)) // a missing doodad is skipped, as on tiled maps
+                success = false;
+
+            ++spawnIndex;
         }
 
         fclose(rf);
@@ -318,18 +316,22 @@ namespace VMAP
 
     void StaticMapTree::UnloadMap()
     {
-        iLoadedTiles.clear();
+        iLoadedTiles.reset();
     }
 
     //=========================================================
 
     bool StaticMapTree::LoadMapTile(uint32 tileX, uint32 tileY)
     {
+        if (tileX >= MAX_NUMBER_OF_GRIDS || tileY >= MAX_NUMBER_OF_GRIDS)
+            return false;
+
+        std::size_t const bitIdx = TileBitIndex(tileX, tileY);
         if (!iIsTiled)
         {
             // currently, core creates grids for all maps, whether it has terrain tiles or not
             // so we need "fake" tile loads to know when we can unload map geometry
-            iLoadedTiles[packTileID(tileX, tileY)] = false;
+            iLoadedTiles.set(bitIdx);
             return true;
         }
         if (!iTreeValues)
@@ -407,12 +409,12 @@ namespace VMAP
                     }
                 }
             }
-            iLoadedTiles[packTileID(tileX, tileY)] = true;
+            iLoadedTiles.set(bitIdx);
             fclose(tf);
         }
         else
         {
-            iLoadedTiles[packTileID(tileX, tileY)] = false;
+            iLoadedTiles.set(bitIdx);
         }
 
         METRIC_EVENT("map_events", "LoadMapTile",
@@ -425,14 +427,20 @@ namespace VMAP
 
     void StaticMapTree::UnloadMapTile(uint32 tileX, uint32 tileY)
     {
-        uint32 tileID = packTileID(tileX, tileY);
-        loadedTileMap::iterator tile = iLoadedTiles.find(tileID);
-        if (tile == iLoadedTiles.end())
+        if (tileX >= MAX_NUMBER_OF_GRIDS || tileY >= MAX_NUMBER_OF_GRIDS)
+        {
+            LOG_ERROR("maps", "StaticMapTree::UnloadMapTile() : invalid tile coords - Map:{} X:{} Y:{}", iMapID, tileX, tileY);
+            return;
+        }
+
+        std::size_t const bitIdx = TileBitIndex(tileX, tileY);
+        if (!iLoadedTiles.test(bitIdx))
         {
             LOG_ERROR("maps", "StaticMapTree::UnloadMapTile() : trying to unload non-loaded tile - Map:{} X:{} Y:{}", iMapID, tileX, tileY);
             return;
         }
-        iLoadedTiles.erase(tile);
+
+        iLoadedTiles.reset(bitIdx);
 
         METRIC_EVENT("map_events", "UnloadMapTile",
             "Map: " + std::to_string(iMapID) + " TileX: " + std::to_string(tileX) + " TileY: " + std::to_string(tileY));

@@ -17,13 +17,15 @@
 
 #include "Chat.h"
 #include "CommandScript.h"
-#include "DBCStores.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "ItemRecovery.h"
 #include "Language.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "World.h"
+#include "WorldConfig.h"
 #include <unordered_map>
 
 using namespace Acore::ChatCommands;

@@ -29,12 +29,13 @@
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "PointMovementGenerator.h"
 #include "RandomMovementGenerator.h"
+#include "SmartScriptMgr.h"
 #include "TargetedMovementGenerator.h"
 #include "WaypointMgr.h"
 #include "WaypointMovementGenerator.h"
-#include "SmartScriptMgr.h"
 
 inline MovementGenerator* GetIdleMovementGenerator()
 {
@@ -435,8 +436,13 @@ void MotionMaster::MoveCircleTarget(Unit* target)
         return;
     }
 
+    // The attack point sits on the target's ground; hovering units keep their hover height
+    float z = pos.GetPositionZ();
+    if (_owner->IsHovering())
+        _owner->UpdateAllowedPositionZ(pos.GetPositionX(), pos.GetPositionY(), z);
+
     Movement::MoveSplineInit init(_owner);
-    init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), false);
+    init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), z, false);
     init.SetWalk(true);
     init.SetFacing(target);
     init.Launch();
@@ -468,7 +474,7 @@ void MotionMaster::MoveFollow(Unit* target, float dist, float angle, MovementSlo
     }
 }
 
-void MotionMaster::MoveFormation(Unit* leader, float dist, float angle, uint32 point1, uint32 point2)
+void MotionMaster::MoveFormation(Unit* leader, float dist, float angle, uint32 point1, uint32 point2, MovementSlot slot)
 {
     if (!leader || leader == _owner || _owner->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE))
         return;
@@ -476,7 +482,7 @@ void MotionMaster::MoveFormation(Unit* leader, float dist, float angle, uint32 p
     if (!_owner->IsCreature())
         return;
 
-    Mutate(new FormationMovementGenerator(leader, dist, angle, point1, point2), MOTION_SLOT_IDLE);
+    Mutate(new FormationMovementGenerator(leader, dist, angle, point1, point2), slot);
 }
 
 /**
@@ -809,7 +815,7 @@ void MotionMaster::MoveFall(uint32 id /*=0*/, bool addFlagForNPC)
     {
         _owner->AddUnitMovementFlag(MOVEMENTFLAG_FALLING);
         _owner->m_movementInfo.SetFallTime(0);
-        _owner->ToPlayer()->SetFallInformation(GameTime::GetGameTime().count(), _owner->GetPositionZ());
+        _owner->ToPlayer()->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), _owner->GetPositionZ());
     }
     else if (_owner->IsCreature() && addFlagForNPC) // pussywizard
     {

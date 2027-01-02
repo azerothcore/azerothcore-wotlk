@@ -20,15 +20,10 @@
 #include "CellImpl.h"
 #include "CreatureScript.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 /*######
 ## npc_belnistrasz for Quest 3525 "Extinguishing the Idol"
@@ -216,7 +211,7 @@ public:
                                 if (Player* player = (*itr)->ToPlayer())
                                 {
                                     if (player->GetQuestStatus(QUEST_EXTINGUISHING_THE_IDOL) == QUEST_STATUS_INCOMPLETE)
-                                        player->CompleteQuest(QUEST_EXTINGUISHING_THE_IDOL);
+                                        player->AreaExploredOrEventHappens(QUEST_EXTINGUISHING_THE_IDOL);
                                 }
                                 else if (GameObject* go = (*itr)->ToGameObject())
                                 {

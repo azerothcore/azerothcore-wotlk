@@ -16,6 +16,7 @@
  */
 
 #include "CommandScript.h"
+#include "Player.h"
 #include "PlayerCommand.h"
 #include "RBAC.h"
 

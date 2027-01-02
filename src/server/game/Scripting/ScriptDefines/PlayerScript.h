@@ -18,9 +18,9 @@
 #ifndef SCRIPT_OBJECT_PLAYER_SCRIPT_H_
 #define SCRIPT_OBJECT_PLAYER_SCRIPT_H_
 
+#include "DBCStructure.h"
 #include "ScriptObject.h"
 #include "SharedDefines.h"
-#include "DBCStructure.h"
 #include <vector>
 
 // TODO to remove
@@ -237,6 +237,8 @@ enum PlayerHook
     PLAYERHOOK_ON_GET_TRAINER_SPELL_STATE,
     PLAYERHOOK_ON_AFTER_TRAIN_SPELL,
     PLAYERHOOK_ON_GET_QUEST_MIN_LEVEL,
+    PLAYERHOOK_CAN_ROLL_NEED,
+    PLAYERHOOK_CAN_CONSUME_AMMO,
     PLAYERHOOK_END
 };
 
@@ -623,6 +625,16 @@ public:
 
     [[nodiscard]] virtual bool OnPlayerCanEquipItem(Player* /*player*/, uint8 /*slot*/, uint16& /*dest*/, Item* /*pItem*/, bool /*swap*/, bool /*not_loading*/) { return true; }
 
+    /**
+     * @brief Called before a ranged attack uses up one ammo item or one stackable thrown weapon
+     *        (not called when InfiniteAmmo.Enabled is on).
+     *
+     * @param player The player
+     * @param itemEntry Entry of the ammo or thrown item about to be used up
+     * @return false to keep the item (default true)
+     */
+    [[nodiscard]] virtual bool OnPlayerCanConsumeAmmo(Player* /*player*/, uint32 /*itemEntry*/) { return true; }
+
     [[nodiscard]] virtual bool OnPlayerCanUnequipItem(Player* /*player*/, uint16 /*pos*/, bool /*swap*/) { return true; }
 
     [[nodiscard]] virtual bool OnPlayerCanUseItem(Player* /*player*/, ItemTemplate const* /*proto*/, InventoryResult& /*result*/) { return true; }
@@ -984,6 +996,23 @@ public:
      * @param minLevel The quest's minimum level (Quest::GetMinLevel), to raise or lower for this player
      */
     virtual void OnPlayerGetQuestMinLevel(Player const* /*player*/, Quest const* /*quest*/, uint32& /*minLevel*/) {}
+
+    /**
+     * @brief This hook is called when a Group Loot or Need Before Greed roll starts, for each player who can
+     *        roll on the item. Not called for quest loot (Loot::quest_items).
+     *
+     * Returning false greys out the Need button for that player and rejects a Need vote from them;
+     * Greed, Disenchant and Pass stay available. Not called for players who auto-pass, nor for players
+     * whose Need the Need Before Greed check (Player::CanRollNeedForItem) has already blocked.
+     *
+     * @param player Contains information about the Player
+     * @param proto The template of the rolled item
+     * @param item The rolled loot item, with its random property or suffix
+     * @param source The looted creature or gameobject
+     *
+     * @return False to block Need for this player
+     */
+    [[nodiscard]] virtual bool OnPlayerCanRollNeed(Player const* /*player*/, ItemTemplate const* /*proto*/, LootItem const& /*item*/, WorldObject const* /*source*/) { return true; }
 };
 
 #endif

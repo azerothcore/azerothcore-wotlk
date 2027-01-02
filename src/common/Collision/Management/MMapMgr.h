@@ -23,6 +23,7 @@
 #include "DetourExtended.h"
 #include "DetourNavMesh.h"
 #include <memory>
+#include <string_view>
 
 //  memory management
 inline void* dtCustomAlloc(std::size_t size, dtAllocHint /*hint*/)
@@ -66,8 +67,8 @@ namespace MMAP
         MMapMgr() = default;
         ~MMapMgr() = default;
 
-        static std::shared_ptr<dtNavMesh> LoadNavMesh(uint32 mapId);
-        static bool LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y);
+        static std::shared_ptr<dtNavMesh> LoadNavMesh(uint32 mapId, std::string_view dataPath = {});
+        static bool LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y, std::string_view dataPath = {});
         // True if the .mmap file of the map holds its parameters and the .mmtile file of the grid has a valid header
         // of this core's version. The rest of the tile is only read by LoadTile
         static bool ExistTile(uint32 mapId, int32 x, int32 y);

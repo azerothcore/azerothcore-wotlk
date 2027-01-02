@@ -26,6 +26,7 @@
 #include "ScriptDefines/AuctionHouseScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -102,10 +103,10 @@ protected:
         ON_CALL(*worldMock, GetDataPath()).WillByDefault(ReturnRef(emptyString));
         ON_CALL(*worldMock, GetRealmName()).WillByDefault(ReturnRef(emptyString));
         ON_CALL(*worldMock, GetDefaultDbcLocale()).WillByDefault(Return(LOCALE_enUS));
-        ON_CALL(*worldMock, getRate(_)).WillByDefault(Return(1.0f));
         ON_CALL(*worldMock, getBoolConfig(_)).WillByDefault(Return(false));
         ON_CALL(*worldMock, getIntConfig(_)).WillByDefault(Return(0));
         ON_CALL(*worldMock, getFloatConfig(_)).WillByDefault(Return(0.0f));
+        ON_CALL(*worldMock, getFloatConfig(AnyRate())).WillByDefault(Return(1.0f));
 
         session = new WorldSession(1, "auction", 0, nullptr, SEC_PLAYER, EXPANSION_WRATH_OF_THE_LICH_KING,
             0, LOCALE_enUS, 0, false, false, 0);
@@ -465,6 +466,22 @@ TEST_F(AuctionHandlerResultsTest, SellMoreThanTheStackGetsTriedToSplitMoreThanCo
     EXPECT_EQ(packet.read<uint32>(), uint32(EQUIP_ERR_TRIED_TO_SPLIT_MORE_THAN_COUNT));
     EXPECT_EQ(packet.rpos(), packet.size());
     EXPECT_EQ(item->GetCount(), 5u);
+}
+
+// A bank item can be put up for auction only while a banker is in range.
+TEST_F(AuctionHandlerResultsTest, SellBankItemWithoutBankerGetsItemNotFound)
+{
+    Item* item = AddItemToBackpack(1);
+    ASSERT_NE(item, nullptr);
+    Actor->SwapItem(item->GetPos(), uint16((INVENTORY_SLOT_BAG_0 << 8) | BANK_SLOT_ITEM_START));
+    ASSERT_EQ(Actor->GetItemByPos(INVENTORY_SLOT_BAG_0, BANK_SLOT_ITEM_START), item);
+    AuctionResultCapture::Sent.clear();
+
+    SendSellItem(item, 1);
+
+    WorldPacket& packet = Result(0, AUCTION_SELL_ITEM, ERR_AUCTION_ITEM_NOT_FOUND);
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_EQ(Actor->GetItemByPos(INVENTORY_SLOT_BAG_0, BANK_SLOT_ITEM_START), item);
 }
 
 // The client lets the owner cancel with 5% of the bid; the server charges the house cut (15% at a neutral house).

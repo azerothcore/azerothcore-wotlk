@@ -16,6 +16,8 @@
  */
 
 #include "CreatureScript.h"
+#include "DatabaseEnv.h"
+#include "ObjectMgr.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"

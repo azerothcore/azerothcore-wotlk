@@ -20,7 +20,9 @@
 */
 
 #include "WorldSession.h"
+#include "AccountFlags.h"
 #include "AccountMgr.h"
+#include "AddonMgr.h"
 #include "BanMgr.h"
 #include "BattlegroundMgr.h"
 #include "CharacterPackets.h"
@@ -32,10 +34,12 @@
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "Hyperlinks.h"
+#include "InstanceSaveMgr.h"
 #include "Log.h"
 #include "MapMgr.h"
 #include "Metric.h"
 #include "MiscPackets.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -43,7 +47,9 @@
 #include "PacketUtilities.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "QueryHolder.h"
+#include "RBAC.h"
 #include "Realm.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
@@ -52,7 +58,9 @@
 #include "Transport.h"
 #include "Vehicle.h"
 #include "WardenWin.h"
+#include "WhoListCacheMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldGlobals.h"
 #include "WorldPacket.h"
 #include "WorldSocket.h"
@@ -80,7 +88,17 @@ bool MapSessionFilter::Process(WorldPacket* packet)
         return false;
 
     //in Map::Update() we do not process packets where player is not in world!
-    return player->IsInWorld();
+    if (!player->IsInWorld())
+        return false;
+
+    // Defer CMSG_WHO by one tick if the cache became stale mid-tick so the main thread refreshes it safely
+    if (packet->GetOpcode() == CMSG_WHO && sWhoListCacheMgr->NeedsRefresh(GameTime::Now()))
+    {
+        sWhoListCacheMgr->MarkQueryRequested();
+        return false;
+    }
+
+    return true;
 }
 
 //we should process ALL packets when player is not in world/logged in
@@ -140,6 +158,8 @@ WorldSession::WorldSession(uint32 id, std::string&& name, uint32 accountFlags, s
     isRecruiter(isARecruiter),
     m_currentVendorEntry(0),
     _calendarEventCreationCooldown(0),
+    _mailListRefillTimer(0),
+    _shownMailTracked(false),
     _addonMessageReceiveCount(0),
     _timeSyncClockDeltaQueue(6),
     _timeSyncClockDelta(0),
@@ -199,6 +219,14 @@ WorldSession::~WorldSession()
 
     if (!_headless)
         LoginDatabase.Execute("UPDATE account SET online = 0 WHERE id = {};", GetAccountId());     // One-time query
+}
+
+void WorldSession::ResetTimeOutTime(bool onlyActive)
+{
+    if (GetPlayer())
+        m_timeOutTime = int32(sWorld->getIntConfig(CONFIG_SOCKET_TIMEOUTTIME_ACTIVE));
+    else if (!onlyActive)
+        m_timeOutTime = int32(sWorld->getIntConfig(CONFIG_SOCKET_TIMEOUTTIME));
 }
 
 void WorldSession::UpdateAccountFlag(uint32 flag, bool remove /*= flase*/)
@@ -275,6 +303,11 @@ uint8 WorldSession::GetBillingPlanFlags() const
 std::string const& WorldSession::GetPlayerName() const
 {
     return _player ? _player->GetName() : DefaultPlayerName;
+}
+
+std::string WorldSession::GetLoggableAddress(std::string const& address)
+{
+    return sWorld->getBoolConfig(CONFIG_ALLOW_LOGGING_IP_ADDRESSES_IN_DATABASE) ? address : "0.0.0.0";
 }
 
 std::string WorldSession::GetPlayerInfo() const
@@ -367,6 +400,9 @@ void WorldSession::SendPacket(WorldPacket const* packet)
 /// Add an incoming packet to the queue
 void WorldSession::QueuePacket(WorldPacket* new_packet)
 {
+    if (new_packet->GetOpcode() == CMSG_WHO)
+        sWhoListCacheMgr->MarkQueryRequested();
+
     // Increment counters before enqueueing so consumers never observe an item before it is counted.
     _recvQueueCount.fetch_add(1, std::memory_order_relaxed);
     _recvQueueBytes.fetch_add(new_packet->size(), std::memory_order_relaxed);
@@ -390,7 +426,7 @@ bool WorldSession::IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBy
 
 bool WorldSession::ShouldRequeueDuringFarTeleport(uint16 opcode) const
 {
-    if (!_player || _player->IsInWorld() || !_player->IsBeingTeleportedFar())
+    if (!_player || _player->IsInWorld() || !_player->GetMovementMgr().IsBeingTeleportedFar())
         return false;
 
     // The client sends each cache query once and waits for the answer until logout,
@@ -418,11 +454,11 @@ bool WorldSession::ShouldRequeueDuringFarTeleport(uint16 opcode) const
 bool WorldSession::IsFarTeleportTimedOut(time_t now, uint32 timeout) const
 {
     // A real transfer removes the player from the old map; a delayed or aborted one leaves them in world
-    if (!timeout || !_player || _player->IsInWorld() || !_player->IsBeingTeleportedFar()
-        || _player->HasDelayedTeleport())
+    if (!timeout || !_player || _player->IsInWorld() || !_player->GetMovementMgr().IsBeingTeleportedFar()
+        || _player->GetMovementMgr().HasDelayedTeleport())
         return false;
 
-    return now - _player->GetSemaphoreTeleportFar() >= time_t(timeout);
+    return now - _player->GetMovementMgr().GetSemaphoreTeleportFar() >= time_t(timeout);
 }
 
 void WorldSession::DrainDeferredFarTeleportPackets()
@@ -442,7 +478,7 @@ void WorldSession::FlushDeferredFarTeleportPackets()
     if (_farTeleportDeferredPackets.empty())
         return;
 
-    if (_player && !_player->IsInWorld() && _player->IsBeingTeleportedFar())
+    if (_player && !_player->IsInWorld() && _player->GetMovementMgr().IsBeingTeleportedFar())
         return;
 
     if (_player && _player->IsInWorld())
@@ -806,6 +842,18 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             _warden->Update(diff);
         }
 
+        if (_mailListRefillTimer && _player && _player->IsInWorld())
+        {
+            if (diff >= _mailListRefillTimer)
+            {
+                _mailListRefillTimer = 0;
+                if (sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX))
+                    SendMailList(true);
+            }
+            else
+                _mailListRefillTimer -= diff;
+        }
+
         // The old map stays linked to the player until the worldport ack. A client still loading
         // handles the new map's packets once its load is done, as it would after its own ack.
         uint32 const farTeleportTimeout = sWorld->getIntConfig(CONFIG_FAR_TELEPORT_TIMEOUT);
@@ -904,7 +952,7 @@ void WorldSession::SendPlayTimeWarning(PlayTimeFlag flag, int32 playTimeRemainin
 void WorldSession::LogoutPlayer(bool save, bool redirecting)
 {
     // finish pending transfers before starting the logout
-    while (_player && _player->IsBeingTeleportedFar())
+    while (_player && _player->GetMovementMgr().IsBeingTeleportedFar())
         HandleMoveWorldportAck();
 
     m_playerLogout = true;
@@ -943,10 +991,6 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         // pussywizard: leave whole bg on logout (character stays ingame when necessary)
         // pussywizard: GetBattleground() checked inside
         _player->LeaveBattleground();
-
-        // pussywizard: checked first time
-        if (!_player->IsBeingTeleportedFar() && !_player->m_InstanceValid && !_player->IsGameMaster())
-            _player->RepopAtGraveyard();
 
         sOutdoorPvPMgr->HandlePlayerLeaveZone(_player, _player->GetZoneId());
         sWorldState->HandlePlayerLeaveZone(_player, static_cast<AreaTableIDs>(_player->GetZoneId()));
@@ -1006,16 +1050,18 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
             else if (Group* group = _player->GetGroup())
                 if (group->isLFGGroup())
                     group->RemovePlayerFromRolls(_player->GetGUID());
-
-            // pussywizard: checked second time after being removed from a group
-            if (!_player->IsBeingTeleportedFar() && !_player->m_InstanceValid && !_player->IsGameMaster())
-                _player->RepopAtGraveyard();
         }
 
         // Repop at Graveyard or other player far teleport will prevent saving player because of not present map
         // Teleport player immediately for correct player save
-        while (_player && _player->IsBeingTeleportedFar())
+        while (_player && _player->GetMovementMgr().IsBeingTeleportedFar())
             HandleMoveWorldportAck();
+
+        // Logging out must not cancel the homebind timer: CheckInstanceLoginValid restarts it
+        if (Map* map = _player->FindMap())
+            if (map->IsDungeon())
+                if (InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(_player->GetGUID(), map->GetId(), map->GetDifficulty()))
+                    bind->homebindPending = !_player->m_InstanceValid && !_player->IsGameMaster();
 
         ///- empty buyback items and save the player in the database
         // some save parts only correctly work in case player present in map/player_lists (pets, etc)
@@ -1035,11 +1081,10 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         ///- Leave all channels before player delete...
         _player->CleanupChannels();
 
-        //! Send update to group and reset stored max enchanting level
+        //! Send update to group
         if (Group* group = _player->GetGroup())
         {
             group->SendUpdate();
-            group->ResetMaxEnchantingLevel();
             // In Wintergrasp GetGroup() is the battlefield raid; the player's own group is the original one
             Group* ownGroup = _player->GetOriginalGroup() ? _player->GetOriginalGroup() : group;
 
@@ -1051,7 +1096,7 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
             {
                 Map::PlayerList const &playerList = _player->GetMap()->GetPlayers();
                 if (playerList.IsEmpty())
-                    _player->TeleportToEntryPoint();
+                    _player->GetMovementMgr().TeleportToEntryPoint();
             }
         }
 
@@ -1084,6 +1129,10 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         }
 
         SetPlayer(nullptr); // pointer already deleted
+
+        _mailListRefillTimer = 0;
+        _shownMailIds.clear();
+        _shownMailTracked = false;
 
         //! Send the 'logout complete' packet to the client
         //! Client will respond by sending 3x CMSG_CANCEL_TRADE, which we currently dont handle
@@ -1441,16 +1490,21 @@ void WorldSession::ReadMovementInfo(WorldPacket& data, MovementInfo* mi)
             mi->RemoveMovementFlag((maskToRemove));
 #endif
 
-    /*! This must be a packet spoofing attempt. MOVEMENTFLAG_ROOT sent from the client is not valid
-        in conjunction with any of the moving movement flags such as MOVEMENTFLAG_FORWARD.
-        It will freeze clients that receive this player's movement info.
-    */
-    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_ROOT),
-        MOVEMENTFLAG_ROOT);
+    // The unit the packet moves carries these flags: the player, or the vehicle or creature it controls
+    Unit const* mover = GetPlayer()->m_mover;
 
     //! Cannot hover without SPELL_AURA_HOVER
-    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_HOVER) && !GetPlayer()->HasHoverAura(),
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_HOVER) && !mover->HasHoverAura(),
         MOVEMENTFLAG_HOVER);
+
+    /*! A vehicle the server rooted (a cannon, a turret) keeps the root while its driver turns and aims it.
+        In any other case this must be a packet spoofing attempt: together with hovering or with any of the
+        movement flags that change the position, such as MOVEMENTFLAG_FORWARD, MOVEMENTFLAG_ROOT will freeze
+        clients that receive this movement info.
+    */
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_ROOT) && (!mover->IsCreature() || !mover->IsRooted() ||
+        mi->HasMovementFlag(MOVEMENTFLAG_MASK_CHANGING_POSITION | MOVEMENTFLAG_HOVER)),
+        MOVEMENTFLAG_ROOT);
 
     //! Cannot disable gravity unless set by the server
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY) &&
@@ -1479,25 +1533,28 @@ void WorldSession::ReadMovementInfo(WorldPacket& data, MovementInfo* mi)
 
     //! Cannot walk on water without SPELL_AURA_WATER_WALK
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_WATERWALKING) &&
-        !GetPlayer()->HasWaterWalkAura() &&
-        !GetPlayer()->HasGhostAura(),
+        !mover->HasWaterWalkAura() &&
+        !mover->HasGhostAura(),
         MOVEMENTFLAG_WATERWALKING);
 
     //! Cannot feather fall without SPELL_AURA_FEATHER_FALL
-    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_FALLING_SLOW) && !GetPlayer()->HasFeatherFallAura(),
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_FALLING_SLOW) && !mover->HasFeatherFallAura(),
         MOVEMENTFLAG_FALLING_SLOW);
 
-    /*! Cannot fly if no fly auras present. Exception is being a GM.
+    /*! Cannot fly if no fly auras present. Exceptions are a creature that the server lets fly and being a GM.
         Note that we check for account level instead of Player::IsGameMaster() because in some
         situations it may be feasable to use .gm fly on as a GM without having .gm on,
         e.g. aerial combat.
     */
 
-    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_FLYING | MOVEMENTFLAG_CAN_FLY) && GetSecurity() == SEC_PLAYER && !GetPlayer()->m_mover->HasFlyAura() && !GetPlayer()->m_mover->HasIncreaseMountedFlightSpeedAura(),
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_FLYING | MOVEMENTFLAG_CAN_FLY) &&
+        GetSecurity() == SEC_PLAYER && !mover->HasFlyAura() && !mover->HasIncreaseMountedFlightSpeedAura() &&
+        (!mover->IsCreature() || !mover->IsFlightEnabled()),
         MOVEMENTFLAG_FLYING | MOVEMENTFLAG_CAN_FLY);
 
-    //! Cannot fly and fall at the same time
-    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_DISABLE_GRAVITY) && mi->HasMovementFlag(MOVEMENTFLAG_FALLING),
+    //! Cannot fly and fall at the same time. A unit that can fly but isn't flying falls like any other.
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_FLYING | MOVEMENTFLAG_DISABLE_GRAVITY) &&
+        mi->HasMovementFlag(MOVEMENTFLAG_FALLING),
         MOVEMENTFLAG_FALLING);
 
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_SPLINE_ENABLED) &&

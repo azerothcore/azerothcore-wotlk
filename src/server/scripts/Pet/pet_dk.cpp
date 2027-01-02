@@ -20,6 +20,7 @@
 #include "CombatAI.h"
 #include "CreatureScript.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "PassiveAI.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -30,12 +31,6 @@
  * Ordered alphabetically using scriptname.
  * Scriptnames of files in this file should be prefixed with "npc_pet_dk_".
  */
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 enum DeathKnightSpells
 {
@@ -236,9 +231,9 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
         me->DisableSpline();
         me->GetMotionMaster()->Clear(false);
 
-        me->GetMotionMaster()->MoveCharge(x, y, z, 7.0f, 1);
         me->SetCanFly(true);
         me->SetDisableGravity(true);
+        me->GetMotionMaster()->MoveCharge(x, y, z, 7.0f, 1);
 
         _despawning = true;
     }
@@ -373,7 +368,7 @@ struct npc_pet_dk_ghoul : public CombatAI
     void JustDied(Unit* /*who*/) override
     {
         if (me->IsGuardian() || me->IsSummon())
-            me->ToTempSummon()->UnSummon();
+            me->DespawnOrUnsummon();
     }
 
 private:
@@ -405,7 +400,7 @@ struct npc_pet_dk_army_of_the_dead : public CombatAI
     {
         CombatAI::InitializeAI();
         // Leap targets a friend or an enemy, so CombatAI would cast it on the ghoul itself.
-        std::erase(spells, SPELL_GHOUL_LEAP);
+        std::erase(spells, uint32(SPELL_GHOUL_LEAP));
     }
 
     void Reset() override

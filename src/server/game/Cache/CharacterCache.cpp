@@ -28,12 +28,19 @@
 #include "WorldSessionMgr.h"
 #include <algorithm>
 #include <limits>
+#include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace
 {
     std::unordered_map<ObjectGuid, CharacterCacheEntry> _characterCacheStore;
     std::unordered_map<std::string, CharacterCacheEntry*> _characterCacheByNameStore;
+
+    // Names of characters being created. Locked because the creation can end in a callback run by a map thread,
+    // once its session has entered the world.
+    std::unordered_set<std::string> _reservedCharacterNames;
+    std::mutex _reservedCharacterNamesLock;
 }
 
 CharacterCache* CharacterCache::instance()
@@ -267,6 +274,21 @@ CharacterCacheEntry const* CharacterCache::GetCharacterCacheByName(std::string c
     }
 
     return nullptr;
+}
+
+bool CharacterCache::ReserveCharacterName(std::string const& name)
+{
+    if (GetCharacterGuidByName(name))
+        return false;
+
+    std::lock_guard<std::mutex> lock(_reservedCharacterNamesLock);
+    return _reservedCharacterNames.insert(name).second;
+}
+
+void CharacterCache::ReleaseCharacterName(std::string const& name)
+{
+    std::lock_guard<std::mutex> lock(_reservedCharacterNamesLock);
+    _reservedCharacterNames.erase(name);
 }
 
 ObjectGuid CharacterCache::GetCharacterGuidByName(std::string const& name) const

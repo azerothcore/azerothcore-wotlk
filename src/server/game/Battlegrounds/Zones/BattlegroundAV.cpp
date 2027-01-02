@@ -22,9 +22,9 @@
 #include "GameEventMgr.h"
 #include "GameGraveyard.h"
 #include "GameObject.h"
-#include "ObjectMgr.h"
 #include "Player.h"
 #include "SpellAuras.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldStatePackets.h"
 
@@ -340,22 +340,30 @@ Creature* BattlegroundAV::AddAVCreature(uint16 cinfoid, uint16 type)
     if (creature->GetEntry() == BG_AV_CreatureInfo[AV_NPC_A_TOWERDEFENSE] || creature->GetEntry() == BG_AV_CreatureInfo[AV_NPC_H_TOWERDEFENSE])
         creature->SetUnitFlag(UNIT_FLAG_DISABLE_MOVE);
 
-    if ((isStatic && cinfoid >= 10 && cinfoid <= 14) || (!isStatic && ((cinfoid >= AV_NPC_A_GRAVEDEFENSE0 && cinfoid <= AV_NPC_A_GRAVEDEFENSE3) ||
-            (cinfoid >= AV_NPC_H_GRAVEDEFENSE0 && cinfoid <= AV_NPC_H_GRAVEDEFENSE3))))
+    bool const isGraveyardDefender = !isStatic &&
+        ((cinfoid >= AV_NPC_A_GRAVEDEFENSE0 && cinfoid <= AV_NPC_A_GRAVEDEFENSE3) ||
+        (cinfoid >= AV_NPC_H_GRAVEDEFENSE0 && cinfoid <= AV_NPC_H_GRAVEDEFENSE3));
+
+    // Wolves, rams and the other harpies start their random movement from SmartAI
+    if (isGraveyardDefender || creature->GetEntry() == NPC_AV_SNOWBLIND_AMBUSHER)
     {
-        if (!isStatic && ((cinfoid >= AV_NPC_A_GRAVEDEFENSE0 && cinfoid <= AV_NPC_A_GRAVEDEFENSE3)
-                            || (cinfoid >= AV_NPC_H_GRAVEDEFENSE0 && cinfoid <= AV_NPC_H_GRAVEDEFENSE3)))
-        {
-            CreatureData& data = sObjectMgr->NewOrExistCreatureData(creature->GetSpawnId());
-            data.wander_distance = 5;
-        }
-        //else wander_distance will be 15, so creatures move maximum=10
-        //creature->SetDefaultMovementType(RANDOM_MOTION_TYPE);
+        creature->SetWanderDistance(5.0f);
+        creature->SetDefaultMovementType(RANDOM_MOTION_TYPE);
         creature->GetMotionMaster()->Initialize();
-        creature->setDeathState(DeathState::JustDied);
-        creature->Respawn();
-        //TODO: find a way to add a motionmaster without killing the creature (i
-        //just copied this code from a gm-command
+    }
+
+    if (isStatic)
+    {
+        for (BG_AV_PatrolInfo const& patrol : BG_AV_Patrols)
+        {
+            if (patrol.StaticPlace == type)
+            {
+                creature->LoadPath(patrol.PathId);
+                creature->SetDefaultMovementType(WAYPOINT_MOTION_TYPE);
+                creature->GetMotionMaster()->Initialize();
+                break;
+            }
+        }
     }
 
     uint32 triggerSpawnID = 0;
@@ -1241,7 +1249,7 @@ GraveyardStruct const* BattlegroundAV::GetClosestGraveyard(Player* player)
 
 bool BattlegroundAV::SetupBattleground()
 {
-    _avReputationRate = sWorld->getRate(RATE_REPUTATION_GAIN_AV);
+    _avReputationRate = sWorld->getFloatConfig(RATE_REPUTATION_GAIN_AV);
 
     if (sBattlegroundMgr->IsBGWeekend(GetBgTypeID(true)))
     {

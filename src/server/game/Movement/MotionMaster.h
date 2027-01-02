@@ -19,11 +19,13 @@
 #define ACORE_MOTIONMASTER_H
 
 #include "Common.h"
+#include "Errors.h"
+#include "MoveSplineInitArgs.h"
 #include "ObjectGuid.h"
 #include "PathGenerator.h"
 #include "Position.h"
 #include "SharedDefines.h"
-#include "Spline/MoveSpline.h"
+#include <cmath>
 #include <optional>
 #include <vector>
 
@@ -229,7 +231,7 @@ public:
     void MoveTargetedHome(bool walk = false);
     void MoveRandom(float wanderDistance = 0.0f);
     void MoveFollow(Unit* target, float dist, float angle, MovementSlot slot = MOTION_SLOT_ACTIVE, bool inheritWalkState = true, bool inheritSpeed = true);
-    void MoveFormation(Unit* leader, float dist, float angle, uint32 point1, uint32 point2);
+    void MoveFormation(Unit* leader, float dist, float angle, uint32 point1, uint32 point2, MovementSlot slot = MOTION_SLOT_IDLE);
     void MoveChase(Unit* target, std::optional<ChaseRange> dist = {}, std::optional<ChaseAngle> angle = {});
     void MoveChase(Unit* target, float dist, float angle) { MoveChase(target, ChaseRange(dist), ChaseAngle(angle)); }
     void MoveChase(Unit* target, float dist) { MoveChase(target, ChaseRange(dist)); }

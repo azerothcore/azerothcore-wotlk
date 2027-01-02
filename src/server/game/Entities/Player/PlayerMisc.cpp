@@ -16,12 +16,17 @@
  */
 
 #include "AccountMgr.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "InstancePackets.h"
+#include "Mail.h"
 #include "MapMgr.h"
+#include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 /*********************************************************/
@@ -155,13 +160,6 @@ void Player::SendAttackSwingBadFacingAttack()
     SendDirectMessage(&data);
 }
 
-void Player::SendAutoRepeatCancel(Unit* target)
-{
-    WorldPacket data(SMSG_CANCEL_AUTO_REPEAT, target->GetPackGUID().size());
-    data << target->GetPackGUID();                  // may be it's target guid
-    SendMessageToSet(&data, true);
-}
-
 void Player::SendExplorationExperience(uint32 Area, uint32 Experience)
 {
     WorldPacket data(SMSG_EXPLORATION_EXPERIENCE, 8);
@@ -218,14 +216,13 @@ void Player::ResetInstances(ObjectGuid guid, uint8 method, bool isRaid)
                 if (!map || map->ToInstanceMap()->Reset(method))
                 {
                     p->SendResetInstanceSuccess(instanceSave->GetMapId());
+                    p->GetMovementMgr().CancelSummonTo(instanceSave->GetMapId(), instanceSave->GetInstanceId());
                     toUnbind.push_back(instanceSave);
                 }
                 else
                 {
                     p->SendResetInstanceFailed(INSTANCE_RESET_FAILED, instanceSave->GetMapId());
                 }
-
-                sInstanceSaveMgr->DeleteInstanceSavedData(instanceSave->GetInstanceId());
             }
             for (std::vector<InstanceSave*>::const_iterator itr = toUnbind.begin(); itr != toUnbind.end(); ++itr)
             {
@@ -253,14 +250,13 @@ void Player::ResetInstances(ObjectGuid guid, uint8 method, bool isRaid)
                 if (!map || map->ToInstanceMap()->Reset(method))
                 {
                     p->SendResetInstanceSuccess(instanceSave->GetMapId());
+                    p->GetMovementMgr().CancelSummonTo(instanceSave->GetMapId(), instanceSave->GetInstanceId());
                     toUnbind.push_back(instanceSave);
                 }
                 else
                 {
                     p->SendResetInstanceFailed(INSTANCE_RESET_FAILED, instanceSave->GetMapId());
                 }
-
-                sInstanceSaveMgr->DeleteInstanceSavedData(instanceSave->GetInstanceId());
             }
             for (std::vector<InstanceSave*>::const_iterator itr = toUnbind.begin(); itr != toUnbind.end(); ++itr)
                 sInstanceSaveMgr->UnbindAllFor(*itr);
@@ -288,8 +284,6 @@ void Player::ResetInstances(ObjectGuid guid, uint8 method, bool isRaid)
                     }
                     //else
                     //  p->SendResetInstanceFailed(0, instanceSave->GetMapId());
-
-                    sInstanceSaveMgr->DeleteInstanceSavedData(instanceSave->GetInstanceId());
                 }
                 for (std::vector<InstanceSave*>::const_iterator itr = toUnbind.begin(); itr != toUnbind.end(); ++itr)
                     sInstanceSaveMgr->PlayerUnbindInstance(p->GetGUID(), (*itr)->GetMapId(), (*itr)->GetDifficulty(), true, p);
@@ -371,10 +365,29 @@ void Player::UpdatePvPFlag(time_t currTime)
     if (!IsPvP())
         return;
 
-    if (pvpInfo.EndTimer == 0 || pvpInfo.IsHostile)
+    if (pvpInfo.EndTimer == 0)
         return;
 
-    if (currTime < (pvpInfo.EndTimer + 300 + 5))
+    bool const isOver = currTime >= pvpInfo.EndTimer + 300 + 5;
+
+    // While the player has PvP turned on, EndTimer only tells how recent the last fight is
+    if (HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
+    {
+        if (isOver)
+            pvpInfo.EndTimer = 0;
+
+        return;
+    }
+
+    // The full timer starts when the player leaves the hostile area
+    if (pvpInfo.IsHostile)
+    {
+        pvpInfo.EndTimer = currTime;
+        RemovePlayerFlag(PLAYER_FLAGS_PVP_TIMER);
+        return;
+    }
+
+    if (!isOver)
     {
         if (currTime > (pvpInfo.EndTimer + 4) && !HasPlayerFlag(PLAYER_FLAGS_PVP_TIMER))
             SetPlayerFlag(PLAYER_FLAGS_PVP_TIMER);
@@ -395,11 +408,9 @@ void Player::UpdateFFAPvPFlag(time_t currTime)
     pvpInfo.FFAPvPEndTimer = time_t(0);
     if (HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
     {
-        RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
+        SetPvPStateFlag(UNIT_BYTE2_FLAG_FFA_PVP, false);
         sScriptMgr->OnPlayerFfaPvpStateUpdate(this, false);
     }
-    for (ControlSet::iterator itr = m_Controlled.begin(); itr != m_Controlled.end(); ++itr)
-        (*itr)->RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
 
     // xinef: iterate attackers
     AttackerSet toRemove;
@@ -419,13 +430,17 @@ void Player::UpdateFFAPvPFlag(time_t currTime)
 
 void Player::UpdateDuelFlag(time_t currTime)
 {
-    if (duel && duel->State == DUEL_STATE_COUNTDOWN && duel->StartTime <= currTime)
+    if (duel && duel->State == DUEL_STATE_COUNTDOWN && duel->StartTime <= currTime
+        && duel->CountdownEnd <= GameTime::Now())
     {
         sScriptMgr->OnPlayerDuelStart(this, duel->Opponent);
 
         SetUInt32Value(PLAYER_DUEL_TEAM, 1);
         duel->Opponent->SetUInt32Value(PLAYER_DUEL_TEAM, 2);
 
+        // Debuffs from before the duel stay when it ends
+        duel->StartTime = currTime;
+        duel->Opponent->duel->StartTime = currTime;
         duel->State = DUEL_STATE_IN_PROGRESS;
         duel->Opponent->duel->State = DUEL_STATE_IN_PROGRESS;
     }

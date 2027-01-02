@@ -19,12 +19,18 @@
 #define AZEROTHCORE_CREATUREDATA_H
 
 #include "DBCEnums.h"
-#include "DatabaseEnv.h"
+#include "Define.h"
+#include "Duration.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "SpawnData.h"
 #include "Unit.h"
+#include <cmath>
+#include <ctime>
 #include <list>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #define MAX_AGGRO_RESET_TIME 10 // in seconds
 
@@ -370,8 +376,6 @@ struct CreatureData : public SpawnData
 {
     CreatureData() : SpawnData(SPAWN_TYPE_CREATURE) {}
     uint32 id{0};                                              // entry in creature_template
-    uint32 id2{0};                                             // entry in creature_template (from creature_multispawn)
-    uint32 id3{0};                                             // entry in creature_template (from creature_multispawn)
     uint32 displayid{0};
     int8 equipmentId{0};
     uint32 spawntimesecs{0};

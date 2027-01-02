@@ -17,15 +17,19 @@
 
 #include "Cell.h"
 #include "CellImpl.h"
+#include "Creature.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "GameObjectScript.h"
 #include "GridNotifiers.h"
+#include "ObjectGuid.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 #include "SpellAuras.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
-#include "GridNotifiersImpl.h"
+#include "Unit.h"
 
 /*######
 ## npc_draenei_survivor

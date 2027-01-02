@@ -18,19 +18,28 @@
 #ifndef ACORE_INSTANCE_DATA_H
 #define ACORE_INSTANCE_DATA_H
 
+#include "Common.h"
 #include "CreatureAI.h"
-#include "ObjectMgr.h"
+#include "ObjectGuid.h"
+#include "SharedDefines.h"
 #include "TaskScheduler.h"
-#include "World.h"
-#include "ZoneScript.h"
 #include "WorldStatePackets.h"
+#include "ZoneScript.h"
+#include <functional>
+#include <map>
 #include <set>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
-#define OUT_SAVE_INST_DATA             LOG_DEBUG("scripts.ai", "Saving Instance Data for Instance {} (Map {}, Instance Id {})", instance->GetMapName(), instance->GetId(), instance->GetInstanceId())
-#define OUT_SAVE_INST_DATA_COMPLETE    LOG_DEBUG("scripts.ai", "Saving Instance Data for Instance {} (Map {}, Instance Id {}) completed.", instance->GetMapName(), instance->GetId(), instance->GetInstanceId())
-#define OUT_LOAD_INST_DATA(a)          LOG_DEBUG("scripts.ai", "Loading Instance Data for Instance {} (Map {}, Instance Id {}). Input is '{}'", instance->GetMapName(), instance->GetId(), instance->GetInstanceId(), a)
-#define OUT_LOAD_INST_DATA_COMPLETE    LOG_DEBUG("scripts.ai", "Instance Data Load for Instance {} (Map {}, Instance Id: {}) is complete.", instance->GetMapName(), instance->GetId(), instance->GetInstanceId())
-#define OUT_LOAD_INST_DATA_FAIL        LOG_ERROR("scripts.ai", "Unable to load Instance Data for Instance {} (Map {}, Instance Id: {}).", instance->GetMapName(), instance->GetId(), instance->GetInstanceId())
+// These log from InstanceScript.cpp, so scripts that use them do not need Log.h
+#define OUT_SAVE_INST_DATA             LogSaveInstanceData()
+#define OUT_SAVE_INST_DATA_COMPLETE    LogSaveInstanceDataComplete()
+#define OUT_LOAD_INST_DATA(a)          LogLoadInstanceData(a)
+#define OUT_LOAD_INST_DATA_COMPLETE    LogLoadInstanceDataComplete()
+#define OUT_LOAD_INST_DATA_FAIL        LogLoadInstanceDataFail()
 
 class Map;
 class Unit;
@@ -142,9 +151,9 @@ typedef std::map<ObjectGuid::LowType /*spawnId*/, uint8 /*state*/> ObjectStateMa
 class InstanceScript : public ZoneScript
 {
 public:
-    explicit InstanceScript(Map* map) : instance(map), completedEncounters(0), _teamIdInInstance(TEAM_NEUTRAL) {}
+    explicit InstanceScript(Map* map);
 
-    ~InstanceScript() override {}
+    ~InstanceScript() override;
 
     Map* instance;
 
@@ -246,7 +255,7 @@ public:
     void DoCastSpellOnPlayer(Player* player, uint32 spell, bool includePets /*= false*/, bool includeControlled /*= false*/);
 
     // Return wether server allow two side groups or not
-    bool ServerAllowsTwoSideGroups() { return sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP); }
+    bool ServerAllowsTwoSideGroups();
 
     virtual bool SetBossState(uint32 id, EncounterState state);
     EncounterState GetBossState(uint32 id) const { return id < bosses.size() ? bosses[id].state : TO_BE_DECIDED; }
@@ -275,6 +284,7 @@ public:
     uint32 GetCompletedEncounterMask() const { return completedEncounters; }
 
     void SendEncounterUnit(uint32 type, Unit* unit = nullptr, uint8 param1 = 0, uint8 param2 = 0);
+    void SendEncounterUnits(Player* player);
 
     virtual void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& /*packet*/) { }
 
@@ -308,7 +318,7 @@ public:
     TaskScheduler scheduler;
 protected:
     void SetHeaders(std::string const& dataHeaders);
-    void SetBossNumber(uint32 number) { bosses.resize(number); }
+    void SetBossNumber(uint32 number);
     void SetPersistentDataCount(uint32 number) { persistentData.resize(number); }
     void LoadBossBoundaries(BossBoundaryData const& data);
     void LoadDoorData(DoorData const* data);
@@ -345,6 +355,13 @@ protected:
     void WritePersistentData(std::ostringstream& data);
     virtual void WriteSaveDataMore(std::ostringstream& /*data*/) { }
 
+    // Used by the OUT_SAVE_INST_DATA* and OUT_LOAD_INST_DATA* macros
+    void LogSaveInstanceData() const;
+    void LogSaveInstanceDataComplete() const;
+    void LogLoadInstanceData(std::string_view data) const;
+    void LogLoadInstanceDataComplete() const;
+    void LogLoadInstanceDataFail() const;
+
 private:
     static void LoadObjectData(ObjectData const* creatureData, ObjectInfoMap& objectInfo);
 
@@ -362,6 +379,7 @@ private:
     uint32 completedEncounters; // completed encounter mask, bit indexes are DungeonEncounter.dbc boss numbers, used for packets
     TeamId _teamIdInInstance;
     std::unordered_set<uint32> _activatedAreaTriggers;
+    std::vector<std::pair<ObjectGuid, uint8>> _encounterUnits;
 };
 
 #endif

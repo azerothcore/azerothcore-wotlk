@@ -16,11 +16,12 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "ScriptedCreature.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "sethekk_halls.h"
-#include "SpellMgr.h"
 
 enum Text
 {

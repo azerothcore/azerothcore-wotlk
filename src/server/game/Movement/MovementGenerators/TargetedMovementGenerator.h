@@ -20,10 +20,16 @@
 
 #include "AbstractFollower.h"
 #include "MovementGenerator.h"
+#include "ObjectDefines.h"
 #include "Optional.h"
 #include "PathGenerator.h"
 #include "Timer.h"
 #include "Unit.h"
+
+namespace G3D
+{
+    class Vector3;
+}
 
 enum ChaseMovementMode
 {
@@ -63,6 +69,16 @@ public:
     void DistanceYourself(T* owner, float distance);
     bool DispatchSplineToPosition(T* owner, float x, float y, float z, bool walk, bool cutPath, float maxTarget, bool forceDest, bool target = false);
 private:
+    bool PositionOkay(T* owner, Unit* target, Optional<float> maxDistance, Optional<ChaseAngle> angle,
+        Optional<bool>& withinLOS);
+
+    bool IsMeleeChase() const { return !_range || _range->MaxRange <= CONTACT_DISTANCE; }
+    bool IsTargetInReachFrom(Creature const* owner, G3D::Vector3 const& pos) const;
+    bool IsDeadEnd(Creature const* owner, G3D::Vector3 const& pos) const;
+    bool NeedsOnlyPath(Creature const* owner) const;
+    void SetTargetUnreachable(Creature* owner);
+    void UpdateReachabilityOnArrival(Creature* owner);
+
     TimeTrackerSmall i_leashExtensionTimer;
     std::unique_ptr<PathGenerator> i_path;
     TimeTrackerSmall i_recheckDistance;
@@ -74,6 +90,7 @@ private:
     bool _movingTowards = true;
     bool _mutualChase = true;
     bool _fallbackPositioning = false;
+    bool _firstPath = true;
 
     ChaseMovementMode m_currentMode;
 };
@@ -83,7 +100,9 @@ class FollowMovementGenerator : public MovementGeneratorMedium<T, FollowMovement
 {
 public:
     FollowMovementGenerator(Unit* target, float range, ChaseAngle angle, bool inheritWalkState, bool inheritSpeed)
-        : AbstractFollower(target), i_path(nullptr), i_recheckPredictedDistanceTimer(0), i_recheckPredictedDistance(false), _range(range), _angle(angle), _inheritWalkState(inheritWalkState), _inheritSpeed(inheritSpeed) {}
+        : AbstractFollower(target), i_path(nullptr), i_recheckPredictedDistanceTimer(0),
+          i_recheckPredictedDistance(false), _repathCooldown(0), _range(range), _angle(angle),
+          _inheritWalkState(inheritWalkState), _inheritSpeed(inheritSpeed) {}
     ~FollowMovementGenerator() { }
 
     MovementGeneratorType GetMovementGeneratorType() { return FOLLOW_MOTION_TYPE; }
@@ -109,6 +128,7 @@ private:
     std::unique_ptr<PathGenerator> i_path;
     TimeTrackerSmall i_recheckPredictedDistanceTimer;
     bool i_recheckPredictedDistance;
+    TimeTrackerSmall _repathCooldown;
 
     Optional<Position> _lastTargetPosition;
     Optional<Position> _lastPredictedPosition;

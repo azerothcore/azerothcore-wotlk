@@ -17,6 +17,7 @@
 
 #include "PoolMgr.h"
 #include "Containers.h"
+#include "DatabaseEnv.h"
 #include "Log.h"
 #include "MapMgr.h"
 #include "ObjectMgr.h"
@@ -405,6 +406,9 @@ void PoolGroup<Creature>::Spawn1Object(SpawnedPoolData& spawns, PoolObject* obj)
     {
         Map* map = spawns.GetMap();
 
+        // A pool spawn is a respawn: roll the entry again, grid loaded or not
+        map->RerollSpawnEntry(data, obj->guid);
+
         // Spawn if necessary (loaded grids only)
         // We use spawn coords to spawn
         if (map->IsGridLoaded(data->posX, data->posY))
@@ -427,6 +431,9 @@ void PoolGroup<GameObject>::Spawn1Object(SpawnedPoolData& spawns, PoolObject* ob
     if (GameObjectData const* data = sObjectMgr->GetGameObjectData(obj->guid))
     {
         Map* map = spawns.GetMap();
+
+        // A pool spawn is a respawn: roll the entry again, grid loaded or not
+        map->RerollSpawnEntry(data, obj->guid);
 
         // Spawn if necessary (loaded grids only)
         // We use current coords to unspawn, not spawn coords since creature can have changed grid

@@ -29,6 +29,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "Util.h"
+#include "WorldSession.h"
 
 int32 PetAI::Permissible(Creature const* creature)
 {
@@ -222,7 +223,9 @@ void PetAI::UpdateAI(uint32 diff)
     {
         if (owner && owner->IsPlayer() && me->GetCharmInfo()->GetForcedSpell() && me->GetCharmInfo()->GetForcedTarget())
         {
-            owner->ToPlayer()->GetSession()->HandlePetActionHelper(me, me->GetGUID(), std::abs(me->GetCharmInfo()->GetForcedSpell()), ACT_ENABLED, me->GetCharmInfo()->GetForcedTarget());
+            owner->ToPlayer()->GetSession()->HandlePetActionHelper(me, me->GetGUID(),
+                std::abs(me->GetCharmInfo()->GetForcedSpell()), ACT_ENABLED, me->GetCharmInfo()->GetForcedTarget(),
+                true);
 
             // xinef: if spell was casted properly and we are in passive mode, handle return
             if (!me->GetCharmInfo()->GetForcedSpell() && me->HasReactState(REACT_PASSIVE))
@@ -255,12 +258,29 @@ void PetAI::UpdateAI(uint32 diff)
             if (!spellInfo)
                 continue;
 
-            if (me->GetSpellHistory()->HasGlobalCooldown(spellInfo))
+            if (me->HasSpellHistory() && me->GetSpellHistory()->HasGlobalCooldown(spellInfo))
                 continue;
 
             // check spell cooldown, this should be checked in CheckCast...
-            if (me->GetSpellHistory()->HasCooldown(spellInfo->Id))
+            if (me->HasSpellHistory() && me->GetSpellHistory()->HasCooldown(spellInfo->Id))
                 continue;
+
+            // A spell that waits for the next swing is not cast again, and the others leave the power it needs.
+            // The spell of the last swing stays here until the next update, or until its batch: it has used its power
+            Spell* meleeSpell = me->GetCurrentSpell(CURRENT_MELEE_SPELL);
+            if (meleeSpell && meleeSpell->getState() != SPELL_STATE_FINISHED && !meleeSpell->IsBatched())
+            {
+                if (meleeSpell->GetSpellInfo() == spellInfo)
+                    continue;
+
+                if (meleeSpell->GetSpellInfo()->PowerType == spellInfo->PowerType)
+                {
+                    int32 const cost = spellInfo->CalcPowerCost(me, spellInfo->GetSchoolMask());
+                    int32 const power = int32(me->GetPower(Powers(spellInfo->PowerType)));
+                    if (cost > 0 && power < cost + meleeSpell->GetPowerCost())
+                        continue;
+                }
+            }
 
             if (spellInfo->IsPositive())
             {
@@ -273,8 +293,21 @@ void PetAI::UpdateAI(uint32 diff)
                     }
                 }
 
-                Spell* spell = new Spell(me, spellInfo, TRIGGERED_NONE);
-                spell->LoadScripts(); // xinef: load for CanAutoCast (calling CheckPetCast)
+                // Built for the first target that no aura or pet condition rules out
+                Spell* spell = nullptr;
+                auto canAutoCast = [&](Unit* unit)
+                {
+                    if (!Spell::PreCheckAutoCast(spellInfo, me, unit))
+                        return false;
+
+                    if (!spell)
+                    {
+                        spell = new Spell(me, spellInfo, TRIGGERED_NONE);
+                        spell->LoadScripts(); // xinef: load for CanAutoCast (calling CheckPetCast)
+                    }
+
+                    return spell->CanAutoCast(unit);
+                };
                 bool spellUsed = false;
 
                 // Some spells can target enemy or friendly (DK Ghoul's Leap)
@@ -285,7 +318,7 @@ void PetAI::UpdateAI(uint32 diff)
 
                 if (target)
                 {
-                    if (CanAttack(target) && spell->CanAutoCast(target))
+                    if (CanAttack(target) && canAutoCast(target))
                     {
                         targetSpellStore.emplace_back(target, spell);
                         spellUsed = true;
@@ -311,7 +344,7 @@ void PetAI::UpdateAI(uint32 diff)
                         if (!ally)
                             continue;
 
-                        if (spell->CanAutoCast(ally))
+                        if (canAutoCast(ally))
                         {
                             targetSpellStore.emplace_back(ally, spell);
                             spellUsed = true;
@@ -324,7 +357,8 @@ void PetAI::UpdateAI(uint32 diff)
                 if (!spellUsed)
                     delete spell;
             }
-            else if (me->GetVictim() && CanAttack(me->GetVictim(), spellInfo) && spellInfo->CanBeUsedInCombat())
+            else if (me->GetVictim() && CanAttack(me->GetVictim(), spellInfo) && spellInfo->CanBeUsedInCombat()
+                && Spell::PreCheckAutoCast(spellInfo, me, me->GetVictim()))
             {
                 Spell* spell = new Spell(me, spellInfo, TRIGGERED_NONE);
                 if (spell->CanAutoCast(me->GetVictim()))
@@ -384,15 +418,9 @@ void PetAI::UpdateAllies()
     else if (owner->IsPlayer())
         group = owner->ToPlayer()->GetGroup();
 
-    //only pet and owner/not in group->ok
-    if (m_AllySet.size() == 2 && !group)
-        return;
-    //owner is in group; group members filled in already (no raid -> subgroupcount = whole count)
-    if (group && !group->isRaidGroup() && m_AllySet.size() == (group->GetMembersCount() + 2))
-        return;
-
     m_AllySet.clear();
     m_AllySet.insert(me->GetGUID());
+    m_AllySet.insert(owner->GetGUID());
     if (group)                                              //add group
     {
         for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
@@ -401,14 +429,9 @@ void PetAI::UpdateAllies()
             if (!Target || !Target->IsInMap(owner) || !group->SameSubGroup(owner->ToPlayer(), Target))
                 continue;
 
-            if (Target->GetGUID() == owner->GetGUID())
-                continue;
-
             m_AllySet.insert(Target->GetGUID());
         }
     }
-    else                                                    //remove group
-        m_AllySet.insert(owner->GetGUID());
 }
 
 void PetAI::KilledUnit(Unit* victim)
@@ -632,7 +655,8 @@ void PetAI::DoAttack(Unit* target, bool chase)
     {
         // xinef: properly fix fake combat after pet is sent to attack
         if (Unit* owner = me->GetOwner())
-            owner->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+            if (!owner->IsCreature() || owner->IsControlledByPlayer())
+                owner->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
         me->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
@@ -728,9 +752,13 @@ bool PetAI::CanAttack(Unit* target, SpellInfo const* spellInfo)
     if (me->HasUnitState(UNIT_STATE_LOST_CONTROL))
         return false;
 
-    // xinef: pets of mounted players have stunned flag only, check this also
+    // xinef: charmed npcs of mounted players have stunned flag only, check this also
     if (me->HasUnitFlag(UNIT_FLAG_STUNNED))
         return false;
+
+    if (Pet const* pet = me->ToPet())
+        if (pet->HasActionsDisabled())
+            return false;
 
     // pussywizard: TEMP!
     if (!me->GetCharmInfo())

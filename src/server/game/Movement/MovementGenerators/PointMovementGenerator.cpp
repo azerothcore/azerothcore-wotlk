@@ -22,7 +22,9 @@
 #include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "TemporarySummon.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <limits>
 
 //----- Point Movement Generator

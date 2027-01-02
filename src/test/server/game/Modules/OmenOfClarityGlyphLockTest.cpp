@@ -112,14 +112,14 @@ protected:
             .WillByDefault(ReturnRef(emptyString));
         ON_CALL(*worldMock, GetDefaultDbcLocale())
             .WillByDefault(Return(LOCALE_enUS));
-        ON_CALL(*worldMock, getRate(_))
-            .WillByDefault(Return(1.0f));
         ON_CALL(*worldMock, getBoolConfig(_))
             .WillByDefault(Return(false));
         ON_CALL(*worldMock, getIntConfig(_))
             .WillByDefault(Return(0));
         ON_CALL(*worldMock, getFloatConfig(_))
             .WillByDefault(Return(0.0f));
+        ON_CALL(*worldMock, getFloatConfig(AnyRate()))
+            .WillByDefault(Return(1.0f));
         ON_CALL(*worldMock, GetPlayerSecurityLimit())
             .WillByDefault(Return(SEC_PLAYER));
 

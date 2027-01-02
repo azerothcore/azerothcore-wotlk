@@ -18,8 +18,9 @@
 #ifndef InstancePackets_h__
 #define InstancePackets_h__
 
+#include "DBCEnums.h"
 #include "Packet.h"
-#include "Player.h"
+#include "PlayerDefines.h"
 
 namespace WorldPackets
 {
@@ -116,6 +117,42 @@ namespace WorldPackets
             void Read() override;
 
             uint8 Accept = 0;
+        };
+
+        enum ChangePlayerDifficultyResultType : uint32
+        {
+            DIFFICULTY_CHANGE_RESULT_SET_HEROIC     = 0,
+            DIFFICULTY_CHANGE_RESULT_COOLDOWN       = 1,
+            DIFFICULTY_CHANGE_RESULT_ENCOUNTER      = 3,
+            DIFFICULTY_CHANGE_RESULT_COMBAT         = 4,
+            DIFFICULTY_CHANGE_RESULT_PLAYER_BUSY    = 5,
+            DIFFICULTY_CHANGE_RESULT_START          = 6,
+            DIFFICULTY_CHANGE_RESULT_MAP_DIFFICULTY = 8,
+            DIFFICULTY_CHANGE_RESULT_COMPLETE       = 9
+        };
+
+        class ChangePlayerDifficulty final : public ClientPacket
+        {
+        public:
+            ChangePlayerDifficulty(WorldPacket&& packet)
+                : ClientPacket(CMSG_CHANGEPLAYER_DIFFICULTY, std::move(packet)) {}
+
+            void Read() override;
+
+            uint32 Difficulty = 0;
+        };
+
+        class ChangePlayerDifficultyResult final : public ServerPacket
+        {
+        public:
+            ChangePlayerDifficultyResult() : ServerPacket(SMSG_CHANGEPLAYER_DIFFICULTY_RESULT, 4 + 4) {}
+
+            WorldPacket const* Write() override;
+
+            uint32 Result = 0;
+            uint8 Heroic = 0;
+            uint32 Cooldown = 0;
+            uint32 MapDifficultyId = 0;
         };
     }
 }

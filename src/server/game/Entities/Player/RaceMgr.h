@@ -18,7 +18,7 @@
 #ifndef __ACORE_RACEMGR_H
 #define __ACORE_RACEMGR_H
 
-#include "DatabaseEnv.h"
+#include "Define.h"
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
 #include <map>

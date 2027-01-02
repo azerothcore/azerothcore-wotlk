@@ -21,6 +21,7 @@
 #include "Define.h"
 #include "ObjectGuid.h"
 #include <string>
+#include <vector>
 
 enum SpawnObjectType : uint8
 {
@@ -62,6 +63,28 @@ struct SpawnGroupTemplateData
     SpawnGroupFlags flags;
 };
 
+struct SpawnEntryChoice
+{
+    uint32 entry;
+    float probability; // relative weight
+};
+
+typedef std::vector<SpawnEntryChoice> SpawnEntryList;
+
+struct SpawnGroupEntryLimit
+{
+    uint32 entry;
+    uint32 minCount;
+    uint32 maxCount; // 0 = no limit
+    float chance;    // percent; 0 = picked at equal odds once no chanced entry hit
+};
+
+struct SpawnGroupRollData
+{
+    std::vector<SpawnGroupEntryLimit> entries;
+    bool hasChancedMembers{false}; // some member has a `spawn_group`.`chance`
+};
+
 struct SpawnData
 {
     SpawnObjectType const type;
@@ -76,6 +99,7 @@ struct SpawnData
     uint32 ScriptId{0};
     bool dbData{true};
     uint32 spawnGroupId{0};
+    float spawnGroupChance{0.0f}; // percent, 0 = always
     uint32 poolId{0};
 
 protected:

@@ -100,6 +100,10 @@ namespace Movement
             else
                 moveFlagsForSpeed &= ~MOVEMENTFLAG_WALKING;
 
+            // Sniffed: creatures move at their walk or run speed in water, not swim speed
+            if (unit->IsCreature())
+                moveFlagsForSpeed &= ~MOVEMENTFLAG_SWIMMING;
+
             args.velocity = unit->GetSpeed(SelectSpeedType(moveFlagsForSpeed));
         }
 

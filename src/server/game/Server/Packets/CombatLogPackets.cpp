@@ -43,3 +43,14 @@ WorldPacket const* WorldPackets::CombatLog::SpellBreakLog::Write()
 
     return &_worldPacket;
 }
+
+WorldPacket const* WorldPackets::CombatLog::DestructibleBuildingDamage::Write()
+{
+    _worldPacket.appendPackGUID(Building.GetRawValue());
+    _worldPacket.appendPackGUID(Caster.GetRawValue());
+    _worldPacket.appendPackGUID(Owner.GetRawValue());
+    _worldPacket << int32(Damage);
+    _worldPacket << uint32(SpellId);
+
+    return &_worldPacket;
+}

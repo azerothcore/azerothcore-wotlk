@@ -18,7 +18,6 @@
 #include "WorldSocket.h"
 #include "AccountMgr.h"
 #include "AddonMgr.h"
-#include "Config.h"
 #include "CryptoHash.h"
 #include "CryptoRandom.h"
 #include "DatabaseEnv.h"
@@ -33,33 +32,78 @@
 #include "ServerPktHeader.h"
 #include "TC9Sidecar.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
+#include <algorithm>
 #include <chrono>
 #include <list>
 #include <memory>
+#include <optional>
 #include <zlib.h>
 
 using boost::asio::ip::tcp;
 
 namespace
 {
-    constexpr std::size_t MIN_SERVER_PACKET_HEADER_SIZE = 4;
+    constexpr std::size_t ServerPacketWireSize(std::size_t payloadSize)
+    {
+        return payloadSize + (payloadSize > 0x7FFD ? 5u : 4u);
+    }
+
+    // zlib allocates about 260 KB per stream, so it is kept between packets
+    class DeflateStream
+    {
+    public:
+        DeflateStream() = default;
+        ~DeflateStream() { Discard(); }
+
+        // zlib keeps a pointer back to the z_stream
+        DeflateStream(DeflateStream const&) = delete;
+        DeflateStream& operator=(DeflateStream const&) = delete;
+
+        // Makes the stream ready for a new packet
+        int Prepare(int level)
+        {
+            if (_level == level)
+                return deflateReset(&Stream);
+
+            Discard();
+
+            int z_res = deflateInit(&Stream, level);
+            if (z_res == Z_OK)
+                _level = level;
+
+            return z_res;
+        }
+
+        void Discard()
+        {
+            if (!_level)
+                return;
+
+            deflateEnd(&Stream);
+            _level.reset();
+        }
+
+        z_stream Stream{};
+
+    private:
+        std::optional<int> _level; // set while Stream is initialized
+    };
 }
 
 void compressBuff(void* dst, uint32* dst_size, void* src, int src_size)
 {
-    z_stream c_stream;
-
-    c_stream.zalloc = (alloc_func)0;
-    c_stream.zfree = (free_func)0;
-    c_stream.opaque = (voidpf)0;
+    thread_local DeflateStream stream;
+    z_stream& c_stream = stream.Stream;
 
     // default Z_BEST_SPEED (1)
-    int z_res = deflateInit(&c_stream, sWorld->getIntConfig(CONFIG_COMPRESSION));
+    int z_res = stream.Prepare(sWorld->getIntConfig(CONFIG_COMPRESSION));
     if (z_res != Z_OK)
     {
-        LOG_ERROR("entities.object", "Can't compress update packet (zlib: deflateInit) Error code: {} ({})", z_res, zError(z_res));
+        LOG_ERROR("entities.object", "Can't compress update packet (zlib: deflateInit/deflateReset) Error code: {} ({})", z_res, zError(z_res));
+        stream.Discard();
         *dst_size = 0;
         return;
     }
@@ -73,6 +117,7 @@ void compressBuff(void* dst, uint32* dst_size, void* src, int src_size)
     if (z_res != Z_OK)
     {
         LOG_ERROR("entities.object", "Can't compress update packet (zlib: deflate) Error code: {} ({})", z_res, zError(z_res));
+        stream.Discard();
         *dst_size = 0;
         return;
     }
@@ -80,6 +125,7 @@ void compressBuff(void* dst, uint32* dst_size, void* src, int src_size)
     if (c_stream.avail_in != 0)
     {
         LOG_ERROR("entities.object", "Can't compress update packet (zlib: deflate not greedy)");
+        stream.Discard();
         *dst_size = 0;
         return;
     }
@@ -88,14 +134,7 @@ void compressBuff(void* dst, uint32* dst_size, void* src, int src_size)
     if (z_res != Z_STREAM_END)
     {
         LOG_ERROR("entities.object", "Can't compress update packet (zlib: deflate should report Z_STREAM_END instead {} ({})", z_res, zError(z_res));
-        *dst_size = 0;
-        return;
-    }
-
-    z_res = deflateEnd(&c_stream);
-    if (z_res != Z_OK)
-    {
-        LOG_ERROR("entities.object", "Can't compress update packet (zlib: deflateEnd) Error code: {} ({})", z_res, zError(z_res));
+        stream.Discard();
         *dst_size = 0;
         return;
     }
@@ -184,12 +223,13 @@ bool WorldSocket::Update()
     EncryptableAndCompressiblePacket* queued;
     if (_bufferQueue.Dequeue(queued))
     {
-        // Allocate buffer only when it's needed but not on every Update() call.
-        MessageBuffer buffer(_sendBufferSize);
+        // Allocate lazily after compression/header sizing so each flush buffer matches
+        // what is actually queued (capped at _sendBufferSize for multi-packet batches).
+        MessageBuffer buffer(0);
         std::size_t currentPacketSize;
         do
         {
-            _bufferQueueBytes.fetch_sub(queued->size() + MIN_SERVER_PACKET_HEADER_SIZE, std::memory_order_relaxed);
+            _bufferQueueBytes.fetch_sub(ServerPacketWireSize(queued->size()), std::memory_order_relaxed);
             queued->CompressIfNeeded();
             ServerPktHeader header(queued->size() + 2, queued->GetOpcode());
             if (queued->NeedsEncryption())
@@ -197,38 +237,32 @@ bool WorldSocket::Update()
 
             currentPacketSize = queued->size() + header.getHeaderLength();
 
-            if (buffer.GetRemainingSpace() < currentPacketSize && buffer.GetActiveSize() > 0)
+            if (buffer.GetRemainingSpace() < currentPacketSize)
             {
-                QueuePacket(std::move(buffer));
-                if (IsClosed())
+                if (buffer.GetActiveSize() > 0)
                 {
-                    delete queued;
-                    Cancel();
-                    return false;
+                    QueuePacket(std::move(buffer));
+                    if (IsClosed())
+                    {
+                        delete queued;
+                        Cancel();
+                        return false;
+                    }
                 }
 
-                buffer.Resize(_sendBufferSize);
+                std::size_t const bufferSize = (currentPacketSize > _sendBufferSize)
+                    ? currentPacketSize
+                    : std::min(currentPacketSize + GetBufferQueueBytes(), _sendBufferSize);
+                buffer = MessageBuffer(bufferSize);
             }
 
-            if (buffer.GetRemainingSpace() >= currentPacketSize)
-            {
-                buffer.Write(header.header, header.getHeaderLength());
-                if (!queued->empty())
-                    buffer.Write(queued->contents(), queued->size());
-            }
-            else    // Single packet larger than current buffer size
-            {
-                // Resize buffer to fit current packet
-                buffer.Resize(currentPacketSize);
+            // Grow future buffer cap to current packet size if still below limit
+            if (currentPacketSize > _sendBufferSize && currentPacketSize <= 65536)
+                _sendBufferSize = currentPacketSize;
 
-                // Grow future buffers to current packet size if still below limit
-                if (currentPacketSize <= 65536)
-                    _sendBufferSize = currentPacketSize;
-
-                buffer.Write(header.header, header.getHeaderLength());
-                if (!queued->empty())
-                    buffer.Write(queued->contents(), queued->size());
-            }
+            buffer.Write(header.header, header.getHeaderLength());
+            if (!queued->empty())
+                buffer.Write(queued->contents(), queued->size());
 
             delete queued;
         } while (_bufferQueue.Dequeue(queued));
@@ -572,7 +606,7 @@ void WorldSocket::SendPacket(WorldPacket const& packet)
         return;
 
     // Increment before enqueueing so Update() never subtracts before the packet is accounted for.
-    std::size_t const packetBytes = packet.size() + MIN_SERVER_PACKET_HEADER_SIZE;
+    std::size_t const packetBytes = ServerPacketWireSize(packet.size());
     if (_maxSendQueueBytes > 0)
     {
         std::size_t const prevBufferBytes = _bufferQueueBytes.fetch_add(packetBytes, std::memory_order_relaxed);
@@ -641,8 +675,10 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
 
     AccountInfo account(result->Fetch());
 
+    std::string ipAddress = GetRemoteIpAddress().to_string();
+
     // For hook purposes, we get Remoteaddress at this point.
-    std::string address = sConfigMgr->GetOption<bool>("AllowLoggingIPAddressesInDatabase", true, true) ? GetRemoteIpAddress().to_string() : "0.0.0.0";
+    std::string address = WorldSession::GetLoggableAddress(ipAddress);
 
     LoginDatabasePreparedStatement* stmt = nullptr;
 
@@ -682,7 +718,7 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         if (wardenActive && account.OS != "Win" && account.OS != "OSX")
         {
             SendAuthResponseError(AUTH_REJECT);
-            LOG_ERROR("network", "WorldSocket::HandleAuthSession: Client {} attempted to log in using invalid client OS ({}).", address, account.OS);
+            LOG_ERROR("network", "WorldSocket::HandleAuthSession: Client {} attempted to log in using invalid client OS ({}).", ipAddress, account.OS);
             DelayedCloseSocket();
             return;
         }
@@ -701,21 +737,28 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         if (sha.GetDigest() != authSession->Digest)
         {
             SendAuthResponseError(AUTH_FAILED);
-            LOG_ERROR("network", "WorldSocket::HandleAuthSession: Authentication failed for account: {} ('{}') address: {}", account.Id, authSession->Account, address);
+            LOG_ERROR("network", "WorldSocket::HandleAuthSession: Authentication failed for account: {} ('{}') address: {}", account.Id, authSession->Account, ipAddress);
             DelayedCloseSocket();
             return;
         }
 
-        if (IpLocationRecord const* location = sIPLocation->GetLocationRecord(address))
+        if (IpLocationRecord const* location = sIPLocation->GetLocationRecord(ipAddress))
             _ipCountry = location->CountryCode;
 
-        ///- Re-check ip locking (same check as in auth).
+        ///- Re-check ip locking.
         if (account.IsLockedToIP)
         {
-            if (account.LastIP != address)
+            // Refuse outright without IP logging: admitting the account would replace the IP it is locked to with
+            // the placeholder, and the authserver would then reject every later login
+            bool const ipLoggingEnabled = sWorld->getBoolConfig(CONFIG_ALLOW_LOGGING_IP_ADDRESSES_IN_DATABASE);
+            if (!ipLoggingEnabled || account.LastIP != ipAddress)
             {
                 SendAuthResponseError(AUTH_FAILED);
-                LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Sent Auth Response (Account IP differs. Original IP: {}, new IP: {}).", account.LastIP, address);
+                if (!ipLoggingEnabled)
+                    LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Sent Auth Response (Account is locked to an IP, but AllowLoggingIPAddressesInDatabase is disabled).");
+                else
+                    LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Sent Auth Response (Account IP differs. Original IP: {}, new IP: {}).", account.LastIP, ipAddress);
+
                 // We could log on hook only instead of an additional db log, however action logger is config based. Better keep DB logging as well
                 sScriptMgr->OnFailedAccountLogin(account.Id);
                 DelayedCloseSocket();
@@ -763,14 +806,14 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         SendAuthResponseError(AUTH_REJECT);
         LOG_ERROR("network",
             "WorldSocket::HandleAuthSession: Rejecting account {} ('{}') from {} due to invalid addon info.",
-            account.Id, authSession->Account, address);
+            account.Id, authSession->Account, ipAddress);
         DelayedCloseSocket();
         return;
     }
 
     if (!sToCloud9Sidecar->ClusterModeEnabled())
     {
-        LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Client '{}' authenticated successfully from {}.", authSession->Account, address);
+        LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Client '{}' authenticated successfully from {}.", authSession->Account, ipAddress);
 
         // Update the last_ip in the database as it was successful for login
         stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_LAST_IP);

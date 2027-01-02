@@ -21,6 +21,7 @@
 #include "Chat.h"
 #include "ChatPackets.h"
 #include "Common.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
@@ -34,12 +35,15 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "SocialMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "Unit.h"
 #include "Util.h"
 #include "Warden.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -183,6 +187,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
         return;
     }
 
+    bool racialLangReplaced = false;
     if (lang == LANG_ADDON)
     {
         // LANG_ADDON is only valid for the following message types
@@ -215,34 +220,51 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
             lang = LANG_UNIVERSAL;
         else
         {
-            // send in universal language in two side iteration allowed mode
-            if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_CHAT))
-                lang = LANG_UNIVERSAL;
-            else
+            // two side interaction: the faction languages (Common / Orcish) become universal, any other language
+            // (Taurahe, Darnassian, Gutterspeak, ...) is kept as chosen unless RacialLanguages is disabled
+            bool twoSide = sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_CHAT);
+            switch (type)
             {
-                switch (type)
+                case CHAT_MSG_PARTY:
+                case CHAT_MSG_PARTY_LEADER:
+                case CHAT_MSG_RAID:
+                case CHAT_MSG_RAID_LEADER:
+                case CHAT_MSG_RAID_WARNING:
+                    // allow two side chat at group channel if two side group allowed
+                    twoSide = twoSide || sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP);
+                    break;
+                case CHAT_MSG_GUILD:
+                case CHAT_MSG_OFFICER:
+                    // guild chat is always delivered in the universal language, there is no language to keep
+                    if (twoSide || sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD))
+                        lang = LANG_UNIVERSAL;
+
+                    break;
+                case CHAT_MSG_CHANNEL:
+                    // allow two side chat at chat channels if two side channel allowed, see Channel::Say
+                    twoSide = twoSide || sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_CHANNEL);
+                    break;
+                default:
+                    break;
+            }
+
+            if (twoSide && lang != LANG_UNIVERSAL)
+            {
+                bool factionLang = lang == LANG_COMMON || lang == LANG_ORCISH;
+                if (factionLang || !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES))
                 {
-                    case CHAT_MSG_PARTY:
-                    case CHAT_MSG_PARTY_LEADER:
-                    case CHAT_MSG_RAID:
-                    case CHAT_MSG_RAID_LEADER:
-                    case CHAT_MSG_RAID_WARNING:
-                        // allow two side chat at group channel if two side group allowed
-                        if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP))
-                            lang = LANG_UNIVERSAL;
-                        break;
-                    case CHAT_MSG_GUILD:
-                    case CHAT_MSG_OFFICER:
-                        // allow two side chat at guild channel if two side guild allowed
-                        if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD))
-                            lang = LANG_UNIVERSAL;
-                        break;
+                    racialLangReplaced = !factionLang;
+                    lang = LANG_UNIVERSAL;
                 }
             }
+
             // Overwritten by SPELL_AURA_MOD_LANGUAGE auras (Affects only Say and Yell)
             Unit::AuraEffectList const& ModLangAuras = sender->GetAuraEffectsByType(SPELL_AURA_MOD_LANGUAGE);
             if (!ModLangAuras.empty() && (type == CHAT_MSG_SAY || type == CHAT_MSG_YELL))
+            {
                 lang = ModLangAuras.front()->GetMiscValue();
+                racialLangReplaced = false;
+            }
         }
 
         if (type != CHAT_MSG_AFK && type != CHAT_MSG_DND)
@@ -368,6 +390,17 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
 
     sScriptMgr->OnPlayerBeforeSendChatMessage(_player, type, lang, msg);
 
+    // called right after a message that carries its language is delivered, so it shows below the message: tells
+    // the sender that the language they chose was replaced by the universal one (langDesc still describes it)
+    auto warnRacialLangReplaced = [&]()
+    {
+        if (!racialLangReplaced || !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES_WARNING))
+            return;
+
+        if (SkillLineEntry const* skill = sSkillLineStore.LookupEntry(langDesc->skill_id))
+            ChatHandler(this).PSendSysMessage(LANG_RACIAL_LANGUAGE_UNIVERSAL, skill->name[GetSessionDbcLocale()]);
+    };
+
     switch (type)
     {
         case CHAT_MSG_SAY:
@@ -390,6 +423,9 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                     sender->TextEmote(msg);
                 else if (type == CHAT_MSG_YELL)
                     sender->Yell(msg, Language(lang));
+
+                if (type != CHAT_MSG_EMOTE)
+                    warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_WHISPER:
@@ -417,8 +453,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 }
 
                 // Trial accounts can only whisper players who have them on their friend list, or players who whispered them first.
-                if (sWorld->getBoolConfig(CONFIG_TRIAL_RESTRICTION_CHAT) && IsTrialAccount() && receiver != sender
-                    && !receiver->GetSocial()->HasFriend(sender->GetGUID())
+                if (sWorld->getBoolConfig(CONFIG_TRIAL_RESTRICTION_CHAT) && IsTrialAccount() && lang != LANG_ADDON
+                    && receiver != sender && !receiver->GetSocial()->HasFriend(sender->GetGUID())
                     && !sender->IsInWhisperWhiteList(receiver->GetGUID()))
                 {
                     WorldPacket data;
@@ -440,15 +476,21 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                     return;
                 }
 
-                // If player is a Gamemaster and doesn't accept whisper, we auto-whitelist every player that the Gamemaster is talking to
-                // We also do that if a player is under the required level for whispers.
-                if (receiver->GetLevel() < sWorld->getIntConfig(CONFIG_CHAT_WHISPER_LEVEL_REQ) ||
-                    (HasPermission(rbac::RBAC_PERM_CAN_FILTER_WHISPERS) && !sender->isAcceptWhispers() && !sender->IsInWhisperWhiteList(receiver->GetGUID())))
-                    sender->AddWhisperWhiteList(receiver->GetGUID());
+                // Addon messages are not whispers of the player and allow nobody to whisper back
+                if (lang != LANG_ADDON)
+                {
+                    // If player is a Gamemaster and doesn't accept whisper,
+                    // we auto-whitelist every player that the Gamemaster is talking to
+                    // We also do that if a player is under the required level for whispers.
+                    if (receiver->GetLevel() < sWorld->getIntConfig(CONFIG_CHAT_WHISPER_LEVEL_REQ) ||
+                        (HasPermission(rbac::RBAC_PERM_CAN_FILTER_WHISPERS) && !sender->isAcceptWhispers()
+                         && !sender->IsInWhisperWhiteList(receiver->GetGUID())))
+                        sender->AddWhisperWhiteList(receiver->GetGUID());
 
-                // Allow a trial-account recipient to whisper back without being on the sender's friend list.
-                if (receiver->GetSession()->IsTrialAccount() && !receiver->IsInWhisperWhiteList(sender->GetGUID()))
-                    receiver->AddWhisperWhiteList(sender->GetGUID());
+                    // Allow a trial-account recipient to whisper back without being on the sender's friend list.
+                    if (receiver->GetSession()->IsTrialAccount() && !receiver->IsInWhisperWhiteList(sender->GetGUID()))
+                        receiver->AddWhisperWhiteList(sender->GetGUID());
+                }
 
                 GetPlayer()->Whisper(msg, Language(lang), receiver);
             }
@@ -465,8 +507,10 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                         return;
                 }
 
-                if (type == CHAT_MSG_PARTY_LEADER && !group->IsLeader(sender->GetGUID()))
-                    return;
+                // In a battleground the client goes by the leader of the raid, not by the one of the own party.
+                // It only knows addon messages of the type CHAT_MSG_PARTY.
+                if (lang != LANG_ADDON)
+                    type = group->IsLeader(sender->GetGUID()) ? CHAT_MSG_PARTY_LEADER : CHAT_MSG_PARTY;
 
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
@@ -474,6 +518,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, ChatMsg(type), Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false, group->GetMemberGroup(GetPlayer()->GetGUID()));
+                warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_GUILD:
@@ -488,6 +533,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                         guild->BroadcastToGuild(this, false, msg, lang == LANG_ADDON ? LANG_ADDON : LANG_UNIVERSAL);
                     }
                 }
+                else if (lang != LANG_ADDON)
+                    Guild::SendCommandResult(this, GUILD_COMMAND_GUILD_CHAT, ERR_GUILD_PLAYER_NOT_IN_GUILD);
             }
             break;
         case CHAT_MSG_OFFICER:
@@ -502,6 +549,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                         guild->BroadcastToGuild(this, true, msg, lang == LANG_ADDON ? LANG_ADDON : LANG_UNIVERSAL);
                     }
                 }
+                else if (lang != LANG_ADDON)
+                    Guild::SendCommandResult(this, GUILD_COMMAND_GUILD_CHAT, ERR_GUILD_PLAYER_NOT_IN_GUILD);
             }
             break;
         case CHAT_MSG_RAID:
@@ -521,6 +570,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
+                warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_RAID_LEADER:
@@ -540,6 +590,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID_LEADER, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
+                warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_RAID_WARNING:
@@ -563,6 +614,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID_WARNING, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
+                warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_BATTLEGROUND:
@@ -578,6 +630,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_BATTLEGROUND, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
+                warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_BATTLEGROUND_LEADER:
@@ -593,6 +646,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_BATTLEGROUND_LEADER, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
+                warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_CHANNEL:
@@ -614,6 +668,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                             return;
 
                         chn->Say(sender->GetGUID(), msg.c_str(), lang);
+                        warnRacialLangReplaced();
                     }
                 }
             }
@@ -784,10 +839,14 @@ void WorldSession::HandleTextEmoteOpcode(WorldPacket& recvData)
         case EMOTE_STATE_SLEEP:
         case EMOTE_STATE_SIT:
         case EMOTE_STATE_KNEEL:
+        case EMOTE_STATE_STAND:
         case EMOTE_ONESHOT_NONE:
             break;
         case EMOTE_STATE_DANCE:
-            GetPlayer()->SetUInt32Value(UNIT_NPC_EMOTESTATE, emote_anim);
+        case EMOTE_STATE_COWER:
+            if (!GetPlayer()->HasUnitState(UNIT_STATE_DIED))
+                GetPlayer()->SetEmoteState(Emote(emote_anim));
+
             break;
         default:
             // Only allow text-emotes for "dead" entities (feign death included)

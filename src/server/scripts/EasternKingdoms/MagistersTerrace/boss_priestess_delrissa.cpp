@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "LootStore.h"
 #include "ScriptedCreature.h"
 #include "magisters_terrace.h"
 

@@ -17,17 +17,34 @@
 
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
+#include "DatabaseEnv.h"
 #include "Guild.h"
 #include "GuildMgr.h"
+#include "Item.h"
 #include "Log.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "PetitionMgr.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+
+namespace
+{
+WorldPacket BuildPetitionSignResultPacket(ObjectGuid petitionGuid, ObjectGuid playerGuid, PetitionSigns result)
+{
+    WorldPacket data(SMSG_PETITION_SIGN_RESULTS, 8 + 8 + 4);
+    data << petitionGuid;
+    data << playerGuid;
+    data << uint32(result);
+    return data;
+}
+}
 
 void WorldSession::HandlePetitionBuyOpcode(WorldPacket& recvData)
 {
@@ -142,7 +159,7 @@ void WorldSession::HandlePetitionBuyOpcode(WorldPacket& recvData)
             return;
         }
 
-        if (!ObjectMgr::IsValidCharterName(name))
+        if (!ObjectMgr::IsValidCharterName(name, GetSessionDbLocaleIndex()))
         {
             Guild::SendCommandResult(this, GUILD_COMMAND_CREATE, ERR_GUILD_NAME_INVALID, name);
             return;
@@ -155,7 +172,7 @@ void WorldSession::HandlePetitionBuyOpcode(WorldPacket& recvData)
             SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, name, "", ERR_ARENA_TEAM_NAME_EXISTS_S);
             return;
         }
-        if (!ObjectMgr::IsValidCharterName(name))
+        if (!ObjectMgr::IsValidCharterName(name, GetSessionDbLocaleIndex()))
         {
             SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, name, "", ERR_ARENA_TEAM_NAME_INVALID);
             return;
@@ -360,7 +377,7 @@ void WorldSession::HandlePetitionRenameOpcode(WorldPacket& recvData)
             Guild::SendCommandResult(this, GUILD_COMMAND_CREATE, ERR_GUILD_NAME_EXISTS_S, newName);
             return;
         }
-        if (!ObjectMgr::IsValidCharterName(newName))
+        if (!ObjectMgr::IsValidCharterName(newName, GetSessionDbLocaleIndex()))
         {
             Guild::SendCommandResult(this, GUILD_COMMAND_CREATE, ERR_GUILD_NAME_INVALID, newName);
             return;
@@ -373,7 +390,7 @@ void WorldSession::HandlePetitionRenameOpcode(WorldPacket& recvData)
             SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, newName, "", ERR_ARENA_TEAM_NAME_EXISTS_S);
             return;
         }
-        if (!ObjectMgr::IsValidCharterName(newName))
+        if (!ObjectMgr::IsValidCharterName(newName, GetSessionDbLocaleIndex()))
         {
             SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, newName, "", ERR_ARENA_TEAM_NAME_INVALID);
             return;
@@ -469,7 +486,8 @@ void WorldSession::HandlePetitionSignOpcode(WorldPacket& recvData)
 
         if (_player->GetGuildId())
         {
-            Guild::SendCommandResult(this, GUILD_COMMAND_INVITE, ERR_ALREADY_IN_GUILD_S, _player->GetName());
+            WorldPacket data = BuildPetitionSignResultPacket(petitionGuid, playerGuid, PETITION_SIGN_ALREADY_IN_GUILD);
+            SendPacket(&data);
             return;
         }
         if (_player->GetGuildIdInvited())
@@ -479,9 +497,14 @@ void WorldSession::HandlePetitionSignOpcode(WorldPacket& recvData)
         }
     }
 
-    uint32 signs = signatures->signatureMap.size();
-    if (++signs > type)                                        // client signs maximum
+    // The captain of an arena team does not sign
+    uint32 maxSigns = type == GUILD_CHARTER_TYPE ? type : type - 1;
+    if (signatures->signatureMap.size() >= maxSigns)
+    {
+        WorldPacket data = BuildPetitionSignResultPacket(petitionGuid, playerGuid, PETITION_SIGN_FULL);
+        SendPacket(&data);
         return;
+    }
 
     // Client doesn't allow to sign petition two times by one character, but not check sign by another character from same account
     // not allow sign another player from already sign player account
@@ -498,17 +521,10 @@ void WorldSession::HandlePetitionSignOpcode(WorldPacket& recvData)
 
     if (found)
     {
-        WorldPacket data(SMSG_PETITION_SIGN_RESULTS, (8 + 8 + 4));
-        data << petitionGuid;
-        data << playerGuid;
-        data << (uint32)PETITION_SIGN_ALREADY_SIGNED;
+        WorldPacket data = BuildPetitionSignResultPacket(petitionGuid, playerGuid, PETITION_SIGN_ALREADY_SIGNED);
 
         // close at signer side
         SendPacket(&data);
-
-        // update for owner if online
-        if (Player* owner = ObjectAccessor::FindConnectedPlayer(petition->ownerGuid))
-            owner->SendDirectMessage(&data);
         return;
     }
 
@@ -526,22 +542,19 @@ void WorldSession::HandlePetitionSignOpcode(WorldPacket& recvData)
 
     LOG_DEBUG("network", "PETITION SIGN: {} by player: {} ({}, Account: {})", petitionGuid.ToString(), _player->GetName(), playerGuid.ToString(), GetAccountId());
 
-    WorldPacket data(SMSG_PETITION_SIGN_RESULTS, (8 + 8 + 4));
-    data << petitionGuid;
-    data << playerGuid;
-    data << uint32(PETITION_SIGN_OK);
+    WorldPacket data = BuildPetitionSignResultPacket(petitionGuid, playerGuid, PETITION_SIGN_OK);
 
     // close at signer side
     SendPacket(&data);
 
-    // update signs count on charter, required testing...
-    //Item* item = _player->GetItemByGuid(petitionguid));
-    //if (item)
-    //    item->SetUInt32Value(ITEM_FIELD_ENCHANTMENT_1_1+1, signs);
-
     // update for owner if online
     if (Player* owner = ObjectAccessor::FindConnectedPlayer(petition->ownerGuid))
+    {
+        if (Item* item = owner->GetItemByGuid(petitionGuid))
+            sPetitionMgr->SyncCharterSignatures(item, owner);
+
         owner->SendDirectMessage(&data);
+    }
 }
 
 void WorldSession::HandlePetitionDeclineOpcode(WorldPacket& recvData)
@@ -594,7 +607,7 @@ void WorldSession::HandleOfferPetitionOpcode(WorldPacket& recvData)
         if (player->GetLevel() < sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL))
         {
             // player is too low level to join an arena team
-            SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, player->GetName().c_str(), "", ERR_ARENA_TEAM_TARGET_TOO_LOW_S);
+            SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, "", player->GetName(), ERR_ARENA_TEAM_TARGET_TOO_LOW_S);
             return;
         }
 
@@ -605,13 +618,14 @@ void WorldSession::HandleOfferPetitionOpcode(WorldPacket& recvData)
         if (player->GetArenaTeamId(slot))
         {
             // player is already in an arena team
-            SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, player->GetName().c_str(), "", ERR_ALREADY_IN_ARENA_TEAM_S);
+            SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, "", player->GetName(), ERR_ALREADY_IN_ARENA_TEAM_S);
             return;
         }
 
         if (player->GetArenaTeamIdInvited())
         {
-            SendArenaTeamCommandResult(ERR_ARENA_TEAM_INVITE_SS, "", _player->GetName().c_str(), ERR_ALREADY_INVITED_TO_ARENA_TEAM_S);
+            SendArenaTeamCommandResult(ERR_ARENA_TEAM_INVITE_SS, "", player->GetName(),
+                ERR_ALREADY_INVITED_TO_ARENA_TEAM_S);
             return;
         }
     }
@@ -625,13 +639,13 @@ void WorldSession::HandleOfferPetitionOpcode(WorldPacket& recvData)
 
         if (player->GetGuildId())
         {
-            Guild::SendCommandResult(this, GUILD_COMMAND_INVITE, ERR_ALREADY_IN_GUILD_S, _player->GetName());
+            Guild::SendCommandResult(this, GUILD_COMMAND_INVITE, ERR_ALREADY_IN_GUILD_S, player->GetName());
             return;
         }
 
         if (player->GetGuildIdInvited())
         {
-            Guild::SendCommandResult(this, GUILD_COMMAND_INVITE, ERR_ALREADY_INVITED_TO_GUILD_S, _player->GetName());
+            Guild::SendCommandResult(this, GUILD_COMMAND_INVITE, ERR_ALREADY_INVITED_TO_GUILD_S, player->GetName());
             return;
         }
     }
@@ -680,9 +694,11 @@ void WorldSession::HandleTurnInPetitionOpcode(WorldPacket& recvData)
         return;
     }
 
+    // Creating the guild/arena team erases the owner's petition from PetitionStore, so don't use it afterwards
     ObjectGuid ownerGuid = petition->ownerGuid;
     uint8 type = petition->petitionType;
     std::string name = petition->petitionName;
+    uint32 petitionId = petition->petitionId;
 
     // Only the petition owner can turn in the petition
     if (_player->GetGUID() != ownerGuid)
@@ -814,11 +830,11 @@ void WorldSession::HandleTurnInPetitionOpcode(WorldPacket& recvData)
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PETITION_BY_ID);
-    stmt->SetData(0, petition->petitionId);
+    stmt->SetData(0, petitionId);
     trans->Append(stmt);
 
     stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PETITION_SIGNATURE_BY_ID);
-    stmt->SetData(0, petition->petitionId);
+    stmt->SetData(0, petitionId);
     trans->Append(stmt);
 
     CharacterDatabase.CommitTransaction(trans);
@@ -887,8 +903,8 @@ void WorldSession::SendPetitionShowList(ObjectGuid guid)
         data << CharterEntry;                               // charter entry
         data << CharterDispayID;                            // charter display id
         data << CharterCost;                                // charter cost
-        data << uint32(2);                                  // unknown
-        data << uint32(2);                                  // required signs?
+        data << uint32(1);                                  // charter type (arena)
+        data << uint32(1);                                  // required signs
 
         // For 3v3 default
         CharterEntry = ARENA_TEAM_CHARTER_3v3;
@@ -901,10 +917,10 @@ void WorldSession::SendPetitionShowList(ObjectGuid guid)
         data << CharterEntry;                               // charter entry
         data << CharterDispayID;                            // charter display id
         data << CharterCost;                                // charter cost
-        data << uint32(3);                                  // unknown
-        data << uint32(3);                                  // required signs?
+        data << uint32(1);                                  // charter type (arena)
+        data << uint32(2);                                  // required signs
 
-        // For 3v3 default
+        // For 5v5 default
         CharterEntry = ARENA_TEAM_CHARTER_5v5;
         CharterDispayID = CHARTER_DISPLAY_ID;
         CharterCost = sWorld->getIntConfig(CONFIG_CHARTER_COST_ARENA_5v5);
@@ -915,8 +931,8 @@ void WorldSession::SendPetitionShowList(ObjectGuid guid)
         data << CharterEntry;                               // charter entry
         data << CharterDispayID;                            // charter display id
         data << CharterCost;                                // charter cost
-        data << uint32(5);                                  // unknown
-        data << uint32(5);                                  // required signs?
+        data << uint32(1);                                  // charter type (arena)
+        data << uint32(4);                                  // required signs
     }
 
     SendPacket(&data);

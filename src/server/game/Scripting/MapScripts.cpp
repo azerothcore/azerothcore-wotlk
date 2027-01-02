@@ -17,13 +17,15 @@
 
 #include "CellImpl.h"
 #include "GameTime.h"
+#include "GossipDef.h"
 #include "GridNotifiers.h"
 #include "Map.h"
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
-#include "ScriptMgr.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedCreature.h"
+#include "ScriptMgr.h"
 #include "Transport.h"
 #include "WaypointMgr.h"
 
@@ -92,6 +94,15 @@ void Map::ScriptCommandStart(ScriptInfo const& script, uint32 delay, Object* sou
         ScriptsProcess();
         i_scriptLock = false;
     }
+}
+
+void Map::TriggerEvent(uint32 eventId, WorldObject* invoker, WorldObject* target)
+{
+    if (!eventId)
+        return;
+
+    ScriptsStart(sEventScripts, eventId, invoker, target);
+    sScriptMgr->OnEventTrigger(target, invoker, eventId);
 }
 
 // Helpers for ScriptProcess method.
@@ -486,7 +497,7 @@ void Map::ScriptsProcess()
                 {
                     // Source or target must be Player.
                     if (Player* player = _GetScriptPlayerSourceOrTarget(source, target, step.script))
-                        player->TeleportTo(step.script->TeleportTo.MapID, step.script->TeleportTo.DestX, step.script->TeleportTo.DestY, step.script->TeleportTo.DestZ, step.script->TeleportTo.Orientation);
+                        player->GetMovementMgr().TeleportTo(step.script->TeleportTo.MapID, step.script->TeleportTo.DestX, step.script->TeleportTo.DestY, step.script->TeleportTo.DestZ, step.script->TeleportTo.Orientation);
                 }
                 break;
 

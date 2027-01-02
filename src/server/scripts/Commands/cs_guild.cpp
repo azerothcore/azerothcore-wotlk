@@ -15,10 +15,16 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DatabaseEnv.h"
 #include "Guild.h"
 #include "GuildMgr.h"
+#include "Language.h"
+#include "ObjectMgr.h"
+#include "Player.h"
+#include "QueryResult.h"
 #include "RBAC.h"
 
 using namespace Acore::ChatCommands;
@@ -79,7 +85,7 @@ public:
             return false;
         }
 
-        if (!sObjectMgr->IsValidCharterName(guildName))
+        if (!sObjectMgr->IsValidCharterName(guildName, playerTarget->GetSession()->GetSessionDbLocaleIndex()))
         {
             handler->SendErrorMessage(LANG_BAD_VALUE);
             return false;

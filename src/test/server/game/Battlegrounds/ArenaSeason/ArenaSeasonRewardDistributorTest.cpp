@@ -15,11 +15,13 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "ArenaSeasonRewardsDistributor.h"
 #include "Define.h"
+#include "World.h"
+#include "WorldConfig.h"
+#include "WorldMock.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "ArenaSeasonRewardsDistributor.h"
-#include "WorldMock.h"
 #include <memory>
 
 class MockArenaSeasonTeamRewarder : public ArenaSeasonTeamRewarder

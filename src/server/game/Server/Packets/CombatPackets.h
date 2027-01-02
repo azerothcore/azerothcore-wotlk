@@ -46,6 +46,16 @@ namespace WorldPackets
             ObjectGuid Victim;
             bool NowDead = false;
         };
+
+        class ResetRangedCombatTimer final : public ServerPacket
+        {
+        public:
+            ResetRangedCombatTimer() : ServerPacket(SMSG_RESET_RANGED_COMBAT_TIMER, 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 Timer = 0; // milliseconds
+        };
     }
 }
 

@@ -19,9 +19,11 @@
 #include "DatabaseEnv.h"
 #include "IoContext.h"
 #include "Opcodes.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptDefines/SessionScript.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSocket.h"
@@ -33,7 +35,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <openssl/provider.h>
 
 namespace
 {
@@ -49,23 +50,6 @@ constexpr std::array<uint16, 12> CACHE_QUERY_OPCODES =
 constexpr std::array<uint16, 5> OLD_MAP_OPCODES =
 {
     MSG_MOVE_START_FORWARD, CMSG_CAST_SPELL, CMSG_MESSAGECHAT, CMSG_SET_SELECTION, CMSG_GOSSIP_HELLO
-};
-
-class OpenSSLLegacyProviderGuard
-{
-public:
-    OpenSSLLegacyProviderGuard() : _legacy(OSSL_PROVIDER_try_load(nullptr, "legacy", 1)) { }
-
-    ~OpenSSLLegacyProviderGuard()
-    {
-        if (_legacy)
-            OSSL_PROVIDER_unload(_legacy);
-    }
-
-    [[nodiscard]] bool IsLoaded() const { return _legacy != nullptr; }
-
-private:
-    OSSL_PROVIDER* _legacy;
 };
 
 struct LoopbackPair
@@ -145,7 +129,7 @@ protected:
     {
         TestPlayer* player = CreateTestPlayer();
         player->RemoveFromWorld();
-        player->SetSemaphoreTeleportFar(TELEPORT_START);
+        player->GetMovementMgr().SetSemaphoreTeleportFar(TELEPORT_START);
         return player;
     }
 
@@ -157,7 +141,7 @@ protected:
 
         outPlayer = CreateTestPlayer(10, "FarPortTest");
         outPlayer->RemoveFromWorld();
-        outPlayer->SetSemaphoreTeleportFar(TELEPORT_START);
+        outPlayer->GetMovementMgr().SetSemaphoreTeleportFar(TELEPORT_START);
         outPlayer->SetSession(session.get());
         session->SetPlayer(outPlayer);
         return session;
@@ -194,11 +178,11 @@ TEST_F(FarTeleportSessionTest, CacheQueriesRunNormallyOutsideFarTeleport)
     EXPECT_FALSE(session->ShouldRequeueDuringFarTeleport(CMSG_NAME_QUERY));
 
     // delayed teleport: still in world until the end of its update
-    player->SetSemaphoreTeleportFar(TELEPORT_START);
+    player->GetMovementMgr().SetSemaphoreTeleportFar(TELEPORT_START);
     EXPECT_FALSE(session->ShouldRequeueDuringFarTeleport(CMSG_NAME_QUERY));
 
     // out of world without a far teleport (e.g. still loading at login)
-    player->SetSemaphoreTeleportFar(0);
+    player->GetMovementMgr().SetSemaphoreTeleportFar(0);
     player->RemoveFromWorld();
     EXPECT_FALSE(session->ShouldRequeueDuringFarTeleport(CMSG_NAME_QUERY));
 }
@@ -230,7 +214,7 @@ TEST_F(FarTeleportSessionTest, NoTimeoutWithoutPendingTransfer)
     WorldSession* session = player->GetSession();
 
     // acknowledged
-    player->SetSemaphoreTeleportFar(0);
+    player->GetMovementMgr().SetSemaphoreTeleportFar(0);
     EXPECT_FALSE(session->IsFarTeleportTimedOut(TELEPORT_START + 3600, 60));
 
     WorldSession noPlayer(2, "noplayer", 0, nullptr, SEC_PLAYER, EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0,
@@ -246,17 +230,13 @@ TEST_F(FarTeleportSessionTest, InWorldPlayerNeverTimesOut)
 
     // Still in world with a stale far-teleport semaphore (e.g. rejected delayed-teleport retry)
     ASSERT_TRUE(player->IsInWorld());
-    player->SetSemaphoreTeleportFar(TELEPORT_START);
+    player->GetMovementMgr().SetSemaphoreTeleportFar(TELEPORT_START);
     EXPECT_FALSE(session->IsFarTeleportTimedOut(TELEPORT_START + 3600, 60));
 }
 
 // cppcheck-suppress syntaxError
 TEST_F(FarTeleportSessionTest, DeferredQueriesKeepRecvQueueCountersAndRestoreInOrder)
 {
-    OpenSSLLegacyProviderGuard osslGuard;
-    if (!osslGuard.IsLoaded())
-        GTEST_SKIP() << "OpenSSL legacy provider unavailable";
-
     LoopbackPair pair;
     auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
     TestPlayer* player = nullptr;
@@ -279,7 +259,7 @@ TEST_F(FarTeleportSessionTest, DeferredQueriesKeepRecvQueueCountersAndRestoreInO
     EXPECT_EQ(session->NextQueuedPacket(), nullptr);
 
     // Finish far teleport: next update restores deferred packets to _recvQueue without double-counting
-    player->SetSemaphoreTeleportFar(0);
+    player->GetMovementMgr().SetSemaphoreTeleportFar(0);
     player->AddToWorld();
     EXPECT_TRUE(session->Update(50, updater));
 
@@ -318,10 +298,6 @@ TEST_F(FarTeleportSessionTest, DeferredQueriesKeepRecvQueueCountersAndRestoreInO
 // cppcheck-suppress syntaxError
 TEST_F(FarTeleportSessionTest, DeferredQueriesRespectPerUpdateBudgetWithoutStarvingLaterPackets)
 {
-    OpenSSLLegacyProviderGuard osslGuard;
-    if (!osslGuard.IsLoaded())
-        GTEST_SKIP() << "OpenSSL legacy provider unavailable";
-
     LoopbackPair pair;
     auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
     TestPlayer* player = nullptr;

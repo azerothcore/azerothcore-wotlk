@@ -24,8 +24,11 @@
 #include "LFGMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
+#include "WorldConfig.h"
+#include "WorldSession.h"
 
 namespace lfg
 {
@@ -116,7 +119,7 @@ namespace lfg
                 sLFGMgr->LeaveLfg(player->GetGUID());
                 sLFGMgr->LeaveAllLfgQueues(player->GetGUID(), true);
                 player->RemoveAurasDueToSpell(LFG_SPELL_LUCK_OF_THE_DRAW);
-                player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, 0.0f);
+                player->GetMovementMgr().TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, 0.0f);
                 LOG_DEBUG("lfg", "LFGPlayerScript::OnMapChanged, Player {} ({}) is in LFG dungeon map but does not have a valid group! Teleporting to homebind.",
                     player->GetName(), player->GetGUID().ToString());
                 return;
@@ -134,8 +137,11 @@ namespace lfg
             player->RemoveAurasDueToSpell(LFG_SPELL_LUCK_OF_THE_DRAW);
 
             // Xinef: Destroy group if only one player is left
+            // A battleground or battlefield raid is not the dungeon group: the player may have joined it from
+            // inside the dungeon (e.g. accepting a Wintergrasp invite), with the dungeon group kept as the original
+            // group
             if (Group* group = player->GetGroup())
-                if (group->GetMembersCount() <= 1u)
+                if (!group->isBGGroup() && !group->isBFGroup() && group->GetMembersCount() <= 1u)
                     group->Disband();
         }
     }
@@ -223,6 +229,8 @@ namespace lfg
         sLFGMgr->LeaveLfg(guid);
         sLFGMgr->LeaveAllLfgQueues(guid, true, gguid);
         sLFGMgr->SetGroup(guid, ObjectGuid::Empty);
+        // The group left the queue above and is in its dungeon again, but not this player
+        sLFGMgr->LeaveLfg(guid);
         uint8 players = sLFGMgr->RemovePlayerFromGroup(gguid, guid);
 
         // pussywizard: after all necessary actions handle raid browser
@@ -259,8 +267,8 @@ namespace lfg
             if (player->GetMap()->IsDungeon())            // Teleport player out the dungeon
             {
                 // Xinef: no longer valid sLFGMgr->TeleportPlayer(player, true);
-                if (!player->IsBeingTeleportedFar() && player->GetMapId() == sLFGMgr->GetDungeonMapId(gguid))
-                    player->TeleportToEntryPoint();
+                if (!player->GetMovementMgr().IsBeingTeleportedFar() && player->GetMapId() == sLFGMgr->GetDungeonMapId(gguid))
+                    player->GetMovementMgr().TeleportToEntryPoint();
             }
         }
     }

@@ -19,7 +19,9 @@
 #include "Chat.h"
 #include "CommandScript.h"
 #include "Config.h"
+#include "DatabaseEnv.h"
 #include "Language.h"
+#include "QueryResult.h"
 #include "RBAC.h"
 
 using namespace Acore::ChatCommands;

@@ -6,11 +6,14 @@ Run the linter before claiming a change is done: `python apps/codestyle/codestyl
 
 Hard rules (CI builds with `-Werror` and runs `cppcheck`; the linter checks only some of these):
 
-- Allman braces for multi-line bodies; trivial inline header accessors stay on one line as the header writes them
-  (`bool IsX() const { return _x; }`), even when a review bot suggests expanding them. No braces around single-line
-  statements. `if (x)`, never `if(x)` or `if ( x )`.
+- Allman braces for multi-line bodies. Lambdas may open on the same line (`[&] {`) or their own; don't convert existing
+  ones. Trivial inline header accessors stay on one line as the header writes them (`bool IsX() const { return _x; }`),
+  even when a review bot suggests expanding them. No braces around single-line statements. `if (x)`, never `if(x)` or
+  `if ( x )`.
 - `auto const&` (not `const auto&`); `Type const*` (not `const Type*`). `*`/`&` bind to the type: `Unit* target`,
   `WorldPacket& data`, never `Unit * target` / `WorldPacket &data`.
+- Compiler warning → fix its cause; suggest suppressing it (`/wd`, `#pragma`, `-Wno-*`) only when no code fix is
+  practical, saying why.
 - `{}` format specifiers (`fmt`-style), not `%u`/`%s`.
 - Typed helpers, not raw field or flag access:
   - `IsPlayer()`, `IsCreature()`, `IsItem()`, … not `GetTypeId() == TYPEID_*`.
@@ -30,6 +33,11 @@ Reviewer conventions, not linted; apply them to new or changed code only, never 
 - Include order, across the whole include block (untouched lines too) of every added or touched `.cpp` and `.h`: a
   `.cpp`'s own header first (`"Foo.h"` for `Foo.cpp`), then quoted project headers alphabetically, then library
   headers (`<...>`) alphabetically.
+- Include directly the header of everything the file uses, never relying on another header or the PCH to bring it in
+  (PCH builds hide the gap). Before finishing, match each symbol (macros too) in new or changed code to its include.
+  When you drop an include, do the same in the rest of the file for all it supplied, even transitively; if the file is
+  a header, also check its direct and indirect includers for what they no longer reach. In a header, a type used only
+  by pointer or reference is forward-declared instead.
 - Data members per the [code standards](https://www.azerothcore.org/wiki/cpp-code-standards): public/protected
   `PascalCase` (`CachedScriptId`), private `_camelCase` (`_accountId`), never `m_`. This covers members of declarations
   you move or re-declare (e.g. a class moved from a `.cpp` into a header); don't rename untouched `m_` members.

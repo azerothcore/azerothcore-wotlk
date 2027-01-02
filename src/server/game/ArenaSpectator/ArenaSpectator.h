@@ -26,9 +26,15 @@
 #include "StringFormat.h"
 
 class Aura;
+class Battleground;
 class Player;
 class Map;
 class WorldPacket;
+
+namespace WorldPackets::Commentator
+{
+    struct InstanceKey;
+}
 
 #define SPECTATOR_ADDON_VERSION 27
 #define SPECTATOR_BUFFER_LEN 150
@@ -108,10 +114,23 @@ namespace ArenaSpectator
     }
 
     AC_GAME_API bool HandleSpectatorSpectateCommand(ChatHandler* handler, std::string const& name);
+    // Teleports the handler's player into spectate's arena as a spectator, with the checks of .spect spectate.
+    AC_GAME_API bool SpectatePlayer(ChatHandler* handler, Player* spectate);
     AC_GAME_API bool HandleSpectatorWatchCommand(ChatHandler* handler, std::string const& name);
     AC_GAME_API void CreatePacket(WorldPacket& data, std::string const& message);
     AC_GAME_API void HandleResetCommand(Player* player);
     AC_GAME_API bool ShouldSendAura(Aura* aura, uint8 effMask, ObjectGuid targetGUID, bool remove);
+
+    // Client arena commentator mode (Arena.Commentator.Enable)
+    AC_GAME_API void SetCommentatorMode(Player* player, bool on, bool uber = false);
+    // Sends SMSG_COMMENTATOR_STATE_CHANGED when the updated player flags were already sent (e.g. on map change).
+    AC_GAME_API void SendCommentatorStateChanged(Player* player, bool enabled);
+    // Arena in WAIT_JOIN or IN_PROGRESS matching the commentator map and key, or nullptr.
+    AC_GAME_API Battleground* FindCommentatorArena(uint32 mapId, WorldPackets::Commentator::InstanceKey const& key);
+    // Lists the running arenas; the client selects current (may be nullptr).
+    AC_GAME_API void SendCommentatorMapInfo(Player* player, Battleground const* current);
+    // Needs a previous SendCommentatorMapInfo listing bg: the client drops the roster of an unknown arena.
+    AC_GAME_API void SendCommentatorPlayerInfo(Player* player, Battleground const* bg);
 }
 
 #endif
