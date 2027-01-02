@@ -2456,6 +2456,8 @@ bool Guild::AddMember(ObjectGuid guid, uint8 rankId)
     _LogEvent(GUILD_EVENT_LOG_JOIN_GUILD, guid);
     _BroadcastEvent(GE_JOINED, guid, name);
 
+    sCalendarMgr->RemovePlayerPendingGuildInvites(guid, m_id);
+
     // Call scripts if member was succesfully added (and stored to database)
     sScriptMgr->OnGuildAddMember(this, player, rankId);
 

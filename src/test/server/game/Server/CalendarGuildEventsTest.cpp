@@ -116,6 +116,7 @@ public:
             case SMSG_CALENDAR_EVENT_INVITE_REMOVED:
             case SMSG_CALENDAR_EVENT_INVITE_ALERT:
             case SMSG_CALENDAR_EVENT_INVITE_REMOVED_ALERT:
+            case SMSG_CALENDAR_EVENT_INVITE_STATUS_ALERT:
             case SMSG_CALENDAR_CLEAR_PENDING_ACTION:
             case SMSG_CALENDAR_COMMAND_RESULT:
                 Sent.push_back(CapturedCalendarPacket{ session, packet });
@@ -519,8 +520,9 @@ TEST_F(CalendarGuildEventsTest, GuildEventCreationAlertMarksOtherMembersNotSigne
     ASSERT_EQ(leaderAlerts.size(), 1u);
     ParsedInviteAlert leaderAlert = ParseInviteAlert(leaderAlerts[0]);
     EXPECT_NE(leaderAlert.InviteId, 0u);
-    EXPECT_EQ(leaderAlert.Status, CALENDAR_STATUS_CONFIRMED);
+    EXPECT_EQ(leaderAlert.Status, CALENDAR_STATUS_SIGNED_UP);
     EXPECT_EQ(leaderAlert.Rank, CALENDAR_RANK_OWNER);
+    EXPECT_EQ(PacketsFor(Leader, SMSG_CALENDAR_EVENT_INVITE_STATUS_ALERT).size(), 1u);
 
     auto memberAlerts = PacketsFor(Member, SMSG_CALENDAR_EVENT_INVITE_ALERT);
     ASSERT_EQ(memberAlerts.size(), 1u);
@@ -716,9 +718,10 @@ TEST_F(CalendarGuildEventsTest, CopyGuildAnnouncementAndGuildEventAlertGuildAndR
     ASSERT_EQ(leaderGuildAlerts.size(), 1u);
     ParsedInviteAlert leaderAlert = ParseInviteAlert(leaderGuildAlerts[0]);
     EXPECT_EQ(leaderAlert.InviteId, copiedOldCreator->GetInviteId());
-    EXPECT_EQ(leaderAlert.Status, CALENDAR_STATUS_CONFIRMED);
+    EXPECT_EQ(leaderAlert.Status, CALENDAR_STATUS_SIGNED_UP);
     EXPECT_EQ(leaderAlert.Rank, CALENDAR_RANK_PLAYER);
     EXPECT_EQ(leaderAlert.Sender, Officer->GetGUID());
+    EXPECT_EQ(PacketsFor(Leader, SMSG_CALENDAR_EVENT_INVITE_STATUS_ALERT).size(), 1u);
 
     auto unsignedAlerts = PacketsFor(unsignedMember, SMSG_CALENDAR_EVENT_INVITE_ALERT);
     ASSERT_EQ(unsignedAlerts.size(), 1u);

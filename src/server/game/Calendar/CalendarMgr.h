@@ -342,6 +342,7 @@ public:
 
     void RemoveAllPlayerEventsAndInvites(ObjectGuid guid);
     void RemovePlayerGuildEventsAndSignups(ObjectGuid guid, uint32 guildId);
+    void RemovePlayerPendingGuildInvites(ObjectGuid guid, uint32 guildId);
 
     void SendCalendarEvent(ObjectGuid guid, CalendarEvent const& calendarEvent, CalendarSendEventType sendType);
     void SendCalendarEventInvite(CalendarInvite const& invite);
