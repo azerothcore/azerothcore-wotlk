@@ -208,6 +208,7 @@ public:
 
     void HandlePlayerEnterZone(Player* player, uint32 zone) override;
     void HandlePlayerLeaveZone(Player* player, uint32 zone) override;
+    void HandlePlayerResurrects(Player* player, uint32 zone) override;
 
     bool Update(uint32 diff) override;
 
@@ -224,6 +225,8 @@ public:
     void SetHordeTowersControlled(uint32 count);
 
 private:
+    void ApplyZoneBuff(Player* player) const;
+
     OPvPCapturePointZM_Graveyard* m_Graveyard;
 
     uint32 m_AllianceTowersControlled;

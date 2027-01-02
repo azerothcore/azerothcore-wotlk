@@ -47,6 +47,7 @@ Copied events should probably have a new owner
 #include "Log.h"
 #include "MiscPackets.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "SocialMgr.h"
@@ -1002,7 +1003,18 @@ void WorldSession::HandleCalendarComplain(WorldPackets::Calendar::CalendarCompla
         CharacterDatabase.Execute(stmt);
     }
 
-    // The client waits for this before it takes any other calendar action
+    // Remove only the reporting player's own invite from someone else's personal event
+    ObjectGuid guid = _player->GetGUID();
+    if (CalendarEvent const* calendarEvent = sCalendarMgr->GetEvent(packet.EventId))
+    {
+        CalendarInvite const* invite = sCalendarMgr->GetEventInvite(packet.EventId, packet.InviteId);
+        if (invite && !calendarEvent->IsGuildEvent() && !calendarEvent->IsGuildAnnouncement() &&
+            invite->GetInviteeGUID() == guid && calendarEvent->GetCreatorGUID() != guid &&
+            invite->GetRank() != CALENDAR_RANK_OWNER)
+            sCalendarMgr->RemoveInvite(packet.InviteId, packet.EventId, ObjectGuid::Empty);
+    }
+
+    // The client waits for this before it takes any other calendar action, no remover above: that answers too
     WorldPackets::Misc::ComplainResult result;
     result.Result = WorldPackets::Misc::COMPLAIN_RESULT_CALENDAR;
     SendPacket(result.Write());

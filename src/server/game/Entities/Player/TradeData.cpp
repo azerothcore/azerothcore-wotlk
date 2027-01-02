@@ -18,6 +18,7 @@
 #include "TradeData.h"
 #include "Item.h"
 #include "Player.h"
+#include "SharedDefines.h"
 #include "WorldSession.h"
 
 TradeData* TradeData::GetTraderData() const
@@ -55,18 +56,20 @@ Item* TradeData::GetSpellCastItem() const
 
 void TradeData::SetItem(TradeSlots slot, Item* item)
 {
-    ObjectGuid itemGuid = item ? item->GetGUID() : ObjectGuid::Empty;
-
-    if (m_items[slot] == itemGuid)
-        return;
-
+    ObjectGuid const itemGuid = item ? item->GetGUID() : ObjectGuid::Empty;
+    bool const slotChanged = m_items[slot] != itemGuid;
     m_items[slot] = itemGuid;
 
-    SetAccepted(false);
-    GetTraderData()->SetAccepted(false);
+    // The client resets acceptance on the offer update; no status message is needed.
+    ClearAccepted();
+    GetTraderData()->ClearAccepted();
 
     ++_serverStateIndex;
-    Update();
+    Update(true);
+    Update(false);
+
+    if (!slotChanged)
+        return;
 
     // need remove possible trader spell applied to changed item
     if (slot == TRADE_SLOT_NONTRADED)
@@ -86,8 +89,8 @@ void TradeData::SetSpell(uint32 spell_id, Item* castItem /*= nullptr*/)
     m_spell = spell_id;
     m_spellCastItem = itemGuid;
 
-    SetAccepted(false);
-    GetTraderData()->SetAccepted(false);
+    ClearAccepted();
+    GetTraderData()->ClearAccepted();
 
     ++_serverStateIndex;
     Update(true);                                           // send spell info to item owner
@@ -96,9 +99,6 @@ void TradeData::SetSpell(uint32 spell_id, Item* castItem /*= nullptr*/)
 
 void TradeData::SetMoney(uint32 money)
 {
-    if (_money == money)
-        return;
-
     if (!_player->HasEnoughMoney(money))
     {
         TradeStatusInfo info;
@@ -111,11 +111,12 @@ void TradeData::SetMoney(uint32 money)
 
     _money = money;
 
-    SetAccepted(false);
-    GetTraderData()->SetAccepted(false);
+    ClearAccepted();
+    GetTraderData()->ClearAccepted();
 
     ++_serverStateIndex;
     Update(true);
+    Update(false);
 }
 
 void TradeData::Update(bool forTarget /*= true*/)
@@ -133,7 +134,7 @@ void TradeData::SetAccepted(bool state, bool forTrader /*= false*/)
     if (!state)
     {
         TradeStatusInfo info;
-        info.Status = TRADE_STATUS_BACK_TO_TRADE;
+        info.Status = forTrader ? TRADE_STATUS_TRADE_REJECTED : TRADE_STATUS_BACK_TO_TRADE;
         if (forTrader)
             _trader->GetSession()->SendTradeStatus(info);
         else
