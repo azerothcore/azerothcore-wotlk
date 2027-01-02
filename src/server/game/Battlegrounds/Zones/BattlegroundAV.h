@@ -1280,6 +1280,23 @@ BG_AV_PatrolInfo const BG_AV_Patrols[] =
     { 114, 1428401 }  // Stormpike Battleguard, Dun Baldar entrance
 };
 
+struct BG_AV_PatrolCompanionInfo
+{
+    uint16 StaticPlace; // index in BG_AV_StaticCreaturePos
+    uint16 LeaderPlace; // index of the patrolling guard that it follows
+};
+
+BG_AV_PatrolCompanionInfo const BG_AV_PatrolCompanions[] =
+{
+    { 75,  68 },  // Stormpike Guardsman, road to the bridge
+    { 73,  71 },  // Stormpike Guardsman, Stonehearth road
+    { 79,  76 },  // Stormpike Guardsman, Dun Baldar slope
+    { 105, 63 },  // Frostwolf Bloodhound, Frostwolf Village
+    { 106, 63 },  // Frostwolf Bloodhound, Frostwolf Village
+    { 111, 114 }, // Stormpike Owl, Dun Baldar entrance
+    { 112, 114 }  // Stormpike Owl, Dun Baldar entrance
+};
+
 const uint32 BG_AV_CreatureInfo[AV_NPC_INFO_MAX] =
 {
     12050, // Stormpike Defender
@@ -1860,6 +1877,7 @@ private:
 
     /*general */
     Creature* AddAVCreature(uint16 cinfoid, uint16 type);
+    void UpdatePatrols();
 
     /*variables */
     int32 m_Team_Scores[2] {};
