@@ -86,7 +86,7 @@ enum EnchantmentSlot : uint8;
 enum EncounterCreditType : uint8;
 enum EncounterState : uint8;
 enum InventoryResult : uint8;
-enum MailCheckMask : uint8;
+enum MailCheckMask : uint32;
 enum PetType : uint8;
 enum RollVote : uint8;
 enum ShutdownExitCode : uint8;

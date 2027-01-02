@@ -296,6 +296,12 @@ void CalendarMgr::RemoveInvite(uint64 inviteId, uint64 eventId, ObjectGuid remov
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CALENDAR_INVITE);
     stmt->SetData(0, (*itr)->GetInviteId());
     trans->Append(stmt);
+
+    if (remover && (*itr)->GetInviteeGUID() != remover)
+        MailDraft(calendarEvent->BuildCalendarMailSubject(remover), calendarEvent->BuildCalendarMailBody())
+            .SendMailTo(trans, MailReceiver((*itr)->GetInviteeGUID().GetCounter()), calendarEvent,
+                MailCheckMask(MAIL_CHECK_MASK_COPIED | MAIL_CHECK_MASK_CALENDAR_INVITE));
+
     CharacterDatabase.CommitTransaction(trans);
 
     if (!IsEventGuildMember(*calendarEvent, (*itr)->GetInviteeGUID()))
@@ -305,11 +311,6 @@ void CalendarMgr::RemoveInvite(uint64 inviteId, uint64 eventId, ObjectGuid remov
 
     if (remover)
         SendCalendarClearPendingAction(remover);
-
-    // we need to find out how to use CALENDAR_INVITE_REMOVED_MAIL_SUBJECT to force client to display different mail
-    //if ((*itr)->GetInviteeGUID() != remover)
-    //    MailDraft(calendarEvent->BuildCalendarMailSubject(remover), calendarEvent->BuildCalendarMailBody())
-    //        .SendMailTo(trans, MailReceiver((*itr)->GetInvitee()), calendarEvent, MAIL_CHECK_MASK_COPIED);
 
     delete *itr;
     _invites[eventId].erase(itr);

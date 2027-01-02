@@ -1,0 +1,3 @@
+--
+ALTER TABLE `mail`
+    MODIFY COLUMN `checked` INT UNSIGNED NOT NULL DEFAULT '0';
