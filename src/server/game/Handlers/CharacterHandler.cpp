@@ -1381,6 +1381,8 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
             pCurrChar->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_CAN_FLY);
     }
 
+    pCurrChar->GetMovementMgr().ClearStaleMovementFlags();
+
     pCurrChar->SendInitialPacketsBeforeAddToMap();
 
     // The player gets a fresh list of all objects on the next visibility update. Cleared before SendInitSelf, which

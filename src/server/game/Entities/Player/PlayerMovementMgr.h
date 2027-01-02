@@ -109,6 +109,7 @@ public:
     void SetPendingCanFlyResync(bool enable) { _pendingCanFlyResync = enable; }
     void ClearPendingCanFlyResync() { _pendingCanFlyResync.reset(); }
     void ResyncCanFlyToClient();
+    void ClearStaleMovementFlags();
 
     static constexpr uint32 ROOT_ACK_GRACE_MS = 1000;
     static constexpr uint32 ROOT_LANDING_GRACE_MS = 5000;
