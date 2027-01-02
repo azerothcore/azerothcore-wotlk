@@ -1374,6 +1374,7 @@ public:
         uint32 itemLimitCategory = 0, uint8 bagSlot = INVENTORY_SLOT_BAG_0);
     void SendBuyError(BuyResult msg, Creature* creature, uint32 item, uint32 param);
     void SendSellError(SellResult msg, Creature* creature, ObjectGuid guid, uint32 param);
+    void SendSellError(SellResult msg, ObjectGuid vendorGuid, ObjectGuid guid, uint32 param = 0);
     void AddWeaponProficiency(uint32 newflag) { m_WeaponProficiency |= newflag; }
     void AddArmorProficiency(uint32 newflag) { m_ArmorProficiency |= newflag; }
     [[nodiscard]] uint32 GetWeaponProficiency() const { return m_WeaponProficiency; }
@@ -1444,6 +1445,7 @@ public:
 
     void PrepareQuestMenu(ObjectGuid guid);
     void SendPreparedQuest(ObjectGuid guid);
+    void SendQuestGiverQuestWindow(Quest const* quest, ObjectGuid guid, bool autoLaunched);
     [[nodiscard]] bool IsActiveQuest(uint32 quest_id) const;
     Quest const* GetNextQuest(ObjectGuid guid, Quest const* quest);
     bool CanSeeStartQuest(Quest const* quest);

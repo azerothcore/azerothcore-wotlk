@@ -25,6 +25,7 @@
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
 #include "AuctionHouseMgr.h"
+#include "Bag.h"
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
 #include "BattlefieldWG.h"
@@ -47,6 +48,7 @@
 #include "Corpse.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "CreatureData.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
@@ -111,6 +113,7 @@
 #include "Trainer.h"
 #include "Transport.h"
 #include "Unit.h"
+#include "UnitDefines.h"
 #include "UpdateData.h"
 #include "UpdateFields.h"
 #include "Util.h"
@@ -4474,10 +4477,12 @@ void Player::KillPlayer()
     // and the client would never offer to release the spirit
     ExitVehicle();
 
-    if (IsFlying() && !GetTransport())
-        GetMotionMaster()->MoveFall();
-
+    // Send the root before the fall, a root sent afterwards ends the fall
+    bool const shouldFall = IsFlying() && !GetTransport();
     SendMoveRoot(true);
+
+    if (shouldFall)
+        GetMotionMaster()->MoveFall();
 
     StopMirrorTimers();                                     //disable timers(bars)
 
@@ -11125,9 +11130,15 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     // cheating attempt
     if (count < 1) count = 1;
 
-    // cheating attempt
-    if (slot > MAX_BAG_SIZE && slot != NULL_SLOT)
-        return false;
+    // Backpack slots 15-16 and keyring slots sit above MAX_BAG_SIZE (36).
+    if (slot != NULL_SLOT)
+    {
+        bool const validSlot = bag == INVENTORY_SLOT_BAG_0
+            ? (slot < INVENTORY_SLOT_ITEM_END || (slot >= KEYRING_SLOT_START && slot < KEYRING_SLOT_END))
+            : (slot < MAX_BAG_SIZE);
+        if (!validSlot)
+            return false;
+    }
 
     if (!IsAlive())
         return false;
@@ -11135,13 +11146,13 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(item);
     if (!pProto)
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, nullptr, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, nullptr, vendorslot + 1, 0);
         return false;
     }
 
     if (!(pProto->AllowableClass & getClassMask()) && pProto->Bonding == BIND_WHEN_PICKED_UP && !IsGameMaster())
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, nullptr, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, nullptr, vendorslot + 1, 0);
         return false;
     }
 
@@ -11154,7 +11165,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     if (!creature)
     {
         LOG_DEBUG("network", "WORLD: BuyItemFromVendor - Unit ({}) not found or you can't interact with him.", vendorguid.ToString());
-        SendBuyError(BUY_ERR_DISTANCE_TOO_FAR, nullptr, item, 0);
+        SendBuyError(BUY_ERR_DISTANCE_TOO_FAR, nullptr, vendorslot + 1, 0);
         return false;
     }
 
@@ -11162,7 +11173,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     if (!sConditionMgr->IsObjectMeetToConditions(this, creature, conditions))
     {
         //LOG_DEBUG("condition", "BuyItemFromVendor: conditions not met for creature entry {} item {}", creature->GetEntry(), item);
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, vendorslot + 1, 0);
         return false;
     }
 
@@ -11173,13 +11184,13 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
         vendorEntry ? sObjectMgr->GetNpcVendorItemList(vendorEntry) : creature->GetVendorItems();
     if (!vItems || vItems->Empty())
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, vendorslot + 1, 0);
         return false;
     }
 
     if (vendorslot >= vItems->GetItemCount())
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, vendorslot + 1, 0);
         return false;
     }
 
@@ -11187,30 +11198,33 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     // store diff item (cheating)
     if (!crItem || crItem->item != item)
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, vendorslot + 1, 0);
         return false;
     }
 
     // Refundable one-per-slot items must be bought one at a time because StoreNewItem only returns the last copy.
     if (IsRefundableVendorItem(pProto, crItem) && uint64(pProto->BuyCount) * count > 1)
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, vendorslot + 1, 0);
         return false;
     }
 
     // check current item amount if it limited
     if (crItem->maxcount != 0)
     {
-        if (creature->GetVendorItemCurrentCount(crItem) < pProto->BuyCount * count)
+        uint32 const currentCount = creature->GetVendorItemCurrentCount(crItem);
+        if (currentCount < pProto->BuyCount * count)
         {
-            SendBuyError(BUY_ERR_ITEM_ALREADY_SOLD, creature, item, 0);
+            // Use ALREADY_SOLD only at zero stock so partial stock stays shown.
+            BuyResult const err = currentCount ? BUY_ERR_ITEM_SOLD_OUT : BUY_ERR_ITEM_ALREADY_SOLD;
+            SendBuyError(err, creature, vendorslot + 1, 0);
             return false;
         }
     }
 
     if (pProto->RequiredReputationFaction && (uint32(GetReputationRank(pProto->RequiredReputationFaction)) < pProto->RequiredReputationRank))
     {
-        SendBuyError(BUY_ERR_REPUTATION_REQUIRE, creature, item, 0);
+        SendBuyError(BUY_ERR_REPUTATION_REQUIRE, creature, vendorslot + 1, 0);
         return false;
     }
 
@@ -11271,7 +11285,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
 
         if (!HasEnoughMoney(price))
         {
-            SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, creature, item, 0);
+            SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, creature, vendorslot + 1, 0);
             return false;
         }
     }
@@ -11774,10 +11788,35 @@ void Player::UpdateGroupVisibility()
 {
     UpdateObjectVisibility();
 
+    auto markGroupSpellClick = [](WorldObject* worldObject)
+    {
+        Creature* creature = worldObject->ToCreature();
+        if (!creature || !creature->HasNpcFlag(UNIT_NPC_FLAG_SPELLCLICK))
+            return;
+
+        SpellClickInfoMapBounds clickPair = sObjectMgr->GetSpellClickInfoMapBounds(creature->GetEntry());
+        for (auto itr = clickPair.first; itr != clickPair.second; ++itr)
+        {
+            if (itr->second.userType == SPELL_CLICK_USER_PARTY || itr->second.userType == SPELL_CLICK_USER_RAID)
+            {
+                creature->ForceValuesUpdateAtIndex(UNIT_NPC_FLAGS);
+                return;
+            }
+        }
+    };
+
+    if (IsInWorld())
+        DoForAllVisibleWorldObjects(markGroupSpellClick);
+
     // Group members see each other's pets and summons through stealth and invisibility
     for (Unit* controlled : m_Controlled)
-        if (controlled->IsInWorld())
-            controlled->UpdateObjectVisibility();
+    {
+        if (!controlled->IsInWorld())
+            continue;
+
+        markGroupSpellClick(controlled);
+        controlled->UpdateObjectVisibility();
+    }
 }
 
 void Player::SendInitialPacketsBeforeAddToMap()
@@ -13369,12 +13408,28 @@ void Player::SetMover(Unit* target)
         LOG_INFO("misc", "Player::SetMover (B1) - {}, {}, {}, {}, {}, {}, {}, {}", GetGUID().ToString(), GetMapId(), GetInstanceId(), FindMap()->GetId(), IsInWorld() ? 1 : 0, IsDuringRemoveFromWorld() ? 1 : 0, _movementMgr->IsBeingTeleported() ? 1 : 0, isBeingLoaded() ? 1 : 0);
         LOG_INFO("misc", "Player::SetMover (B2) - {}, {}, {}, {}, {}, {}, {}, {}", target->GetGUID().ToString(), target->GetMapId(), target->GetInstanceId(), target->FindMap()->GetId(), target->IsInWorld() ? 1 : 0, target->IsDuringRemoveFromWorld() ? 1 : 0, (target->ToPlayer() && target->ToPlayer()->GetMovementMgr().IsBeingTeleported() ? 1 : 0), target->isBeingLoaded() ? 1 : 0);
     }
+    Unit* oldMover = m_mover;
     m_mover->m_movedByPlayer = nullptr;
-    if (m_mover->IsCreature())
-        m_mover->GetMotionMaster()->Initialize();
-
     m_mover = target;
     m_mover->m_movedByPlayer = this;
+
+    if (oldMover != target)
+    {
+        bool const hadPendingRoot = _movementMgr->ClearPendingControlledRoot(oldMover->GetGUID());
+        if (Creature* oldCreature = oldMover->ToCreature())
+        {
+            if (oldCreature->IsInWorld() && !oldCreature->IsDuringRemoveFromWorld())
+            {
+                bool const rooted = oldCreature->IsImmobilizedState() ||
+                    (oldCreature->GetCreatureTemplate() && oldCreature->GetMovementTemplate().IsRooted());
+                if (rooted ? !oldCreature->HasUnitMovementFlag(MOVEMENTFLAG_ROOT) : hadPendingRoot)
+                    oldCreature->SendMoveRoot(rooted);
+            }
+
+            oldCreature->GetMotionMaster()->Initialize();
+        }
+    }
+
     if (m_mover->IsCreature())
         m_mover->GetMotionMaster()->Initialize();
 }
