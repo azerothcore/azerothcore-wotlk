@@ -111,7 +111,7 @@ public:
 
     ///// @todo RENAME THIS!!!!!
     bool isCanInteractWithBattleMaster(Player* player, bool msg) const;
-    bool CanResetTalents(Player* player) const;
+    bool CanResetTalents(Player* player, bool pet = false) const;
     bool CanCreatureAttack(Unit const* victim, bool skipDistCheck = false) const;
     bool IsImmunedToSpell(SpellInfo const* spellInfo, Spell const* spell = nullptr) override;
 
