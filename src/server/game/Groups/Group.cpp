@@ -24,6 +24,7 @@
 #include "ByteBuffer.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "DBCStructure.h"
 #include "GameTime.h"
 #include "GroupMgr.h"
@@ -38,8 +39,11 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Optional.h"
 #include "Player.h"
+#include "PlayerDefines.h"
 #include "PlayerMovementMgr.h"
+#include "Position.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "TC9Sidecar.h"
@@ -2742,8 +2746,25 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
     {
         case INSTANCE_RESET_ALL:
             {
-                if (leader->GetDifficulty(false) != DUNGEON_DIFFICULTY_NORMAL)
-                    break;
+                // A member who is offline or on the way into an instance keeps all of them from being reset
+                Optional<InstanceResetFailureReason> memberFailure;
+                for (MemberSlot const& slot : m_memberSlots)
+                {
+                    Player const* member = ObjectAccessor::FindConnectedPlayer(slot.guid);
+                    if (!member)
+                    {
+                        memberFailure = INSTANCE_RESET_FAILED_OFFLINE;
+                        break;
+                    }
+
+                    if (!member->GetMovementMgr().IsBeingTeleportedFar())
+                        continue;
+
+                    MapEntry const* dest = sMapStore.LookupEntry(member->GetMovementMgr().GetTeleportDest().GetMapId());
+                    if (dest && dest->IsDungeon())
+                        memberFailure = INSTANCE_RESET_FAILED_ZONING;
+                }
+
                 std::vector<InstanceSave*> toUnbind;
                 BoundInstancesMap const& m_boundInstances = sInstanceSaveMgr->PlayerGetBoundInstances(leader->GetGUID(), Difficulty(DUNGEON_DIFFICULTY_NORMAL));
                 for (BoundInstancesMap::const_iterator itr = m_boundInstances.begin(); itr != m_boundInstances.end(); ++itr)
@@ -2752,6 +2773,12 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
                     MapEntry const* entry = sMapStore.LookupEntry(itr->first);
                     if (!entry || entry->IsRaid() || !instanceSave->CanReset())
                         continue;
+
+                    if (memberFailure)
+                    {
+                        leader->SendResetInstanceFailed(*memberFailure, instanceSave->GetMapId());
+                        continue;
+                    }
 
                     Map* map = sMapMgr->FindMap(instanceSave->GetMapId(), instanceSave->GetInstanceId());
                     if (!map || map->ToInstanceMap()->Reset(method))
