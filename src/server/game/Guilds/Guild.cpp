@@ -1401,6 +1401,8 @@ void Guild::HandleSetLeader(WorldSession* session, std::string_view name)
             pOldLeader->ChangeRank(GR_OFFICER);
             _BroadcastEvent(GE_LEADER_CHANGED, ObjectGuid::Empty, player->GetName(), pNewLeader->GetName());
         }
+        else
+            SendCommandResult(session, GUILD_COMMAND_CHANGE_LEADER, ERR_GUILD_PLAYER_NOT_IN_GUILD_S, name);
     }
 }
 
@@ -1436,6 +1438,8 @@ void Guild::HandleSetMemberNote(WorldSession* session, std::string_view name, st
 
         HandleRoster(session);
     }
+    else
+        SendCommandResult(session, GUILD_COMMAND_PUBLIC_NOTE, ERR_GUILD_PLAYER_NOT_IN_GUILD_S, name);
 }
 
 void Guild::HandleSetRankInfo(WorldSession* session, uint8 rankId, std::string_view name, uint32 rights, uint32 moneyPerDay, std::array<GuildBankRightsAndSlots, GUILD_BANK_MAX_TABS> const& rightsAndSlots)
@@ -1540,7 +1544,10 @@ void Guild::HandleInviteMember(WorldSession* session, std::string const& name)
 
     // Do not show invitations from ignored players
     if (pInvitee->GetSocial()->HasIgnore(player->GetGUID()))
+    {
+        SendCommandResult(session, GUILD_COMMAND_INVITE, ERR_GUILD_IGNORING_YOU_S, name);
         return;
+    }
 
     uint32 memberLimit = sWorld->getIntConfig(CONFIG_GUILD_MEMBER_LIMIT);
     if (memberLimit > 0 && player->GetGuild()->GetMemberCount() >= memberLimit)
@@ -1573,6 +1580,7 @@ void Guild::HandleInviteMember(WorldSession* session, std::string const& name)
     LOG_DEBUG("guild", "Player {} invited {} to join his Guild", player->GetName(), pInvitee->GetName());
 
     pInvitee->SetGuildIdInvited(m_id);
+    pInvitee->SetGuildInviterGuid(player->GetGUID());
     _LogEvent(GUILD_EVENT_LOG_INVITE_PLAYER, player->GetGUID(), pInvitee->GetGUID());
 
     WorldPackets::Guild::GuildInvite invite;
@@ -1671,6 +1679,8 @@ void Guild::HandleRemoveMember(WorldSession* session, std::string_view name)
             }
         }
     }
+    else
+        SendCommandResult(session, GUILD_COMMAND_REMOVE, ERR_GUILD_PLAYER_NOT_IN_GUILD_S, name);
 }
 
 void Guild::HandleUpdateMemberRank(WorldSession* session, std::string_view name, bool demote)
@@ -1723,6 +1733,8 @@ void Guild::HandleUpdateMemberRank(WorldSession* session, std::string_view name,
         _LogEvent(demote ? GUILD_EVENT_LOG_DEMOTE_PLAYER : GUILD_EVENT_LOG_PROMOTE_PLAYER, player->GetGUID(), member->GetGUID(), newRankId);
         _BroadcastEvent(demote ? GE_DEMOTION : GE_PROMOTION, ObjectGuid::Empty, player->GetName(), member->GetName(), _GetRankName(newRankId));
     }
+    else
+        SendCommandResult(session, type, ERR_GUILD_PLAYER_NOT_IN_GUILD_S, name);
 }
 
 void Guild::HandleAddNewRank(WorldSession* session, std::string_view name)

@@ -127,9 +127,11 @@ void WorldSession::HandleArenaTeamInviteOpcode(WorldPacket& recvData)
         return;
     }
 
-    // OK result but don't send invite
     if (player->GetSocial()->HasIgnore(GetPlayer()->GetGUID()))
+    {
+        SendArenaTeamCommandResult(ERR_ARENA_TEAM_INVITE_SS, "", invitedName, ERR_ARENA_TEAM_IGNORING_YOU_S);
         return;
+    }
 
     if (!sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_ARENA) && player->GetTeamId() != GetPlayer()->GetTeamId())
     {
@@ -163,6 +165,8 @@ void WorldSession::HandleArenaTeamInviteOpcode(WorldPacket& recvData)
     data << GetPlayer()->GetName();
     data << arenaTeam->GetName();
     player->SendDirectMessage(&data);
+
+    SendArenaTeamCommandResult(ERR_ARENA_TEAM_INVITE_SS, arenaTeam->GetName(), invitedName, 0);
 
     LOG_DEBUG("network", "WORLD: Sent SMSG_ARENA_TEAM_INVITE");
 }

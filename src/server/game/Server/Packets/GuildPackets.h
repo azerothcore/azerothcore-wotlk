@@ -178,6 +178,16 @@ namespace WorldPackets
             void Read() override { }
         };
 
+        class GuildInviteDeclined final : public ServerPacket
+        {
+        public:
+            GuildInviteDeclined() : ServerPacket(SMSG_GUILD_DECLINE, 48) { }
+
+            WorldPacket const* Write() override;
+
+            std::string Name;
+        };
+
         class GuildInviteByName final : public ClientPacket
         {
         public:

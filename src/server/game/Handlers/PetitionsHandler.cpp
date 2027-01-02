@@ -797,7 +797,10 @@ void WorldSession::HandleTurnInPetitionOpcode(WorldPacket& recvData)
         // Add members from signatures
         if (signs)
             for (SignatureMap::const_iterator itr = signatureCopy.begin(); itr != signatureCopy.end(); ++itr)
-                guild->AddMember(itr->first);
+                if (guild->AddMember(itr->first))
+                    if (Player* signer = ObjectAccessor::FindConnectedPlayer(itr->first))
+                        Guild::SendCommandResult(signer->GetSession(), GUILD_COMMAND_FOUNDER,
+                            ERR_GUILD_COMMAND_SUCCESS, name);
     }
     else
     {
@@ -818,12 +821,16 @@ void WorldSession::HandleTurnInPetitionOpcode(WorldPacket& recvData)
         sArenaTeamMgr->AddArenaTeam(arenaTeam);
         LOG_DEBUG("network", "PetitonsHandler: Arena team (guid: {}) added to ObjectMgr", arenaTeam->GetId());
 
+        SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, name, "", 0);
+
         // Add members
         if (signs)
             for (SignatureMap::const_iterator itr = signatureCopy.begin(); itr != signatureCopy.end(); ++itr)
             {
                 LOG_DEBUG("network", "PetitionsHandler: Adding arena team (guid: {}) member {}", arenaTeam->GetId(), itr->first.ToString());
-                arenaTeam->AddMember(itr->first);
+                if (arenaTeam->AddMember(itr->first))
+                    if (Player* signer = ObjectAccessor::FindConnectedPlayer(itr->first))
+                        signer->GetSession()->SendArenaTeamCommandResult(ERR_ARENA_TEAM_FOUNDER_S, name, "", 0);
             }
     }
 

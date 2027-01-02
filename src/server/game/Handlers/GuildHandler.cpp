@@ -19,6 +19,7 @@
 #include "GuildMgr.h"
 #include "GuildPackets.h"
 #include "Log.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "SocialMgr.h"
@@ -96,11 +97,27 @@ void WorldSession::HandleGuildDeclineOpcode(WorldPackets::Guild::GuildDeclineInv
 
     if (GetPlayer()->GetGuild())
     {
+        GetPlayer()->SetGuildIdInvited(0);
         return;
     }
 
+    uint32 guildId = GetPlayer()->GetGuildIdInvited();
+    ObjectGuid inviterGuid = GetPlayer()->GetGuildInviterGuid();
+
     GetPlayer()->SetGuildIdInvited(0);
     GetPlayer()->SetInGuild(0);
+
+    if (!guildId || !inviterGuid)
+        return;
+
+    if (Guild* guild = sGuildMgr->GetGuildById(guildId))
+        if (Guild::Member const* inviterMember = guild->GetMember(inviterGuid))
+            if (Player* inviter = inviterMember->FindPlayer())
+            {
+                WorldPackets::Guild::GuildInviteDeclined declinePacket;
+                declinePacket.Name = GetPlayer()->GetName();
+                inviter->SendDirectMessage(declinePacket.Write());
+            }
 }
 
 void WorldSession::HandleGuildInfoOpcode(WorldPackets::Guild::GuildGetInfo& /*packet*/)

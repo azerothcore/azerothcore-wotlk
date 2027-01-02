@@ -100,6 +100,13 @@ WorldPacket const* WorldPackets::Guild::GuildInvite::Write()
     return &_worldPacket;
 }
 
+WorldPacket const* WorldPackets::Guild::GuildInviteDeclined::Write()
+{
+    _worldPacket << Name;
+
+    return &_worldPacket;
+}
+
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::Guild::GuildRosterMemberData const& rosterMemberData)
 {
     data << rosterMemberData.Guid;
