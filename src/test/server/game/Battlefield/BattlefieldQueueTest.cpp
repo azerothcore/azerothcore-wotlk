@@ -17,10 +17,13 @@
 
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
+#include "Group.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "PlayerMovementMgr.h"
+#include "Position.h"
+#include "ScriptDefines/BattlefieldScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "Unit.h"
@@ -44,6 +47,7 @@ public:
     {
         if (Active && (packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_EJECT_PENDING
             || packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_EJECTED
+            || packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_ENTERED
             || packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_ENTRY_INVITE
             || packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_QUEUE_INVITE
             || packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_QUEUE_REQUEST_RESPONSE))
@@ -61,6 +65,54 @@ public:
     inline static std::vector<WorldPacket> Packets;
 };
 
+class BattlefieldJoinWarCapture : public BattlefieldScript
+{
+public:
+    BattlefieldJoinWarCapture()
+        : BattlefieldScript("BattlefieldJoinWarCapture", { BATTLEFIELDHOOK_ON_PLAYER_JOIN_WAR }) { }
+
+    void OnBattlefieldPlayerJoinWar(Battlefield* /*bf*/, Player* /*player*/) override
+    {
+        if (Active)
+            ++JoinWarCalls;
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new BattlefieldJoinWarCapture();
+    }
+
+    inline static BattlefieldJoinWarCapture* Instance = nullptr;
+    inline static bool Active = false;
+    inline static uint32 JoinWarCalls = 0;
+};
+
+class ScopedSpecialGroup
+{
+public:
+    ScopedSpecialGroup(Player* player, bool bgGroup) : _player(player)
+    {
+        if (bgGroup)
+            _group.SetBattlegroundGroup(reinterpret_cast<Battleground*>(0x1));
+        else
+            _group.SetBattlefieldGroup(reinterpret_cast<Battlefield*>(0x1));
+
+        _player->SetGroup(&_group, 0);
+    }
+
+    ~ScopedSpecialGroup()
+    {
+        _player->SetGroup(nullptr);
+        _group.SetBattlegroundGroup(nullptr);
+        _group.SetBattlefieldGroup(nullptr);
+    }
+
+private:
+    Player* _player;
+    Group _group;
+};
+
 class TestBattlefield : public Battlefield
 {
 public:
@@ -73,6 +125,7 @@ public:
     void SetWarTime(bool warTime) { Active = warTime; }
     void SetMaxPlayer(uint32 maxPlayer) { MaxPlayer = maxPlayer; }
     void SetMinLevel(uint32 minLevel) { MinLevel = minLevel; }
+    void SetKickPosition(WorldLocation const& pos) { KickPosition = pos; }
 
     void SendInitWorldStatesToAll() override { }
     void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& /*packet*/) override { }
@@ -86,16 +139,21 @@ protected:
     {
         IntegrationTestFixture::SetUp();
         BattlefieldQueueCapture::EnsureRegistered();
+        BattlefieldJoinWarCapture::EnsureRegistered();
         QueuedPlayer = CreateTestPlayer(90201, "Queued");
         QueuedPlayer->setTeamId(TEAM_ALLIANCE);
         ObjectAccessor::AddObject(static_cast<Player*>(QueuedPlayer));
         BattlefieldQueueCapture::Packets.clear();
         BattlefieldQueueCapture::Active = true;
+        BattlefieldJoinWarCapture::JoinWarCalls = 0;
+        BattlefieldJoinWarCapture::Active = true;
     }
 
     void TearDown() override
     {
         GetRegisteredBattlefield().ToggleBattlefield(false);
+        BattlefieldJoinWarCapture::Active = false;
+        BattlefieldJoinWarCapture::JoinWarCalls = 0;
         BattlefieldQueueCapture::Active = false;
         BattlefieldQueueCapture::Packets.clear();
         ObjectAccessor::RemoveObject(static_cast<Player*>(QueuedPlayer));
@@ -549,4 +607,130 @@ TEST_F(BattlefieldQueueTest, EndOfTheBattleClearsAndNotifiesQueuedPlayers)
     BattlefieldQueueCapture::Packets.clear();
     Field.SendQueueStatusOnLogin(QueuedPlayer);
     EXPECT_TRUE(BattlefieldQueueCapture::Packets.empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, LeavingQueueWhileInvitedFreesSlotAndKicksFromZone)
+{
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(1);
+    Field.InvitePlayerToWar(QueuedPlayer);
+    ASSERT_EQ(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+    BattlefieldQueueCapture::Packets.clear();
+
+    Field.AskToLeaveQueue(QueuedPlayer);
+    EXPECT_TRUE(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).empty());
+    EXPECT_EQ(Field.GetPlayersInWarCount(TEAM_ALLIANCE), 0u);
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+    EXPECT_FALSE(QueuedPlayer->GetMovementMgr().IsBeingTeleportedNear());
+
+    // Freed slot allows an immediate new invite.
+    BattlefieldQueueCapture::Packets.clear();
+    Field.InvitePlayerToWar(QueuedPlayer);
+    ASSERT_EQ(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+    ASSERT_EQ(BattlefieldQueueCapture::Packets.size(), 1u);
+    EXPECT_EQ(BattlefieldQueueCapture::Packets[0].GetOpcode(), SMSG_BATTLEFIELD_MGR_ENTRY_INVITE);
+
+    // Leaving while invited inside the zone clears the invite across a team change and kicks out.
+    Field.SetKickPosition(WorldLocation(0, 10.0f, 20.0f, 30.0f, 0.0f));
+    QueuedPlayer->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
+    QueuedPlayer->setTeamId(TEAM_HORDE);
+    BattlefieldQueueCapture::Packets.clear();
+
+    Field.AskToLeaveQueue(QueuedPlayer);
+    EXPECT_TRUE(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).empty());
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+    EXPECT_TRUE(QueuedPlayer->GetMovementMgr().IsBeingTeleportedNear());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, AcceptingWarInviteInBattlegroundClosesInviteWithoutJoinHook)
+{
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(1);
+    Field.InvitePlayerToWar(QueuedPlayer);
+    ASSERT_EQ(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+
+    QueuedPlayer->SetBattlegroundId(1, BATTLEGROUND_WS, 0, false, false, TEAM_ALLIANCE);
+    {
+        ScopedSpecialGroup bgGroup(QueuedPlayer, true);
+        BattlefieldQueueCapture::Packets.clear();
+        BattlefieldJoinWarCapture::JoinWarCalls = 0;
+
+        Field.PlayerAcceptInviteToWar(QueuedPlayer);
+    }
+
+    EXPECT_EQ(BattlefieldJoinWarCapture::JoinWarCalls, 0u);
+    EXPECT_TRUE(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).empty());
+    EXPECT_TRUE(Field.GetPlayersInWarSet(TEAM_ALLIANCE).empty());
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+
+    // Also reject when flagged as in a battleground without a battleground group yet.
+    QueuedPlayer->SetBattlegroundId(0, BATTLEGROUND_TYPE_NONE, 0, false, false, TEAM_NEUTRAL);
+    Field.InvitePlayerToWar(QueuedPlayer);
+    ASSERT_EQ(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+    QueuedPlayer->SetBattlegroundId(1, BATTLEGROUND_WS, 0, false, false, TEAM_ALLIANCE);
+    BattlefieldQueueCapture::Packets.clear();
+    BattlefieldJoinWarCapture::JoinWarCalls = 0;
+
+    Field.PlayerAcceptInviteToWar(QueuedPlayer);
+    QueuedPlayer->SetBattlegroundId(0, BATTLEGROUND_TYPE_NONE, 0, false, false, TEAM_NEUTRAL);
+
+    EXPECT_EQ(BattlefieldJoinWarCapture::JoinWarCalls, 0u);
+    EXPECT_TRUE(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).empty());
+    EXPECT_TRUE(Field.GetPlayersInWarSet(TEAM_ALLIANCE).empty());
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+
+    // Also close the invite when the player's team changed after the invite.
+    Field.InvitePlayerToWar(QueuedPlayer);
+    ASSERT_EQ(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+    QueuedPlayer->setTeamId(TEAM_HORDE);
+    QueuedPlayer->SetBattlegroundId(1, BATTLEGROUND_WS, 0, false, false, TEAM_HORDE);
+    BattlefieldQueueCapture::Packets.clear();
+    BattlefieldJoinWarCapture::JoinWarCalls = 0;
+
+    Field.PlayerAcceptInviteToWar(QueuedPlayer);
+    QueuedPlayer->SetBattlegroundId(0, BATTLEGROUND_TYPE_NONE, 0, false, false, TEAM_NEUTRAL);
+
+    EXPECT_EQ(BattlefieldJoinWarCapture::JoinWarCalls, 0u);
+    EXPECT_TRUE(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).empty());
+    EXPECT_TRUE(Field.GetPlayersInWarSet(TEAM_ALLIANCE).empty());
+    EXPECT_TRUE(Field.GetPlayersInWarSet(TEAM_HORDE).empty());
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, AcceptingWarInviteInBfGroupOrOutOfWorldClosesInvite)
+{
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(1);
+    Field.InvitePlayerToWar(QueuedPlayer);
+    ASSERT_EQ(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+
+    {
+        ScopedSpecialGroup bfGroup(QueuedPlayer, false);
+        BattlefieldQueueCapture::Packets.clear();
+        BattlefieldJoinWarCapture::JoinWarCalls = 0;
+
+        Field.PlayerAcceptInviteToWar(QueuedPlayer);
+    }
+
+    EXPECT_EQ(BattlefieldJoinWarCapture::JoinWarCalls, 0u);
+    EXPECT_TRUE(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).empty());
+    EXPECT_TRUE(Field.GetPlayersInWarSet(TEAM_ALLIANCE).empty());
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+
+    Field.InvitePlayerToWar(QueuedPlayer);
+    ASSERT_EQ(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+    QueuedPlayer->RemoveFromWorld();
+    BattlefieldQueueCapture::Packets.clear();
+    BattlefieldJoinWarCapture::JoinWarCalls = 0;
+
+    Field.PlayerAcceptInviteToWar(QueuedPlayer);
+    QueuedPlayer->AddToWorld();
+
+    EXPECT_EQ(BattlefieldJoinWarCapture::JoinWarCalls, 0u);
+    EXPECT_TRUE(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).empty());
+    EXPECT_TRUE(Field.GetPlayersInWarSet(TEAM_ALLIANCE).empty());
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
 }

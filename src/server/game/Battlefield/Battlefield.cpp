@@ -587,11 +587,21 @@ void Battlefield::SendQueueStatusOnLogin(Player* player) const
 // Called in WorldSession::HandleBfExitRequest
 void Battlefield::AskToLeaveQueue(Player* player)
 {
-    // Remove player from queue (both teams: the team may have changed)
+    ObjectGuid const guid = player->GetGUID();
+
+    // Remove player from queue and any open war invite (both teams: the team may have changed)
     for (GuidUnorderedSet& queue : PlayersInQueue)
-        queue.erase(player->GetGUID());
-    // Send notification
+        queue.erase(guid);
+
+    bool wasInvited = false;
+    for (PlayerTimerMap& invitedTeam : InvitedPlayers)
+        if (invitedTeam.erase(guid))
+            wasInvited = true;
+
     player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_CLOSE);
+
+    if (wasInvited && player->GetZoneId() == GetZoneId())
+        KickPlayerFromBattlefield(guid);
 }
 
 // Called in WorldSession::HandleHearthAndResurrect
@@ -624,11 +634,31 @@ void Battlefield::PlayerAcceptInviteToWar(Player* player)
         return;
 
     // Reject unknown / expired invites; the kick task only sweeps every 5s.
-    TeamId const invitedTeam = player->GetTeamId();
-    auto itr = InvitedPlayers[invitedTeam].find(player->GetGUID());
-    if (itr == InvitedPlayers[invitedTeam].end()
-        || itr->second <= GameTime::GetGameTime().count())
+    // Check both teams: the team may have changed since the invite.
+    uint8 invitedTeam = PVP_TEAMS_COUNT;
+    auto itr = InvitedPlayers[TEAM_ALLIANCE].end();
+    for (uint8 team = 0; team < PVP_TEAMS_COUNT; ++team)
+    {
+        itr = InvitedPlayers[team].find(player->GetGUID());
+        if (itr != InvitedPlayers[team].end())
+        {
+            invitedTeam = team;
+            break;
+        }
+    }
+
+    if (invitedTeam == PVP_TEAMS_COUNT || itr->second <= GameTime::GetGameTime().count())
         return;
+
+    // Cannot join a battlefield raid while out of world, in a battleground, or in a BG/BF group.
+    Group* group = player->GetGroup();
+    if (!player->IsInWorld() || player->InBattleground()
+        || (group && (group->isBGGroup() || group->isBFGroup())))
+    {
+        InvitedPlayers[invitedTeam].erase(itr);
+        player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_CLOSE);
+        return;
+    }
 
     sScriptMgr->OnBattlefieldPlayerJoinWar(this, player);
 
@@ -636,7 +666,7 @@ void Battlefield::PlayerAcceptInviteToWar(Player* player)
     {
         player->GetSession()->SendBfEntered(BattleId);
         PlayersInWar[player->GetTeamId()].insert(player->GetGUID());
-        // Use pre-hook team: JoinWar may have just reassigned GetTeamId().
+        // Use the team the invite was stored under: GetTeamId() may have changed.
         InvitedPlayers[invitedTeam].erase(player->GetGUID());
 
         if (player->isAFK())
