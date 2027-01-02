@@ -46,6 +46,7 @@
 #include "Corpse.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "CreatureData.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
@@ -110,6 +111,7 @@
 #include "Trainer.h"
 #include "Transport.h"
 #include "Unit.h"
+#include "UnitDefines.h"
 #include "UpdateData.h"
 #include "UpdateFields.h"
 #include "Util.h"
@@ -8056,6 +8058,35 @@ bool Player::CheckAmmoCompatibility(ItemTemplate const* ammo_proto) const
     return true;
 }
 
+bool Player::CanSeeQuestGiverStatus(WorldObject const* questGiver) const
+{
+    if (!questGiver)
+        return false;
+
+    if (Creature const* creature = questGiver->ToCreature())
+    {
+        CreatureTemplate const* creatureInfo = creature->GetCreatureTemplate();
+        if (HasPlayerFlag(PLAYER_FLAGS_GHOST) &&
+            (!creatureInfo || !(creatureInfo->type_flags & CREATURE_TYPE_FLAG_VISIBLE_TO_GHOSTS)))
+            return false;
+
+        if (creature->HasUnitFlag2(UNIT_FLAG2_ALLOW_ENEMY_INTERACT))
+            return true;
+
+        return creature->GetReactionTo(this) > REP_UNFRIENDLY && GetReactionTo(creature) > REP_UNFRIENDLY;
+    }
+
+    if (GameObject const* go = questGiver->ToGameObject())
+    {
+        if (!sWorld->getBoolConfig(CONFIG_OBJECT_QUEST_MARKERS) || HasPlayerFlag(PLAYER_FLAGS_GHOST))
+            return false;
+
+        return go->GetReactionTo(this) > REP_UNFRIENDLY;
+    }
+
+    return false;
+}
+
 void Player::SendQuestGiverStatusMultiple()
 {
     if (GetObjectVisibilityContainer().GetVisibleWorldObjectsMap()->empty())
@@ -8074,10 +8105,10 @@ void Player::SendQuestGiverStatusMultiple()
         {
             // need also pet quests case support
             Creature* questgiver = worldObject->ToCreature();
-            if (!questgiver || questgiver->GetReactionTo(this) <= REP_UNFRIENDLY)
+            if (!questgiver || !questgiver->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER))
                 return;
 
-            if (!questgiver->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER))
+            if (!CanSeeQuestGiverStatus(questgiver))
                 return;
 
             questStatus = GetQuestDialogStatus(questgiver);
@@ -8090,6 +8121,9 @@ void Player::SendQuestGiverStatusMultiple()
         {
             GameObject* questgiver = worldObject->ToGameObject();
             if (!questgiver || questgiver->GetGoType() != GAMEOBJECT_TYPE_QUESTGIVER)
+                return;
+
+            if (!CanSeeQuestGiverStatus(questgiver))
                 return;
 
             questStatus = GetQuestDialogStatus(questgiver);
