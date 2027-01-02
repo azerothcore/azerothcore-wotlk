@@ -16670,7 +16670,12 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
 {
     // Must be called only from aura handler
     if (!IsAlive() || GetVehicleKit() == vehicle || vehicle->GetBase()->IsOnVehicle(this))
+    {
+        if (aurApp && !aurApp->GetRemoveMode())
+            vehicle->GetBase()->RemoveAura(const_cast<AuraApplication*>(aurApp));
+
         return;
+    }
 
     if (m_vehicle)
     {
@@ -16697,7 +16702,10 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
     if (Player* player = ToPlayer())
     {
         if (vehicle->GetBase()->IsPlayer() && player->IsInCombat())
+        {
+            vehicle->GetBase()->RemoveAura(const_cast<AuraApplication*>(aurApp));
             return;
+        }
 
         sScriptMgr->AnticheatSetUnderACKmount(player);
 
@@ -16720,6 +16728,9 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
     if (!m_vehicle->AddPassenger(this, seatId))
     {
         m_vehicle = nullptr;
+        if (!aurApp->GetRemoveMode())
+            vehicle->GetBase()->RemoveAura(const_cast<AuraApplication*>(aurApp));
+
         return;
     }
 
