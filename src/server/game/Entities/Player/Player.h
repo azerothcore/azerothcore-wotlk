@@ -379,6 +379,7 @@ struct DuelInfo
     bool const IsMounted;
     DuelState State = DUEL_STATE_CHALLENGED;
     time_t StartTime = 0;
+    TimePoint CountdownEnd;     // StartTime only knows the second, the countdown of the client ends here
     time_t OutOfBoundsTime = 0;
 };
 
