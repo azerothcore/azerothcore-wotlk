@@ -508,6 +508,9 @@ void WorldSession::HandleOpenWrappedItemCallback(uint8 bagIndex, uint8 slot, Obj
     item->SetUInt32Value(ITEM_FIELD_FLAGS, flags);
     item->SetUInt32Value(ITEM_FIELD_MAXDURABILITY, proto->MaxDurability);
 
+    if (item->GetItemRandomPropertyId() < 0)
+        item->UpdateItemSuffixFactor();
+
     if (item->IsRefundable())
         item->SetNotRefundable(GetPlayer(), false, &trans);
 
@@ -519,6 +522,9 @@ void WorldSession::HandleOpenWrappedItemCallback(uint8 bagIndex, uint8 slot, Obj
     trans->Append(stmt);
 
     CharacterDatabase.CommitTransaction(trans);
+
+    if (!Player::IsBankPos(bagIndex, slot))
+        GetPlayer()->ItemAddedQuestCheck(entry, item->GetCount());
 }
 
 void WorldSession::HandleGameObjectUseOpcode(WorldPacket& recvData)

@@ -1242,6 +1242,9 @@ void WorldSession::HandleWrapItemOpcode(WorldPackets::Item::WrapItem& packet)
     stmt->SetData(3, item->GetUInt32Value(ITEM_FIELD_FLAGS));
     trans->Append(stmt);
 
+    if (!Player::IsBankPos(packet.ItemBag, packet.ItemSlot))
+        _player->ItemRemovedQuestCheck(item->GetEntry(), item->GetCount());
+
     item->SetEntry(gift->GetEntry());
 
     switch (item->GetEntry())
