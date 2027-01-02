@@ -603,13 +603,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                         {
                             if (player->CanTakeQuest(q, true))
                             {
-                                if (WorldSession* session = player->GetSession())
-                                {
-                                    PlayerMenu menu(session);
-                                    menu.SendQuestGiverQuestDetails(q, me->GetGUID(), true);
-                                    LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_OFFER_QUEST: Player guidLow {} - offering quest {}",
-                                              player->GetGUID().ToString(), e.action.questOffer.questID);
-                                }
+                                player->PlayerTalkClass->SendQuestGiverQuestDetails(q, me->GetGUID(), true);
+                                LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_OFFER_QUEST: Player guidLow {} - offering quest {}",
+                                          player->GetGUID().ToString(), e.action.questOffer.questID);
                             }
                         }
                         else
