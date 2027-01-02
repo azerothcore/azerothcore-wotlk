@@ -692,6 +692,7 @@ bool Group::AddMember(Player* player, uint8 roles /* = 0 */)
             invitingGroup->RemoveInvite(player, true);
     }
 
+    bool const wasInRaid = player->GetGroup() && player->GetGroup()->isRaidGroup();
     if (player->GetGroup())
     {
         if (isBGGroup() || isBFGroup()) // if player is in group and he is being added to BG raid group, then call SetBattlegroundRaid()
@@ -717,6 +718,11 @@ bool Group::AddMember(Player* player, uint8 roles /* = 0 */)
     }
 
     SendUpdate();
+
+    // Switching from a raid to a BG or BF raid keeps raid mode, so the client does not ask for icons
+    if (wasInRaid && (isBGGroup() || isBFGroup()) && player->GetSession() && !player->GetSession()->PlayerLoading()
+        && ObjectAccessor::FindConnectedPlayer(player->GetGUID()) == player)
+        SendTargetIconList(player->GetSession());
 
     if (player)
     {
@@ -894,7 +900,11 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
                 // original group, or the original group when removed from the raid. Send it instead of an uninvite
                 // or empty list, which would clear that group on the client
                 if (Group* group = player->GetGroup())
+                {
                     group->SendUpdateToPlayer(player->GetGUID());
+                    if (isBGGroup() || isBFGroup())
+                        group->SendTargetIconList(player->GetSession());
+                }
                 else
                 {
                     WorldPacket data;
@@ -1129,7 +1139,11 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
         // The player may still belong to another group (original group after a BG/BF raid ends, or BG/BF raid after
         // the original group ends). Refresh only this player and skip SMSG_GROUP_DESTROYED so the client keeps it.
         if (Group* group = player->GetGroup())
+        {
             group->SendUpdateToPlayer(player->GetGUID());
+            if (isBGGroup() || isBFGroup())
+                group->SendTargetIconList(player->GetSession());
+        }
         else
         {
             WorldPacket data;
