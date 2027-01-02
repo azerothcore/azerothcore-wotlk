@@ -563,6 +563,7 @@ public:
     // since arenas can be AvA or Hvh, we have to get the "temporary" team of a player
     static TeamId GetOtherTeamId(TeamId teamId);
     [[nodiscard]] bool IsPlayerInBattleground(ObjectGuid guid) const;
+    void PlayerAddedToBGCheckIfBGIsRunning(Player* player);
 
     [[nodiscard]] bool ToBeDeleted() const { return m_SetDeleteThis; }
     //void SetDeleteThis() { m_SetDeleteThis = true; }
@@ -614,7 +615,6 @@ public:
 protected:
     // this method is called, when BG cannot spawn its own spirit guide, or something is wrong, It correctly ends Battleground
     void EndNow();
-    void PlayerAddedToBGCheckIfBGIsRunning(Player* player);
 
     void _ProcessResurrect(uint32 diff);
     void _ProcessProgress(uint32 diff);

@@ -354,8 +354,8 @@ void WorldSession::HandlePVPLogDataOpcode(WorldPacket& /*recvData*/)
     if (!bg)
         return;
 
-    // Prevent players from sending BuildPvpLogDataPacket in an arena except for when sent in BattleGround::EndBattleGround.
-    if (bg->isArena())
+    // Do not send arena score data while the match is still running
+    if (bg->isArena() && bg->GetStatus() != STATUS_WAIT_LEAVE)
         return;
 
     WorldPacket data;
