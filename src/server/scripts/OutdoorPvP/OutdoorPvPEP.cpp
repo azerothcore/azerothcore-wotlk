@@ -625,9 +625,8 @@ bool OutdoorPvPEP::Update(uint32 diff)
     return false;
 }
 
-void OutdoorPvPEP::HandlePlayerEnterZone(Player* player, uint32 zone)
+void OutdoorPvPEP::ApplyZoneBuff(Player* player) const
 {
-    // add buffs
     if (player->GetTeamId() == TEAM_ALLIANCE)
     {
         if (m_AllianceTowersControlled && m_AllianceTowersControlled < 5)
@@ -638,6 +637,11 @@ void OutdoorPvPEP::HandlePlayerEnterZone(Player* player, uint32 zone)
         if (m_HordeTowersControlled && m_HordeTowersControlled < 5)
             player->CastSpell(player, EP_HordeBuffs[m_HordeTowersControlled - 1], true);
     }
+}
+
+void OutdoorPvPEP::HandlePlayerEnterZone(Player* player, uint32 zone)
+{
+    ApplyZoneBuff(player);
     OutdoorPvP::HandlePlayerEnterZone(player, zone);
 }
 
@@ -655,6 +659,12 @@ void OutdoorPvPEP::HandlePlayerLeaveZone(Player* player, uint32 zone)
             player->RemoveAurasDueToSpell(EP_HordeBuffs[i]);
     }
     OutdoorPvP::HandlePlayerLeaveZone(player, zone);
+}
+
+void OutdoorPvPEP::HandlePlayerResurrects(Player* player, uint32 zone)
+{
+    ApplyZoneBuff(player);
+    OutdoorPvP::HandlePlayerResurrects(player, zone);
 }
 
 void OutdoorPvPEP::BuffTeams()

@@ -311,7 +311,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
     }
 
     // pussywizard:
-    if (msg.length() > 255 || (lang != LANG_ADDON && msg.find("|0") != std::string::npos))
+    if (msg.length() > 255)
         return;
 
     // The client truncates outgoing chat text at 255 bytes without checking UTF-8 boundaries,
@@ -399,6 +399,13 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
 
         if (SkillLineEntry const* skill = sSkillLineStore.LookupEntry(langDesc->skill_id))
             ChatHandler(this).PSendSysMessage(LANG_RACIAL_LANGUAGE_UNIVERSAL, skill->name[GetSessionDbcLocale()]);
+    };
+
+    auto sendNotInParty = [this](uint32 chatType)
+    {
+        WorldPacket data(SMSG_CHAT_NOT_IN_PARTY, 4);
+        data << chatType;
+        SendPacket(&data);
     };
 
     switch (type)
@@ -504,7 +511,10 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 {
                     group = sender->GetGroup();
                     if (!group || group->isBGGroup())
+                    {
+                        sendNotInParty(type);
                         return;
+                    }
                 }
 
                 // In a battleground the client goes by the leader of the raid, not by the one of the own party.
@@ -554,41 +564,29 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
             }
             break;
         case CHAT_MSG_RAID:
-            {
-                // if player is in battleground, he cannot say to battleground members by /ra
-                Group* group = GetPlayer()->GetOriginalGroup();
-                if (!group)
-                {
-                    group = GetPlayer()->GetGroup();
-                    if (!group || group->isBGGroup() || !group->isRaidGroup())
-                        return;
-                }
-
-                if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
-                    return;
-
-                WorldPacket data;
-                ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID, Language(lang), sender, nullptr, msg);
-                group->BroadcastPacket(&data, false);
-                warnRacialLangReplaced();
-            }
-            break;
         case CHAT_MSG_RAID_LEADER:
             {
-                // if player is in battleground, he cannot say to battleground members by /ra
-                Group* group = GetPlayer()->GetOriginalGroup();
-                if (!group)
+                // In a battleground, /ra goes to the pre-battleground group; a battlefield group is a raid.
+                Group* group = GetPlayer()->GetGroup();
+                if (group && group->isBGGroup())
+                    group = GetPlayer()->GetOriginalGroup();
+
+                if (!group || !group->isRaidGroup())
                 {
-                    group = GetPlayer()->GetGroup();
-                    if (!group || group->isBGGroup() || !group->isRaidGroup() || !group->IsLeader(sender->GetGUID()))
-                        return;
+                    sendNotInParty(type);
+                    return;
                 }
+
+                // In a battleground the client uses the battleground leader, not the pre-battleground raid leader.
+                // Addon messages only use CHAT_MSG_RAID.
+                if (lang != LANG_ADDON)
+                    type = group->IsLeader(sender->GetGUID()) ? CHAT_MSG_RAID_LEADER : CHAT_MSG_RAID;
 
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
 
                 WorldPacket data;
-                ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID_LEADER, Language(lang), sender, nullptr, msg);
+                ChatHandler::BuildChatPacket(data, ChatMsg(type), Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
                 warnRacialLangReplaced();
             }
@@ -598,9 +596,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 Group* group = GetPlayer()->GetGroup();
                 if (!group || !group->isRaidGroup())
                 {
-                    WorldPacket data(SMSG_CHAT_NOT_IN_PARTY, 4);
-                    data << uint32(CHAT_MSG_RAID_WARNING);
-                    SendPacket(&data);
+                    sendNotInParty(type);
                     return;
                 }
 

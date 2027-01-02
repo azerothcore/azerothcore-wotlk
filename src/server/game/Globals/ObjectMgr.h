@@ -1714,6 +1714,8 @@ private:
 private:
     void LoadScripts(ScriptsType type);
     void LoadQuestRelationsHelper(QuestRelations& map, std::string const& table, bool starter, bool go);
+    [[nodiscard]] std::unordered_set<uint32> GetCreatureEntriesWithQuestGiverSpawn() const;
+    void CheckCreatureQuestRelations(QuestRelations const& relations, std::string_view table);
     void PlayerCreateInfoAddItemHelper(uint32 race_, uint32 class_, uint32 itemId, int32 count);
 
     MailLevelRewardContainer _mailLevelRewardStore;

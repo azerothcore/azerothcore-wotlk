@@ -24,6 +24,7 @@
 #include "ArenaSpectator.h"
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
+#include "Bag.h"
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
 #include "BattlefieldWG.h"
@@ -46,6 +47,7 @@
 #include "Corpse.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "CreatureData.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
@@ -70,6 +72,7 @@
 #include "InstanceScript.h"
 #include "Item.h"
 #include "ItemRecovery.h"
+#include "ItemTemplate.h"
 #include "Language.h"
 #include "LFGMgr.h"
 #include "Log.h"
@@ -83,6 +86,7 @@
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Optional.h"
 #include "OutdoorPvP.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
@@ -110,6 +114,7 @@
 #include "Trainer.h"
 #include "Transport.h"
 #include "Unit.h"
+#include "UnitDefines.h"
 #include "UpdateData.h"
 #include "UpdateFields.h"
 #include "Util.h"
@@ -4471,10 +4476,12 @@ void Player::KillPlayer()
     // and the client would never offer to release the spirit
     ExitVehicle();
 
-    if (IsFlying() && !GetTransport())
-        GetMotionMaster()->MoveFall();
-
+    // Send the root before the fall, a root sent afterwards ends the fall
+    bool const shouldFall = IsFlying() && !GetTransport();
     SendMoveRoot(true);
+
+    if (shouldFall)
+        GetMotionMaster()->MoveFall();
 
     StopMirrorTimers();                                     //disable timers(bars)
 
@@ -4753,39 +4760,160 @@ void Player::DurabilityPointLossForEquipSlot(EquipmentSlots slot)
         DurabilityPointsLoss(pItem, 1);
 }
 
+static uint32 CalculateDurabilityRepairCost(Item const* item, float discountMod)
+{
+    uint32 const maxDurability = item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+    uint32 const curDurability = item->GetUInt32Value(ITEM_FIELD_DURABILITY);
+    if (!maxDurability || curDurability >= maxDurability)
+        return 0;
+
+    uint32 const lostDurability = maxDurability - curDurability;
+    ItemTemplate const* ditemProto = item->GetTemplate();
+
+    DurabilityCostsEntry const* dcost = sDurabilityCostsStore.LookupEntry(ditemProto->ItemLevel);
+    if (!dcost)
+    {
+        LOG_ERROR("entities.player", "RepairDurability: Wrong item lvl {}", ditemProto->ItemLevel);
+        return 0;
+    }
+
+    uint32 const dQualitymodEntryId = (ditemProto->Quality + 1) * 2;
+    DurabilityQualityEntry const* dQualitymodEntry = sDurabilityQualityStore.LookupEntry(dQualitymodEntryId);
+    if (!dQualitymodEntry)
+    {
+        LOG_ERROR("entities.player", "RepairDurability: Wrong dQualityModEntry {}", dQualitymodEntryId);
+        return 0;
+    }
+
+    uint8 const multiplierId = ItemSubClassToDurabilityMultiplierId(ditemProto->Class, ditemProto->SubClass);
+    uint32 const dmultiplier = dcost->multiplier[multiplierId];
+
+    // Same rounding as the price the client shows: the cost is rounded to float, then half away from zero
+    // with a minimum of 1, then the discounted cost (in float) to the nearest copper, ties to even
+    float const baseCost = float(lostDurability * dmultiplier * double(dQualitymodEntry->quality_mod));
+    uint32 costs = std::max(uint32(double(baseCost) + 0.5), 1u);
+    costs = uint32(std::lrint(float(costs) * discountMod));
+
+    // Rate.RepairCost is not known to the client
+    costs = uint32(costs * sWorld->getFloatConfig(RATE_REPAIRCOST));
+
+    if (costs == 0)                                   // a Rate.RepairCost below 1
+        costs = 1;
+
+    return costs;
+}
+
 uint32 Player::DurabilityRepairAll(bool cost, float discountMod, bool guildBank)
 {
-    // a guild-paid repair saves the guild bank debit and the repaired items together
-    CharacterDatabaseTransaction trans = guildBank ? CharacterDatabase.BeginTransaction() : nullptr;
-    bool guildRefused = false;
+    if (cost && guildBank)
+        return _DurabilityRepairAllGuild(discountMod);
 
     uint32 TotalCost = 0;
     // equipped, backpack, bags itself
     for (uint8 i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; i++)
-        TotalCost += _DurabilityRepair(
-            ((INVENTORY_SLOT_BAG_0 << 8) | i), cost, discountMod, guildBank, trans, guildRefused);
+        TotalCost += _DurabilityRepair(((INVENTORY_SLOT_BAG_0 << 8) | i), cost, discountMod, false, nullptr);
 
     // bank, buyback and keys not repaired
 
     // items in inventory bags
     for (uint8 j = INVENTORY_SLOT_BAG_START; j < INVENTORY_SLOT_BAG_END; j++)
         for (uint8 i = 0; i < MAX_BAG_SIZE; i++)
-            TotalCost += _DurabilityRepair(((j << 8) | i), cost, discountMod, guildBank, trans, guildRefused);
+            TotalCost += _DurabilityRepair(((j << 8) | i), cost, discountMod, false, nullptr);
 
-    if (trans && TotalCost)
+    return TotalCost;
+}
+
+uint32 Player::_DurabilityRepairAllGuild(float discountMod)
+{
+    if (GetGuildId() == 0)
+        return 0;
+
+    Guild* guild = sGuildMgr->GetGuildById(GetGuildId());
+    if (!guild)
+        return 0;
+
+    Optional<uint32> remainingLimit = guild->GetMemberRemainingRepairMoney(GetGUID());
+    if (!remainingLimit)
+        return 0;
+
+    uint64 remainingBank = guild->GetTotalBankMoney();
+    uint32 totalCost = 0;
+    Optional<GuildCommandError> refusal;
+    std::vector<uint16> slotsToRepair;
+
+    auto collect = [&](uint16 pos)
     {
+        Item* item = GetItemByPos(pos);
+        if (!item)
+            return;
+
+        uint32 const itemCost = CalculateDurabilityRepairCost(item, discountMod);
+        if (!itemCost)
+            return;
+
+        uint32 const clampedCost = std::min(itemCost, uint32(MAX_MONEY_AMOUNT));
+        if (remainingBank < clampedCost)
+        {
+            if (!refusal)
+                refusal = ERR_GUILD_NOT_ENOUGH_MONEY;
+
+            return;
+        }
+
+        if (*remainingLimit < clampedCost)
+        {
+            if (!refusal)
+                refusal = ERR_GUILD_WITHDRAW_LIMIT;
+
+            return;
+        }
+
+        if (clampedCost > uint32(MAX_MONEY_AMOUNT) - totalCost)
+            return;
+
+        slotsToRepair.push_back(pos);
+        totalCost += clampedCost;
+        remainingBank -= clampedCost;
+        if (*remainingLimit != uint32(GUILD_WITHDRAW_MONEY_UNLIMITED))
+            *remainingLimit -= clampedCost;
+    };
+
+    // equipped, backpack, bags itself
+    for (uint8 i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; i++)
+        collect((INVENTORY_SLOT_BAG_0 << 8) | i);
+
+    // bank, buyback and keys not repaired
+
+    // items in inventory bags
+    for (uint8 j = INVENTORY_SLOT_BAG_START; j < INVENTORY_SLOT_BAG_END; j++)
+        for (uint8 i = 0; i < MAX_BAG_SIZE; i++)
+            collect((j << 8) | i);
+
+    // Withdraw the combined sum once so money log, bank event, daily limit, and hooks run once
+    if (totalCost > 0)
+    {
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        if (!guild->HandleMemberWithdrawMoney(GetSession(), totalCost, true, !refusal, trans))
+            return 0;
+
+        for (uint16 pos : slotsToRepair)
+            if (Item* item = GetItemByPos(pos))
+                _ApplyDurabilityRepair(item, pos);
+
         SaveInventoryAndGoldToDB(trans);
         CharacterDatabase.CommitTransaction(trans);
     }
 
-    return TotalCost;
+    if (refusal)
+        Guild::SendCommandResult(GetSession(), GUILD_COMMAND_REPAIR, *refusal);
+
+    return totalCost;
 }
 
 uint32 Player::DurabilityRepair(uint16 pos, bool cost, float discountMod, bool guildBank)
 {
     CharacterDatabaseTransaction trans = guildBank ? CharacterDatabase.BeginTransaction() : nullptr;
-    bool guildRefused = false;
-    uint32 TotalCost = _DurabilityRepair(pos, cost, discountMod, guildBank, trans, guildRefused);
+    uint32 TotalCost = _DurabilityRepair(pos, cost, discountMod, guildBank, trans);
 
     if (trans && TotalCost)
     {
@@ -4797,7 +4925,7 @@ uint32 Player::DurabilityRepair(uint16 pos, bool cost, float discountMod, bool g
 }
 
 uint32 Player::_DurabilityRepair(uint16 pos, bool cost, float discountMod, bool guildBank,
-    CharacterDatabaseTransaction trans, bool& guildRefused)
+    CharacterDatabaseTransaction trans)
 {
     Item* item = GetItemByPos(pos);
 
@@ -4813,39 +4941,11 @@ uint32 Player::_DurabilityRepair(uint16 pos, bool cost, float discountMod, bool 
 
     if (cost)
     {
-        uint32 LostDurability = maxDurability - curDurability;
-        if (LostDurability > 0)
+        if (curDurability < maxDurability)
         {
-            ItemTemplate const* ditemProto = item->GetTemplate();
-
-            DurabilityCostsEntry const* dcost = sDurabilityCostsStore.LookupEntry(ditemProto->ItemLevel);
-            if (!dcost)
-            {
-                LOG_ERROR("entities.player", "RepairDurability: Wrong item lvl {}", ditemProto->ItemLevel);
+            uint32 costs = CalculateDurabilityRepairCost(item, discountMod);
+            if (!costs)
                 return TotalCost;
-            }
-
-            uint32 dQualitymodEntryId = (ditemProto->Quality + 1) * 2;
-            DurabilityQualityEntry const* dQualitymodEntry = sDurabilityQualityStore.LookupEntry(dQualitymodEntryId);
-            if (!dQualitymodEntry)
-            {
-                LOG_ERROR("entities.player", "RepairDurability: Wrong dQualityModEntry {}", dQualitymodEntryId);
-                return TotalCost;
-            }
-
-            uint32 dmultiplier = dcost->multiplier[ItemSubClassToDurabilityMultiplierId(ditemProto->Class, ditemProto->SubClass)];
-
-            // Same rounding as the price the client shows: the cost is rounded to float, then half away from zero
-            // with a minimum of 1, then the discounted cost (in float) to the nearest copper, ties to even
-            float const baseCost = float(LostDurability * dmultiplier * double(dQualitymodEntry->quality_mod));
-            uint32 costs = std::max(uint32(double(baseCost) + 0.5), 1u);
-            costs = uint32(std::lrint(float(costs) * discountMod));
-
-            // Rate.RepairCost is not known to the client
-            costs = uint32(costs * sWorld->getFloatConfig(RATE_REPAIRCOST));
-
-            if (costs == 0)                                   // a Rate.RepairCost below 1
-                costs = 1;
 
             if (guildBank)
             {
@@ -4859,12 +4959,8 @@ uint32 Player::_DurabilityRepair(uint16 pos, bool cost, float discountMod, bool 
                 if (!guild)
                     return TotalCost;
 
-                // the client gets one refusal for a repair-all, not one per item
-                if (!guild->HandleMemberWithdrawMoney(GetSession(), costs, true, !guildRefused, trans))
-                {
-                    guildRefused = true;
+                if (!guild->HandleMemberWithdrawMoney(GetSession(), costs, true, true, trans))
                     return TotalCost;
-                }
 
                 TotalCost = costs;
             }
@@ -4878,6 +4974,18 @@ uint32 Player::_DurabilityRepair(uint16 pos, bool cost, float discountMod, bool 
         }
     }
 
+    _ApplyDurabilityRepair(item, pos);
+
+    return TotalCost;
+}
+
+void Player::_ApplyDurabilityRepair(Item* item, uint16 pos)
+{
+    uint32 const maxDurability = item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+    if (!maxDurability)
+        return;
+
+    uint32 const curDurability = item->GetUInt32Value(ITEM_FIELD_DURABILITY);
     item->SetUInt32Value(ITEM_FIELD_DURABILITY, maxDurability);
     item->SetState(ITEM_CHANGED, this);
 
@@ -4887,8 +4995,6 @@ uint32 Player::_DurabilityRepair(uint16 pos, bool cost, float discountMod, bool 
         _ApplyItemMods(item, pos & 255, true);
         SetVisibleItemSlot(pos & 255, item);
     }
-
-    return TotalCost;
 }
 
 GraveyardStruct const* Player::GetReleaseGraveyard(bool callHook)
@@ -6747,7 +6853,10 @@ void Player::DuelComplete(DuelCompleteType type)
         data << uint8(type == DUEL_WON ? 0 : 1);     // 0 = just won; 1 = fled
         data << opponent->GetName();
         data << GetName();
-        SendMessageToSet(&data, true);
+
+        // The loser may be invisible or far away, so send it to everybody around the winner
+        opponent->SendMessageToSet(&data, this);
+        SendDirectMessage(&data);
     }
 
     sScriptMgr->OnPlayerDuelEnd(opponent, this, type);
@@ -9349,7 +9458,15 @@ Unit* Player::GetGroupPet() const
     if (Unit* charm = GetCharm())
         return charm;
 
-    return GetPet();
+    if (Pet* pet = GetPet())
+        return pet;
+
+    if (ObjectGuid summonGuid = GetMinionGUID())
+        if (Creature* summon = ObjectAccessor::GetCreatureOrPetOrVehicle(*this, summonGuid))
+            if (summon->IsControllableGuardian())
+                return summon;
+
+    return nullptr;
 }
 
 void Player::ResendGroupPet()
@@ -11122,9 +11239,15 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     // cheating attempt
     if (count < 1) count = 1;
 
-    // cheating attempt
-    if (slot > MAX_BAG_SIZE && slot != NULL_SLOT)
-        return false;
+    // Backpack slots 15-16 and keyring slots sit above MAX_BAG_SIZE (36).
+    if (slot != NULL_SLOT)
+    {
+        bool const validSlot = bag == INVENTORY_SLOT_BAG_0
+            ? (slot < INVENTORY_SLOT_ITEM_END || (slot >= KEYRING_SLOT_START && slot < KEYRING_SLOT_END))
+            : (slot < MAX_BAG_SIZE);
+        if (!validSlot)
+            return false;
+    }
 
     if (!IsAlive())
         return false;
@@ -11132,13 +11255,13 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(item);
     if (!pProto)
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, nullptr, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, nullptr, vendorslot + 1, 0);
         return false;
     }
 
     if (!(pProto->AllowableClass & getClassMask()) && pProto->Bonding == BIND_WHEN_PICKED_UP && !IsGameMaster())
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, nullptr, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, nullptr, vendorslot + 1, 0);
         return false;
     }
 
@@ -11151,7 +11274,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     if (!creature)
     {
         LOG_DEBUG("network", "WORLD: BuyItemFromVendor - Unit ({}) not found or you can't interact with him.", vendorguid.ToString());
-        SendBuyError(BUY_ERR_DISTANCE_TOO_FAR, nullptr, item, 0);
+        SendBuyError(BUY_ERR_DISTANCE_TOO_FAR, nullptr, vendorslot + 1, 0);
         return false;
     }
 
@@ -11159,7 +11282,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     if (!sConditionMgr->IsObjectMeetToConditions(this, creature, conditions))
     {
         //LOG_DEBUG("condition", "BuyItemFromVendor: conditions not met for creature entry {} item {}", creature->GetEntry(), item);
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, vendorslot + 1, 0);
         return false;
     }
 
@@ -11170,13 +11293,13 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
         vendorEntry ? sObjectMgr->GetNpcVendorItemList(vendorEntry) : creature->GetVendorItems();
     if (!vItems || vItems->Empty())
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, vendorslot + 1, 0);
         return false;
     }
 
     if (vendorslot >= vItems->GetItemCount())
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, vendorslot + 1, 0);
         return false;
     }
 
@@ -11184,30 +11307,33 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     // store diff item (cheating)
     if (!crItem || crItem->item != item)
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, vendorslot + 1, 0);
         return false;
     }
 
     // Refundable one-per-slot items must be bought one at a time because StoreNewItem only returns the last copy.
     if (IsRefundableVendorItem(pProto, crItem) && uint64(pProto->BuyCount) * count > 1)
     {
-        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, vendorslot + 1, 0);
         return false;
     }
 
     // check current item amount if it limited
     if (crItem->maxcount != 0)
     {
-        if (creature->GetVendorItemCurrentCount(crItem) < pProto->BuyCount * count)
+        uint32 const currentCount = creature->GetVendorItemCurrentCount(crItem);
+        if (currentCount < pProto->BuyCount * count)
         {
-            SendBuyError(BUY_ERR_ITEM_ALREADY_SOLD, creature, item, 0);
+            // Use ALREADY_SOLD only at zero stock so partial stock stays shown.
+            BuyResult const err = currentCount ? BUY_ERR_ITEM_SOLD_OUT : BUY_ERR_ITEM_ALREADY_SOLD;
+            SendBuyError(err, creature, vendorslot + 1, 0);
             return false;
         }
     }
 
     if (pProto->RequiredReputationFaction && (uint32(GetReputationRank(pProto->RequiredReputationFaction)) < pProto->RequiredReputationRank))
     {
-        SendBuyError(BUY_ERR_REPUTATION_REQUIRE, creature, item, 0);
+        SendBuyError(BUY_ERR_REPUTATION_REQUIRE, creature, vendorslot + 1, 0);
         return false;
     }
 
@@ -11268,7 +11394,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
 
         if (!HasEnoughMoney(price))
         {
-            SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, creature, item, 0);
+            SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, creature, vendorslot + 1, 0);
             return false;
         }
     }
@@ -11764,17 +11890,51 @@ void Player::SetGroup(Group* group, int8 subgroup)
         m_group.setSubGroup((uint8)subgroup);
     }
 
+    UpdateGroupLeaderFlag();
     UpdateGroupVisibility();
+}
+
+void Player::UpdateGroupLeaderFlag()
+{
+    if (Group const* group = GetGroup(); group && group->IsLeader(GetGUID()))
+        SetPlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
+    else
+        RemovePlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
 }
 
 void Player::UpdateGroupVisibility()
 {
     UpdateObjectVisibility();
 
+    auto markGroupSpellClick = [](WorldObject* worldObject)
+    {
+        Creature* creature = worldObject->ToCreature();
+        if (!creature || !creature->HasNpcFlag(UNIT_NPC_FLAG_SPELLCLICK))
+            return;
+
+        SpellClickInfoMapBounds clickPair = sObjectMgr->GetSpellClickInfoMapBounds(creature->GetEntry());
+        for (auto itr = clickPair.first; itr != clickPair.second; ++itr)
+        {
+            if (itr->second.userType == SPELL_CLICK_USER_PARTY || itr->second.userType == SPELL_CLICK_USER_RAID)
+            {
+                creature->ForceValuesUpdateAtIndex(UNIT_NPC_FLAGS);
+                return;
+            }
+        }
+    };
+
+    if (IsInWorld())
+        DoForAllVisibleWorldObjects(markGroupSpellClick);
+
     // Group members see each other's pets and summons through stealth and invisibility
     for (Unit* controlled : m_Controlled)
-        if (controlled->IsInWorld())
-            controlled->UpdateObjectVisibility();
+    {
+        if (!controlled->IsInWorld())
+            continue;
+
+        markGroupSpellClick(controlled);
+        controlled->UpdateObjectVisibility();
+    }
 }
 
 void Player::SendInitialPacketsBeforeAddToMap()
@@ -13366,12 +13526,28 @@ void Player::SetMover(Unit* target)
         LOG_INFO("misc", "Player::SetMover (B1) - {}, {}, {}, {}, {}, {}, {}, {}", GetGUID().ToString(), GetMapId(), GetInstanceId(), FindMap()->GetId(), IsInWorld() ? 1 : 0, IsDuringRemoveFromWorld() ? 1 : 0, _movementMgr->IsBeingTeleported() ? 1 : 0, isBeingLoaded() ? 1 : 0);
         LOG_INFO("misc", "Player::SetMover (B2) - {}, {}, {}, {}, {}, {}, {}, {}", target->GetGUID().ToString(), target->GetMapId(), target->GetInstanceId(), target->FindMap()->GetId(), target->IsInWorld() ? 1 : 0, target->IsDuringRemoveFromWorld() ? 1 : 0, (target->ToPlayer() && target->ToPlayer()->GetMovementMgr().IsBeingTeleported() ? 1 : 0), target->isBeingLoaded() ? 1 : 0);
     }
+    Unit* oldMover = m_mover;
     m_mover->m_movedByPlayer = nullptr;
-    if (m_mover->IsCreature())
-        m_mover->GetMotionMaster()->Initialize();
-
     m_mover = target;
     m_mover->m_movedByPlayer = this;
+
+    if (oldMover != target)
+    {
+        bool const hadPendingRoot = _movementMgr->ClearPendingControlledRoot(oldMover->GetGUID());
+        if (Creature* oldCreature = oldMover->ToCreature())
+        {
+            if (oldCreature->IsInWorld() && !oldCreature->IsDuringRemoveFromWorld())
+            {
+                bool const rooted = oldCreature->IsImmobilizedState() ||
+                    (oldCreature->GetCreatureTemplate() && oldCreature->GetMovementTemplate().IsRooted());
+                if (rooted ? !oldCreature->HasUnitMovementFlag(MOVEMENTFLAG_ROOT) : hadPendingRoot)
+                    oldCreature->SendMoveRoot(rooted);
+            }
+
+            oldCreature->GetMotionMaster()->Initialize();
+        }
+    }
+
     if (m_mover->IsCreature())
         m_mover->GetMotionMaster()->Initialize();
 }
@@ -13573,6 +13749,7 @@ void Player::SetBattlegroundOrBattlefieldRaid(Group* group, int8 subgroup)
     m_group.link(group, this);
     m_group.setSubGroup((uint8)subgroup);
 
+    UpdateGroupLeaderFlag();
     UpdateGroupVisibility();
 }
 
@@ -13588,6 +13765,7 @@ void Player::RemoveFromBattlegroundOrBattlefieldRaid()
     }
     SetOriginalGroup(nullptr);
 
+    UpdateGroupLeaderFlag();
     UpdateGroupVisibility();
 }
 
