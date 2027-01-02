@@ -2333,6 +2333,10 @@ void Guild::BroadcastPacket(WorldPacket const* packet) const
 
 void Guild::MassInviteToEvent(WorldSession* session, uint32 minLevel, uint32 maxLevel, uint32 minRank)
 {
+    Player* sender = session->GetPlayer();
+    if (!sender)
+        return;
+
     uint32 count = 0;
 
     WorldPacket data(SMSG_CALENDAR_FILTER_GUILD);
@@ -2340,19 +2344,19 @@ void Guild::MassInviteToEvent(WorldSession* session, uint32 minLevel, uint32 max
 
     for (auto const& [guid, member] : m_members)
     {
-        // not sure if needed, maybe client checks it as well
-        if (count >= CALENDAR_MAX_INVITES)
-        {
-            if (Player* player = session->GetPlayer())
-                sCalendarMgr->SendCalendarCommandResult(player->GetGUID(), CALENDAR_ERROR_INVITES_EXCEEDED);
-            return;
-        }
-
         Player* player = member.FindPlayer();
         uint8 level = player ? player->GetLevel() : sCharacterCache->GetCharacterLevelByGuid(member.GetGUID());
 
-        if (member.GetGUID() != session->GetPlayer()->GetGUID() && level >= minLevel && level <= maxLevel && member.IsRankNotLower(minRank))
+        if (member.GetGUID() != sender->GetGUID() && level >= minLevel && level <= maxLevel &&
+            member.IsRankNotLower(minRank))
         {
+            // Reserve one slot for the event creator, who is not in the packet.
+            if (count >= CALENDAR_MAX_INVITES - 1)
+            {
+                sCalendarMgr->SendCalendarCommandResult(sender->GetGUID(), CALENDAR_ERROR_INVITES_EXCEEDED);
+                return;
+            }
+
             data.appendPackGUID(member.GetGUID().GetRawValue());
             data << uint8(level);
             ++count;
