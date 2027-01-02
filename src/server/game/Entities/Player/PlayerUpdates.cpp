@@ -38,11 +38,13 @@
 #include "Player.h"
 #include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "SkillDiscovery.h"
 #include "SocialMgr.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "UpdateData.h"
 #include "UpdateFieldFlags.h"
@@ -2608,6 +2610,10 @@ PendingSpellCastRequest const* Player::GetCastRequest(uint32 category) const
 bool Player::CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry /*= 0*/)
 {
     if (!sWorld->getBoolConfig(CONFIG_SPELL_QUEUE_ENABLED))
+        return false;
+
+    // The client selects the friend only for the moment of the request
+    if (spellInfo->HasEffect(SPELL_EFFECT_SUMMON_RAF_FRIEND))
         return false;
 
     // Check for existing cast request with the same category

@@ -22,6 +22,7 @@
 #include "Duration.h"
 #include "GridDefines.h"
 #include "LootMgr.h"
+#include "ObjectGuid.h"
 #include "PathGenerator.h"
 #include "SharedDefines.h"
 #include "SpellInfo.h"
@@ -901,6 +902,7 @@ public:
     bool _fromController = false;
     bool _petCastFailedSent = false;
     SystemTimePoint _globalCooldownEnd; // of the global cooldown this spell started
+    ObjectGuid _summonTargetGuid; // player who was selected when Summon Friend started
 };
 
 namespace Acore
