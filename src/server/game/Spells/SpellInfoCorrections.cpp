@@ -3573,6 +3573,14 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_0].MiscValue = 300;
     });
 
+    // The Sum is Greater than the Parts (13043) - Punch
+    ApplySpellFix({ 56746 }, [](SpellInfo* spellInfo)
+    {
+        // Sniffed: hits up to about 7.1 yards plus the target's combat reach, which is the spell's 3 yards plus the
+        // 4.05 of Nergeld's own combat reach. The area check adds only the target's
+        spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_7_YARDS); // 7yd
+    });
+
     // Not a Bug (13342)
     ApplySpellFix({ 60531 }, [](SpellInfo* spellInfo)
     {
