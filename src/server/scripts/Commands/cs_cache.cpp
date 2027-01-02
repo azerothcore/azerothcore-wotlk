@@ -24,6 +24,7 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "UpdateFields.h"
 
 using namespace Acore::ChatCommands;
 
@@ -105,11 +106,13 @@ public:
         {
             if (Player* target = ObjectAccessor::FindConnectedPlayer(player->GetGUID()))
             {
+                // not getGender(), which is the one of the current model
+                uint8 const gender = target->GetByteValue(PLAYER_BYTES_3, PLAYER_BYTES_3_OFFSET_GENDER);
                 if (sCharacterCache->HasCharacterCacheEntry(target->GetGUID()))
-                    sCharacterCache->UpdateCharacterData(target->GetGUID(), target->GetName(), target->getGender(), target->getRace());
+                    sCharacterCache->UpdateCharacterData(target->GetGUID(), target->GetName(), gender, target->getRace());
                 else
                     sCharacterCache->AddCharacterCacheEntry(target->GetGUID(), target->GetSession()->GetAccountId(), target->GetName(),
-                        target->getGender(), target->getRace(), target->getClass(), target->GetLevel());
+                        gender, target->getRace(), target->getClass(), target->GetLevel());
 
                 sCharacterCache->UpdateCharacterAccountId(target->GetGUID(), target->GetSession()->GetAccountId());
                 sCharacterCache->UpdateCharacterGuildId(target->GetGUID(), target->GetGuildId());
