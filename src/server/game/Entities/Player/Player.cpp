@@ -6853,7 +6853,10 @@ void Player::DuelComplete(DuelCompleteType type)
         data << uint8(type == DUEL_WON ? 0 : 1);     // 0 = just won; 1 = fled
         data << opponent->GetName();
         data << GetName();
-        SendMessageToSet(&data, true);
+
+        // The loser may be invisible or far away, so send it to everybody around the winner
+        opponent->SendMessageToSet(&data, this);
+        SendDirectMessage(&data);
     }
 
     sScriptMgr->OnPlayerDuelEnd(opponent, this, type);

@@ -16,6 +16,7 @@
  */
 
 #include "Chat.h"
+#include "Define.h"
 #include "Group.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -27,6 +28,7 @@
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gmock/gmock.h"
+#include "gtest/gtest.h"
 #include <string>
 #include <vector>
 
@@ -136,13 +138,16 @@ WorldPacket MakeClientChatPacket(uint32 chatType, uint32 lang, std::string const
 class TestGroup : public Group
 {
 public:
-    TestGroup(GroupType groupType, Player* leader, bool isBg)
+    TestGroup(GroupType groupType, Player* leader, bool isBg, bool isBf = false)
     {
         m_groupType = groupType;
         m_leaderGuid = leader->GetGUID();
         m_leaderName = leader->GetName();
         if (isBg)
             m_bgGroup = reinterpret_cast<Battleground*>(0x1);
+
+        if (isBf)
+            m_bfGroup = reinterpret_cast<Battlefield*>(0x1);
     }
 
     ~TestGroup()
@@ -154,6 +159,7 @@ public:
             p->SetOriginalGroup(nullptr);
 
         m_bgGroup = nullptr;
+        m_bfGroup = nullptr;
     }
 
     void AddTestMember(Player* player, uint8 subgroup, uint8 flags = 0)
@@ -403,4 +409,93 @@ TEST_F(ChatGroupRulesTest, AlreadyAfkPlayerCanClearAfkInCombat)
     Leader->GetSession()->HandleMessagechatOpcode(clearAfk);
 
     EXPECT_FALSE(Leader->isAFK());
+}
+
+TEST_F(ChatGroupRulesTest, SoloBattlegroundPartyAndRaidChatSendNotInParty)
+{
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_ADDON_CHANNEL)).WillByDefault(testing::Return(true));
+
+    TestGroup bgRaid(GROUPTYPE_BGRAID, Leader, true);
+    bgRaid.AddTestMember(Leader, 0);
+    bgRaid.AddTestMember(Member, 0);
+
+    auto expectNotInParty = [this](TestPlayer* sender, uint32 chatType, uint32 lang, std::string const& text)
+    {
+        ChatPacketCapture::Packets.clear();
+        WorldPacket pkt = MakeClientChatPacket(chatType, lang, text);
+        sender->GetSession()->HandleMessagechatOpcode(pkt);
+
+        EXPECT_TRUE(ChatPacketCapture::ForSession(Leader->GetSession(), SMSG_MESSAGECHAT).empty());
+        EXPECT_TRUE(ChatPacketCapture::ForSession(Member->GetSession(), SMSG_MESSAGECHAT).empty());
+        auto const replies = ChatPacketCapture::ForSession(sender->GetSession(), SMSG_CHAT_NOT_IN_PARTY);
+        ASSERT_EQ(replies.size(), 1u);
+        EXPECT_EQ(DecodeNotInPartyPacket(replies[0]), chatType);
+    };
+
+    expectNotInParty(Member, CHAT_MSG_PARTY, LANG_ZOMBIE, "Solo party");
+    expectNotInParty(Leader, CHAT_MSG_PARTY_LEADER, LANG_ZOMBIE, "Solo party leader");
+    expectNotInParty(Member, CHAT_MSG_RAID, LANG_ZOMBIE, "Solo raid");
+    expectNotInParty(Leader, CHAT_MSG_RAID_LEADER, LANG_ZOMBIE, "Solo raid leader");
+    expectNotInParty(Member, CHAT_MSG_PARTY, uint32(LANG_ADDON), "Prefix\tParty");
+    expectNotInParty(Member, CHAT_MSG_RAID, uint32(LANG_ADDON), "Prefix\tRaid");
+}
+
+TEST_F(ChatGroupRulesTest, BattlegroundPartyMemberRaidChatSendsNotInParty)
+{
+    TestGroup party(GROUPTYPE_NORMAL, Member, false);
+    party.AddOriginalMember(Member);
+    party.AddOriginalMember(Assistant);
+    TestGroup bgRaid(GROUPTYPE_BGRAID, Leader, true);
+    bgRaid.AddTestMember(Leader, 0);
+    bgRaid.AddTestMember(Member, 0);
+    bgRaid.AddTestMember(Assistant, 0);
+
+    WorldPacket pkt = MakeClientChatPacket(CHAT_MSG_RAID, LANG_ZOMBIE, "Not a raid");
+    Member->GetSession()->HandleMessagechatOpcode(pkt);
+
+    EXPECT_TRUE(ChatPacketCapture::ForSession(Assistant->GetSession(), SMSG_MESSAGECHAT).empty());
+    EXPECT_TRUE(ChatPacketCapture::ForSession(Leader->GetSession(), SMSG_MESSAGECHAT).empty());
+    auto const replies = ChatPacketCapture::ForSession(Member->GetSession(), SMSG_CHAT_NOT_IN_PARTY);
+    ASSERT_EQ(replies.size(), 1u);
+    EXPECT_EQ(DecodeNotInPartyPacket(replies[0]), uint32(CHAT_MSG_RAID));
+}
+
+TEST_F(ChatGroupRulesTest, BattlefieldRaidChatWithPreBattlePartyGoesToBattlefieldRaid)
+{
+    TestGroup party(GROUPTYPE_NORMAL, Member, false);
+    party.AddOriginalMember(Member);
+    party.AddOriginalMember(Assistant);
+    TestGroup bfRaid(GROUPTYPE_BGRAID, Leader, false, true);
+    bfRaid.AddTestMember(Leader, 0);
+    bfRaid.AddTestMember(Member, 0);
+    bfRaid.AddTestMember(Assistant, 0);
+
+    WorldPacket pkt = MakeClientChatPacket(CHAT_MSG_RAID, LANG_ZOMBIE, "Attack the keep");
+    Member->GetSession()->HandleMessagechatOpcode(pkt);
+
+    auto const received = ChatPacketCapture::ForSession(Leader->GetSession(), SMSG_MESSAGECHAT);
+    ASSERT_EQ(received.size(), 1u);
+    DecodedChat const chat = DecodeGenericChatPacket(received[0]);
+    EXPECT_EQ(chat.ChatType, uint8(CHAT_MSG_RAID));
+    EXPECT_EQ(chat.SenderGuid, Member->GetGUID());
+    EXPECT_EQ(chat.Text, "Attack the keep");
+    EXPECT_TRUE(ChatPacketCapture::ForSession(Member->GetSession(), SMSG_CHAT_NOT_IN_PARTY).empty());
+}
+
+TEST_F(ChatGroupRulesTest, EscapedPipeZeroInChatMessageArrives)
+{
+    WorldPacket sayPkt = MakeClientChatPacket(CHAT_MSG_SAY, LANG_ZOMBIE, "HP 100||0");
+    Leader->GetSession()->HandleMessagechatOpcode(sayPkt);
+
+    auto const sayMsgs = ChatPacketCapture::ForSession(Leader->GetSession(), SMSG_MESSAGECHAT);
+    ASSERT_EQ(sayMsgs.size(), 1u);
+    DecodedChat const say = DecodeGenericChatPacket(sayMsgs[0]);
+    EXPECT_EQ(say.ChatType, uint8(CHAT_MSG_SAY));
+    EXPECT_EQ(say.Text, "HP 100||0");
+
+    WorldPacket afkPkt = MakeClientChatPacket(CHAT_MSG_AFK, LANG_UNIVERSAL, "Away 1||0");
+    Leader->GetSession()->HandleMessagechatOpcode(afkPkt);
+
+    EXPECT_TRUE(Leader->isAFK());
+    EXPECT_EQ(Leader->autoReplyMsg, "Away 1||0");
 }

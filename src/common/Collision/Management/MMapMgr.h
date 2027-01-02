@@ -67,8 +67,11 @@ namespace MMAP
         MMapMgr() = default;
         ~MMapMgr() = default;
 
+        [[nodiscard]] static bool HasPerInstanceNavMesh(uint32 mapId);
         static std::shared_ptr<dtNavMesh> LoadNavMesh(uint32 mapId, std::string_view dataPath = {});
         static bool LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y, std::string_view dataPath = {});
+        // Replaces an already-loaded tile with a copy of data, invalidating old polygon refs.
+        static bool SwapTile(dtNavMesh* navMesh, unsigned char const* data, int dataSize);
         static ManagedNavMeshQuery CreateNavMeshQuery(dtNavMesh* navMesh);
 
     private:

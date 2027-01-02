@@ -161,8 +161,8 @@ std::pair<uint32, uint32> MailMgr::ProcessExpiredMails(bool serverUp, time_t cur
             if (has_items)
                 m->items.swap(itemsCache[m->messageID]);
 
-            // If it is mail from non-player, or if it's already return mail, it shouldn't be returned, but deleted
-            if (!m->IsSentByPlayer() || m->IsSentByGM() || (m->IsCODPayment() || m->IsReturnedMail()))
+            // Delete mails that cannot be returned
+            if (!m->CanBeReturned())
             {
                 if (has_items)
                 {
