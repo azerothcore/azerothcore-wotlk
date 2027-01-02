@@ -62,6 +62,7 @@
 #include <cstddef>
 #include <numeric>
 #include <string_view>
+#include <unordered_set>
 
 ScriptMapMap sSpellScripts;
 ScriptMapMap sEventScripts;
@@ -9462,32 +9463,58 @@ void ObjectMgr::LoadGameobjectQuestEnders()
     }
 }
 
+std::unordered_set<uint32> ObjectMgr::GetCreatureEntriesWithQuestGiverSpawn() const
+{
+    std::unordered_set<uint32> creatureEntries;
+    for (auto const& [spawnId, data] : _creatureDataStore)
+    {
+        // 0 means the spawn uses the template's npcflag
+        if (!(data.npcflag & UNIT_NPC_FLAG_QUESTGIVER))
+            continue;
+
+        // The spawn's npcflag applies to whichever entry it rolls; same precedence as Map::ChooseSpawnEntry
+        SpawnGroupRollData const* roll = GetSpawnGroupRollData(data.spawnGroupId, SPAWN_TYPE_CREATURE);
+        if (roll && !roll->entries.empty())
+        {
+            for (SpawnGroupEntryLimit const& limit : roll->entries)
+                creatureEntries.insert(limit.entry);
+        }
+        else if (SpawnEntryList const* choices = GetSpawnEntries(SPAWN_TYPE_CREATURE, spawnId))
+        {
+            for (SpawnEntryChoice const& choice : *choices)
+                creatureEntries.insert(choice.entry);
+        }
+        else
+            creatureEntries.insert(data.id);
+    }
+
+    return creatureEntries;
+}
+
+void ObjectMgr::CheckCreatureQuestRelations(QuestRelations const& relations, std::string_view table)
+{
+    std::unordered_set<uint32> const spawnQuestGivers = GetCreatureEntriesWithQuestGiverSpawn();
+
+    for (auto const& [entry, questId] : relations)
+    {
+        CreatureTemplate const* cInfo = GetCreatureTemplate(entry);
+        if (!cInfo)
+            LOG_ERROR("sql.sql", "Table `{}` have data for not existed creature entry ({}) and existed quest {}", table, entry, questId);
+        else if (!(cInfo->npcflag & UNIT_NPC_FLAG_QUESTGIVER) && !spawnQuestGivers.contains(entry))
+            LOG_ERROR("sql.sql", "Table `{}` has creature entry ({}) for quest {}, but npcflag does not include UNIT_NPC_FLAG_QUESTGIVER", table, entry, questId);
+    }
+}
+
 void ObjectMgr::LoadCreatureQuestStarters()
 {
     LoadQuestRelationsHelper(_creatureQuestRelations, "creature_queststarter", true, false);
-
-    for (QuestRelations::iterator itr = _creatureQuestRelations.begin(); itr != _creatureQuestRelations.end(); ++itr)
-    {
-        CreatureTemplate const* cInfo = GetCreatureTemplate(itr->first);
-        if (!cInfo)
-            LOG_ERROR("sql.sql", "Table `creature_queststarter` have data for not existed creature entry ({}) and existed quest {}", itr->first, itr->second);
-        else if (!(cInfo->npcflag & UNIT_NPC_FLAG_QUESTGIVER))
-            LOG_ERROR("sql.sql", "Table `creature_queststarter` has creature entry ({}) for quest {}, but npcflag does not include UNIT_NPC_FLAG_QUESTGIVER", itr->first, itr->second);
-    }
+    CheckCreatureQuestRelations(_creatureQuestRelations, "creature_queststarter");
 }
 
 void ObjectMgr::LoadCreatureQuestEnders()
 {
     LoadQuestRelationsHelper(_creatureQuestInvolvedRelations, "creature_questender", false, false);
-
-    for (QuestRelations::iterator itr = _creatureQuestInvolvedRelations.begin(); itr != _creatureQuestInvolvedRelations.end(); ++itr)
-    {
-        CreatureTemplate const* cInfo = GetCreatureTemplate(itr->first);
-        if (!cInfo)
-            LOG_ERROR("sql.sql", "Table `creature_questender` have data for not existed creature entry ({}) and existed quest {}", itr->first, itr->second);
-        else if (!(cInfo->npcflag & UNIT_NPC_FLAG_QUESTGIVER))
-            LOG_ERROR("sql.sql", "Table `creature_questender` has creature entry ({}) for quest {}, but npcflag does not include UNIT_NPC_FLAG_QUESTGIVER", itr->first, itr->second);
-    }
+    CheckCreatureQuestRelations(_creatureQuestInvolvedRelations, "creature_questender");
 }
 
 namespace
