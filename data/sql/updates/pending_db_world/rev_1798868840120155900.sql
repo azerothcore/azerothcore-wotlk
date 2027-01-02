@@ -6,7 +6,7 @@ INSERT INTO `acore_string` (`entry`, `content_default`) VALUES
 (35507, 'Removed while game event runs: {}'),
 (35508, ' (spawns: {})');
 
-DELETE FROM `acore_string_locale` WHERE `entry` IN (35506, 35507, 35508);
+DELETE FROM `acore_string_locale` WHERE `entry` IN (35506, 35507, 35508) AND `locale` IN ('koKR', 'frFR', 'deDE', 'zhCN', 'zhTW', 'esES', 'esMX', 'ruRU');
 INSERT INTO `acore_string_locale` (`entry`, `locale`, `content`) VALUES
 (35506, 'koKR', '게임 이벤트 진행 중 생성됨: {}'),
 (35506, 'frFR', 'Présent pendant l''événement : {}'),
