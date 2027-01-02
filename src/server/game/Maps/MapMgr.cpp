@@ -18,6 +18,7 @@
 #include "MapMgr.h"
 #include "Chat.h"
 #include "DatabaseEnv.h"
+#include "DynamicMMapTileBuilder.h"
 #include "GridDefines.h"
 #include "GridTerrainLoader.h"
 #include "Group.h"
@@ -348,6 +349,8 @@ void MapMgr::UnloadAll()
 
     if (m_updater.activated())
         m_updater.deactivate();
+
+    MMAP::DynamicTileBuilder::Shutdown();
 }
 
 void MapMgr::GetNumInstances(uint32& dungeons, uint32& battlegrounds, uint32& arenas)

@@ -10,6 +10,7 @@
 #include <G3D/g3dmath.h>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 template <class Node>
 class NodeArray
@@ -265,6 +266,18 @@ public:
         {
             node->intersectRay(ray, intersectCallback, max_dist, false);
         }
+    }
+
+    [[nodiscard]] std::vector<T const*> getObjects(int x, int y) const
+    {
+        std::vector<T const*> result;
+        if (x < 0 || x >= CELL_NUMBER || y < 0 || y >= CELL_NUMBER)
+            return result;
+
+        if (Node const* n = nodes[x][y])
+            n->getObjects(result);
+
+        return result;
     }
 
 private:

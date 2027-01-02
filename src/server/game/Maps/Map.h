@@ -19,8 +19,8 @@
 #define ACORE_MAP_H
 
 #include "Cell.h"
-#include "DataMap.h"
 #include "DBCStructure.h"
+#include "DataMap.h"
 #include "Define.h"
 #include "DynamicTree.h"
 #include "EventProcessor.h"
@@ -81,6 +81,11 @@ enum WeatherState : uint32;
 namespace VMAP
 {
     enum class ModelIgnoreFlags : uint32;
+}
+
+namespace MMAP
+{
+    class DynamicTileBuilder;
 }
 
 namespace Acore
@@ -438,6 +443,8 @@ public:
     void RemoveGameObjectModel(GameObjectModel const& model) { _mapCollisionData.GetDynamicTree().remove(model); }
     void InsertGameObjectModel(GameObjectModel const& model) { _mapCollisionData.GetDynamicTree().insert(model); }
     [[nodiscard]] bool ContainsGameObjectModel(GameObjectModel const& model) const { return _mapCollisionData.GetDynamicTree().contains(model);}
+    [[nodiscard]] bool HasDynamicNavMesh() const { return _mmapTileRebuilder != nullptr; }
+    void RequestRebuildNavMeshOnGameObjectModelChange(GameObjectModel const& model);
     [[nodiscard]] DynamicMapTree const& GetDynamicMapTree() const { return _mapCollisionData.GetDynamicTree(); }
     [[nodiscard]] float GetGameObjectFloor(uint32 phasemask, float x, float y, float z, float maxSearchDist = DEFAULT_HEIGHT_SEARCH) const
     {
@@ -655,6 +662,7 @@ protected:
     MapGridManager _mapGridManager;
     MapEntry const* i_mapEntry;
     MapCollisionData _mapCollisionData;
+    std::unique_ptr<MMAP::DynamicTileBuilder> _mmapTileRebuilder;
     uint8 i_spawnMode;
     uint32 i_InstanceId;
     uint32 m_unloadTimer;

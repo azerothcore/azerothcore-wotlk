@@ -22,6 +22,7 @@
 #include "G3D/Array.h"
 #include "G3D/Set.h"
 #include "G3D/Table.h"
+#include <vector>
 
 template<class T, class BoundsFunc = BoundsTrait<T>>
 class BIHWrap
@@ -125,6 +126,13 @@ public:
         balance();
         MDLCallback<IsectCallback> callback(intersectCallback, m_objects.getCArray(), m_objects.size());
         m_tree.intersectPoint(point, callback);
+    }
+
+    void getObjects(std::vector<T const*>& out) const
+    {
+        out.reserve(out.size() + m_objects_to_push.size());
+        for (auto it = m_objects_to_push.begin(); it != m_objects_to_push.end(); ++it)
+            out.push_back(*it);
     }
 };
 

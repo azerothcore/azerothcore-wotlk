@@ -25,6 +25,7 @@
 #include <G3D/Ray.h>
 #include <G3D/Vector3.h>
 #include <memory>
+#include <string>
 
 namespace VMAP
 {
@@ -65,6 +66,9 @@ public:
     ~GameObjectModel() = default;
 
     [[nodiscard]] G3D::Vector3 const& GetPosition() const { return iPos; }
+    [[nodiscard]] G3D::Matrix3 const& GetInvRot() const { return iInvRot; }
+    [[nodiscard]] float GetScale() const { return iScale; }
+    [[nodiscard]] std::shared_ptr<VMAP::WorldModel const> GetWorldModel() const { return iModel; }
 
     /** Enables\disables collision. */
     void disable() { phasemask = 0; }
@@ -72,6 +76,8 @@ public:
 
     [[nodiscard]] bool isEnabled() const { return phasemask != 0; }
     [[nodiscard]] bool IsMapObject() const { return isWmo; }
+    void IncludeInNavMesh(bool enable) { _includeInNavMesh = enable; }
+    [[nodiscard]] bool IsIncludedInNavMesh() const { return _includeInNavMesh; }
 
     bool intersectRay(G3D::Ray const& Ray, float& MaxDist, bool StopAtFirstHit, uint32 ph_mask, VMAP::ModelIgnoreFlags ignoreFlags) const;
     bool GetLocationInfo(G3D::Vector3 const& point, VMAP::LocationInfo& info, uint32 ph_mask) const;
@@ -93,6 +99,7 @@ private:
     std::shared_ptr<VMAP::WorldModel> iModel;
     std::unique_ptr<GameObjectModelOwnerBase> owner;
     bool isWmo{false};
+    bool _includeInNavMesh{false};
 };
 
 void LoadGameObjectModelList(std::string const& dataPath);

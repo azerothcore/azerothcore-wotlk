@@ -179,9 +179,10 @@ namespace
         return built;
     }
 
-    bool WriteTileFile(std::filesystem::path const& root, uint32 mapId, int tileX, int tileY, BuiltTile const& tile)
+    bool WriteTileFile(std::filesystem::path const& root, uint32 mapId, int tileX, int tileY, BuiltTile const& tile,
+                       MmapTileHeader const* customHeader = nullptr)
     {
-        MmapTileHeader header{};
+        MmapTileHeader header = customHeader ? *customHeader : MmapTileHeader{};
         header.size = static_cast<uint32>(tile.Size);
 
         std::ofstream tileFile(
@@ -195,7 +196,8 @@ namespace
         return tileFile.good();
     }
 
-    bool WriteMapAndTileFiles(std::filesystem::path const& root, uint32 mapId, BuiltTile const& tile)
+    bool WriteMapAndTileFiles(std::filesystem::path const& root, uint32 mapId, BuiltTile const& tile,
+                              MmapTileHeader const* customHeader = nullptr)
     {
         std::filesystem::create_directories(root / "mmaps");
 
@@ -215,7 +217,7 @@ namespace
         mapFile.write(reinterpret_cast<char const*>(&navParams), sizeof(navParams));
         mapFile.close();
 
-        return WriteTileFile(root, mapId, 0, 0, tile);
+        return WriteTileFile(root, mapId, 0, 0, tile, customHeader);
     }
 
     class InstanceNavMeshTest : public ::testing::Test
@@ -535,4 +537,46 @@ TEST_F(InstanceNavMeshTest, GundrakInstancesOwnSeparateNavMeshesWhileOtherMapsSh
     EXPECT_NE(sharedB.GetMapCollisionData().GetMMapData().GetNavMesh()->getTileAt(0, 0, 0), nullptr);
     EXPECT_FALSE(sharedParent.GetMapCollisionData().SwapMMapTile(bridgedTile.Data.get(), bridgedTile.Size));
     EXPECT_FALSE(sharedA.GetMapCollisionData().SwapMMapTile(bridgedTile.Data.get(), bridgedTile.Size));
+}
+
+TEST_F(InstanceNavMeshTest, ReadTileHeaderReadsConfigAndLiquids)
+{
+    BuiltTile const tile = BuildCorridorTile(false);
+    ASSERT_NE(tile.Data, nullptr);
+
+    MmapTileHeader expected{};
+    expected.usesLiquids = 0;
+    expected.recastConfig.walkableSlopeAngle = 55.0f;
+    expected.recastConfig.walkableRadius = 3;
+    expected.recastConfig.walkableHeight = 7;
+    expected.recastConfig.walkableClimb = 5;
+    expected.recastConfig.vertexPerMapEdge = 1600;
+    expected.recastConfig.vertexPerTileEdge = 64;
+    expected.recastConfig.tilesPerMapEdge = 25;
+    expected.recastConfig.baseUnitDim = 0.333f;
+    expected.recastConfig.cellSizeHorizontal = 0.333f;
+    expected.recastConfig.cellSizeVertical = 0.25f;
+    expected.recastConfig.maxSimplificationError = 1.5f;
+
+    ASSERT_TRUE(WriteMapAndTileFiles(_dataDir, 0, tile, &expected));
+
+    MmapTileHeader actual{};
+    ASSERT_TRUE(MMAP::MMapMgr::ReadTileHeader(0, 0, 0, actual, _dataPathStr));
+    EXPECT_EQ(actual.usesLiquids, 0);
+    EXPECT_EQ(actual.recastConfig, expected.recastConfig);
+
+    EXPECT_FALSE(MMAP::MMapMgr::ReadTileHeader(0, 1, 1, actual, _dataPathStr));
+
+    MmapTileHeader badVersion = expected;
+    badVersion.mmapVersion = MMAP_VERSION + 1;
+    ASSERT_TRUE(WriteMapAndTileFiles(_dataDir, 1, tile, &badVersion));
+    MmapTileHeader untouched = expected;
+    EXPECT_FALSE(MMAP::MMapMgr::ReadTileHeader(1, 0, 0, untouched, _dataPathStr));
+    EXPECT_EQ(untouched.mmapVersion, expected.mmapVersion);
+
+    MmapTileHeader badMagic = expected;
+    badMagic.mmapMagic = 0x12345678u;
+    ASSERT_TRUE(WriteMapAndTileFiles(_dataDir, 2, tile, &badMagic));
+    EXPECT_FALSE(MMAP::MMapMgr::ReadTileHeader(2, 0, 0, untouched, _dataPathStr));
+    EXPECT_EQ(untouched.mmapMagic, expected.mmapMagic);
 }

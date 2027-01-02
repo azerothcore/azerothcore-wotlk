@@ -20,6 +20,7 @@
 
 #include "Define.h"
 #include "Optional.h"
+#include <vector>
 
 namespace G3D
 {
@@ -60,6 +61,8 @@ public:
     void remove(GameObjectModel const&);
     [[nodiscard]] bool contains(GameObjectModel const&) const;
     [[nodiscard]] int size() const;
+    // Returns models touching map grid (gx, gy), matching ComputeGridCoord / LoadMMapTile.
+    [[nodiscard]] std::vector<GameObjectModel const*> GetModelsInTile(uint32 gx, uint32 gy) const;
 
     void balance();
     void update(uint32 diff);

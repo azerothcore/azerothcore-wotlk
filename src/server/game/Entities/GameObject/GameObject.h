@@ -441,6 +441,7 @@ private:
     void CheckRitualList();
     void ClearRitualList();
     void RemoveFromOwner();
+    void RequestNavMeshRebuildForModel() const;
     void SwitchDoorOrButton(bool activate, bool alternative = false);
     void UpdatePackedRotation();
 
