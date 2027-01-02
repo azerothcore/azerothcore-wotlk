@@ -17047,6 +17047,26 @@ void Unit::NearTeleportTo(float x, float y, float z, float orientation, bool cas
         ToPlayer()->GetMovementMgr().TeleportTo(GetMapId(), x, y, z, orientation, TELE_TO_NOT_LEAVE_COMBAT | (removeTransport ? 0 : TELE_TO_NOT_LEAVE_TRANSPORT) | TELE_TO_NOT_UNSUMMON_PET | (casting ? TELE_TO_SPELL : 0) | (vehicleTeleport ? TELE_TO_NOT_LEAVE_VEHICLE : 0) | (withPet ? TELE_TO_WITH_PET : 0) | (transportTeleport ? TELE_TO_TRANSPORT_TELEPORT : 0));
     else
     {
+        // A pet leaves the transport when asked to or when its owner is not on it, else it gets a new place on the deck
+        if (m_transport && !m_vehicle && !transportTeleport && GetCharmerOrOwnerGUID().IsPlayer() && !GetVehicleKit())
+        {
+            Unit const* owner = GetCharmerOrOwner();
+            if (owner && owner->GetVehicleBase())
+                owner = owner->GetVehicleBase();
+
+            if (removeTransport || (owner && owner->GetTransport() != m_transport))
+                m_transport->RemovePassenger(this, true);
+            else
+            {
+                float offsetX = x;
+                float offsetY = y;
+                float offsetZ = z;
+                float offsetO = orientation;
+                m_transport->CalculatePassengerOffset(offsetX, offsetY, offsetZ, &offsetO);
+                m_movementInfo.transport.pos.Relocate(offsetX, offsetY, offsetZ, offsetO);
+            }
+        }
+
         Position pos = {x, y, z, orientation};
         SendTeleportPacket(pos);
         UpdatePosition(x, y, z, orientation, true);
