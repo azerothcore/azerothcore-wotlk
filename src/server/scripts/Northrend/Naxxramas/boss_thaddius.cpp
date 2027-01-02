@@ -18,7 +18,9 @@
 #include "AreaTriggerScript.h"
 #include "CreatureScript.h"
 #include "GameObject.h"
+#include "MoveSplineInit.h"
 #include "Player.h"
+#include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
@@ -56,7 +58,8 @@ enum Says
 
 enum Spells
 {
-    SPELL_MAGNETIC_PULL                 = 28337,
+    SPELL_MAGNETIC_PULL                 = 54517,
+    SPELL_MAGNETIC_PULL_JUMP            = 54485,
     SPELL_TESLA_SHOCK                   = 28099,
     SPELL_SHOCK_VISUAL                  = 28159,
 
@@ -95,13 +98,15 @@ enum Events
     EVENT_THADDIUS_ENTER_COMBAT         = 6,
     EVENT_THADDIUS_CHAIN_LIGHTNING      = 7,
     EVENT_THADDIUS_POLARITY_SHIFT       = 8,
-    EVENT_ALLOW_BALL_LIGHTNING          = 9
+    EVENT_ALLOW_BALL_LIGHTNING          = 9,
+    EVENT_THADDIUS_DESPAWN_COILS        = 10,
+    EVENT_THADDIUS_FACE_VICTIM          = 11
 };
 
 enum Misc
 {
-    ACTION_MAGNETIC_PULL                = 1,
-    ACTION_SUMMON_DIED                  = 2,
+    ACTION_STALAGG_DIED                 = 1,
+    ACTION_FEUGEN_DIED                  = 2,
     ACTION_RESTORE                      = 3,
     GO_TESLA_COIL_LEFT                  = 181478,
     GO_TESLA_COIL_RIGHT                 = 181477,
@@ -139,12 +144,13 @@ public:
 
         void DoAction(int32 param) override
         {
-            if (param == ACTION_SUMMON_DIED)
+            if (param == ACTION_STALAGG_DIED || param == ACTION_FEUGEN_DIED)
             {
                 if (summonTimer)
                 {
+                    // the overload is timed from Stalagg's fall, also when he fell first
+                    reviveTimer = param == ACTION_STALAGG_DIED ? 1 : summonTimer;
                     summonTimer = 0;
-                    reviveTimer = 1;
                     return;
                 }
                 summonTimer = 1;
@@ -156,7 +162,9 @@ public:
             BossAI::Reset();
             events.Reset();
             summons.DespawnAll();
-            me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+            me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+            me->SetImmuneToPC(false);
+            me->SetReactState(REACT_AGGRESSIVE);
             me->SetControlled(true, UNIT_STATE_ROOT);
             summonTimer = 0;
             reviveTimer = 0;
@@ -244,21 +252,18 @@ public:
             if (reviveTimer)
             {
                 reviveTimer += diff;
-                if (reviveTimer >= 12000)
+                if (reviveTimer >= RAID_MODE<uint32>(11500, 11100))
                 {
-                    summons.DoForAllSummons([this](WorldObject* summon)
+                    summons.DoForAllSummons([](WorldObject* summon)
                     {
                         if (summon->GetEntry() == NPC_TESLA_COIL)
-                        {
                             summon->ToCreature()->AI()->Talk(EMOTE_TESLA_OVERLOAD);
-                            summon->ToCreature()->CastSpell(me, SPELL_SHOCK_VISUAL, true);
-                        }
                         else // Stalagg and Feugen only feign death; the overload finishes them off
                             summon->ToCreature()->KillSelf();
                     });
 
                     reviveTimer = 0;
-                    events.ScheduleEvent(EVENT_THADDIUS_INIT, 750ms);
+                    events.ScheduleEvent(EVENT_THADDIUS_INIT, 2200ms, 3500ms);
                 }
                 return;
             }
@@ -281,14 +286,27 @@ public:
             switch (events.ExecuteEvent())
             {
                 case EVENT_THADDIUS_INIT:
-                {
-                    me->RemoveAllAuras();
-                    me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                    summons.DoForAllSummons([](WorldObject* summon)
+                    summons.DoForAllSummons([this](WorldObject* summon)
                     {
                         if (summon->GetEntry() == NPC_TESLA_COIL)
-                            summon->ToCreature()->KillSelf();
+                            summon->ToCreature()->CastSpell(me, SPELL_SHOCK_VISUAL, true);
                     });
+
+                    me->RemoveAllAuras();
+                    // stays unselectable until he engages, and immune to players once the stun is gone; passive and
+                    // keeping combat so the threat entries this takes offline don't make him evade meanwhile
+                    me->SetReactState(REACT_PASSIVE);
+                    me->SetImmuneToPC(true, true);
+                    DoCastSelf(SPELL_THADDIUS_VISUAL_LIGHTNING, true);
+                    events.ScheduleEvent(EVENT_THADDIUS_ENTER_COMBAT, 1600ms);
+                    break;
+                case EVENT_THADDIUS_ENTER_COMBAT:
+                    Talk(SAY_AGGRO);
+                    me->SetReactState(REACT_AGGRESSIVE);
+                    me->SetControlled(false, UNIT_STATE_STUNNED);
+                    me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+                    me->SetImmuneToPC(false);
+                    me->SetControlled(false, UNIT_STATE_ROOT);
 
                     if (GameObject* go = me->FindNearestGameObject(GO_TESLA_COIL_LEFT, 100.0f))
                         go->SetGoState(GO_STATE_READY);
@@ -296,21 +314,15 @@ public:
                     if (GameObject* go = me->FindNearestGameObject(GO_TESLA_COIL_RIGHT, 100.0f))
                         go->SetGoState(GO_STATE_READY);
 
-                    DoCastSelf(SPELL_THADDIUS_VISUAL_LIGHTNING, true);
-                    events.ScheduleEvent(EVENT_THADDIUS_ENTER_COMBAT, 1s);
-                    break;
-                }
-                case EVENT_THADDIUS_ENTER_COMBAT:
-                    Talk(SAY_AGGRO);
-                    me->SetReactState(REACT_AGGRESSIVE);
-                    me->SetControlled(false, UNIT_STATE_STUNNED);
-                    me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                    me->SetControlled(false, UNIT_STATE_ROOT);
-                    events.ScheduleEvent(EVENT_THADDIUS_CHAIN_LIGHTNING, 14s);
-                    events.ScheduleEvent(EVENT_THADDIUS_POLARITY_SHIFT, 20s);
+                    events.ScheduleEvent(EVENT_THADDIUS_DESPAWN_COILS, 5200ms);
+                    events.ScheduleEvent(EVENT_THADDIUS_CHAIN_LIGHTNING, 3600ms, 8500ms);
+                    events.ScheduleEvent(EVENT_THADDIUS_POLARITY_SHIFT, 10900ms);
                     events.ScheduleEvent(EVENT_ALLOW_BALL_LIGHTNING, 5s);
                     ScheduleEnrageTimer(SPELL_BERSERK, 6min);
                     return;
+                case EVENT_THADDIUS_DESPAWN_COILS:
+                    summons.DespawnEntry(NPC_TESLA_COIL);
+                    break;
                 case EVENT_THADDIUS_CHAIN_LIGHTNING:
                     if (me->HasUnitState(UNIT_STATE_CASTING))
                     {
@@ -319,9 +331,22 @@ public:
                         return;
                     }
 
-                    DoCastVictim(SPELL_CHAIN_LIGHTNING);
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random))
+                    {
+                        if (DoCast(target, SPELL_CHAIN_LIGHTNING) == SPELL_CAST_OK)
+                        {
+                            // the core doesn't show clients a turn for instant casts, so target the unit he hits
+                            me->SetTarget(target->GetGUID());
+                            events.RescheduleEvent(EVENT_THADDIUS_FACE_VICTIM, RAID_MODE(1600ms, 1200ms));
+                        }
+                    }
+
                     events.ScheduleEvent(EVENT_ALLOW_BALL_LIGHTNING, 1s);
-                    events.Repeat(15s);
+                    events.Repeat(3600ms, 10900ms);
+                    break;
+                case EVENT_THADDIUS_FACE_VICTIM:
+                    if (Unit* victim = me->GetVictim())
+                        me->SetTarget(victim->GetGUID());
                     break;
                 case EVENT_THADDIUS_POLARITY_SHIFT:
                     if (me->HasUnitState(UNIT_STATE_CASTING))
@@ -333,7 +358,7 @@ public:
 
                     DoCastAOE(SPELL_POLARITY_SHIFT);
                     events.ScheduleEvent(EVENT_ALLOW_BALL_LIGHTNING, 3s);
-                    events.Repeat(30s);
+                    events.Repeat(29s, 33s);
                     break;
                 case EVENT_ALLOW_BALL_LIGHTNING:
                     ballLightningEnabled = true;
@@ -370,7 +395,6 @@ public:
 
         InstanceScript* instance;
         EventMap events;
-        uint32 pullTimer{};
         uint32 visualTimer{};
         bool overload;
         bool isFeignDeath{};
@@ -378,12 +402,10 @@ public:
 
         void Reset() override
         {
-            pullTimer = 0;
             visualTimer = 1;
             overload = false;
             isFeignDeath = false;
             events.Reset();
-            me->SetControlled(false, UNIT_STATE_STUNNED);
             if (Creature* cr = me->FindNearestCreature(NPC_TESLA_COIL, 150.0f))
             {
                 cr->CastSpell(cr, me->GetEntry() == NPC_STALAGG ? SPELL_STALAGG_CHAIN : SPELL_FEUGEN_CHAIN, false);
@@ -394,8 +416,6 @@ public:
 
         void EnterEvadeMode(EvadeReason why) override
         {
-            me->SetControlled(false, UNIT_STATE_STUNNED);
-
             if (why == EVADE_REASON_BOUNDARY)
                 if (Creature* thaddius = instance->GetCreature(DATA_THADDIUS_BOSS))
                     thaddius->AI()->EnterEvadeMode(EVADE_REASON_BOUNDARY);
@@ -412,19 +432,19 @@ public:
             }
             if (me->GetEntry() == NPC_STALAGG)
             {
-                events.ScheduleEvent(EVENT_MINION_POWER_SURGE, 10s);
+                events.ScheduleEvent(EVENT_MINION_POWER_SURGE, 10s, 11500ms);
                 Talk(SAY_STAL_AGGRO);
             }
             else
             {
-                events.ScheduleEvent(EVENT_MINION_STATIC_FIELD, 5s);
+                events.ScheduleEvent(EVENT_MINION_STATIC_FIELD, 5s, 6500ms);
                 Talk(SAY_FEUG_AGGRO);
             }
             events.ScheduleEvent(EVENT_MINION_CHECK_DISTANCE, 5s);
 
             if (me->GetEntry() == NPC_STALAGG) // This event needs synchronisation, called for stalagg only
             {
-                events.ScheduleEvent(EVENT_MINION_MAGNETIC_PULL, 20s);
+                events.ScheduleEvent(EVENT_MINION_MAGNETIC_PULL, RAID_MODE(21000ms, 20700ms));
             }
 
             if (Creature* cr = me->GetInstanceScript()->GetCreature(DATA_THADDIUS_BOSS))
@@ -434,14 +454,17 @@ public:
             }
         }
 
+        // The new tank gets the old tank's threat on top of their own, unmodified and never redirected
+        static void MoveThreat(Creature* add, Unit* oldTank, Unit* newTank)
+        {
+            float const threat = add->GetThreatMgr().GetThreat(oldTank);
+            add->GetThreatMgr().ModifyThreatByPercent(oldTank, -100);
+            add->GetThreatMgr().AddThreat(newTank, threat, nullptr, true, true);
+        }
+
         void DoAction(int32 param) override
         {
-            if (param == ACTION_MAGNETIC_PULL)
-            {
-                pullTimer = 1;
-                me->SetControlled(true, UNIT_STATE_STUNNED);
-            }
-            else if (param == ACTION_RESTORE)
+            if (param == ACTION_RESTORE)
             {
                 if (isFeignDeath)
                 {
@@ -481,16 +504,13 @@ public:
             Talk(me->GetEntry() == NPC_STALAGG ? SAY_STAL_DEATH : SAY_FEUG_DEATH);
             Talk(me->GetEntry() == NPC_STALAGG ? EMOTE_STAL_DEATH : EMOTE_FEUG_DEATH);
 
-            if (Creature* thaddius = instance->GetCreature(DATA_THADDIUS_BOSS))
-                thaddius->AI()->DoAction(ACTION_SUMMON_DIED);
+            ReportDeath();
 
             me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
             me->RemoveAllAuras();
             me->SetReactState(REACT_PASSIVE);
             me->AttackStop();
             overload = false;
-            pullTimer = 0;
-            me->SetControlled(false, UNIT_STATE_STUNNED);
             me->SetControlled(true, UNIT_STATE_ROOT);
             me->SetStandState(UNIT_STAND_STATE_DEAD);
         }
@@ -500,8 +520,13 @@ public:
             // covers deaths that bypass DamageTaken (e.g. .die command via Unit::Kill);
             // the overload KillSelf() arrives with isFeignDeath still set, so it can't double-fire
             if (!isFeignDeath)
-                if (Creature* thaddius = instance->GetCreature(DATA_THADDIUS_BOSS))
-                    thaddius->AI()->DoAction(ACTION_SUMMON_DIED);
+                ReportDeath();
+        }
+
+        void ReportDeath()
+        {
+            if (Creature* thaddius = instance->GetCreature(DATA_THADDIUS_BOSS))
+                thaddius->AI()->DoAction(me->GetEntry() == NPC_STALAGG ? ACTION_STALAGG_DIED : ACTION_FEUGEN_DIED);
         }
 
         void KilledUnit(Unit* who) override
@@ -536,17 +561,6 @@ public:
             if (!UpdateVictim())
                 return;
 
-            if (pullTimer) // Disable AI during pull
-            {
-                pullTimer += diff;
-                if (pullTimer >= 3000)
-                {
-                    me->SetControlled(false, UNIT_STATE_STUNNED);
-                    pullTimer = 0;
-                }
-                return;
-            }
-
             events.Update(diff);
             if (me->HasUnitState(UNIT_STATE_CASTING))
                 return;
@@ -555,37 +569,37 @@ public:
             {
                 case EVENT_MINION_POWER_SURGE:
                     me->CastSpell(me, SPELL_POWER_SURGE, false);
-                    events.Repeat(19s);
+                    events.Repeat(25500ms, 30800ms);
                     break;
                 case EVENT_MINION_STATIC_FIELD:
                     me->CastSpell(me, SPELL_STATIC_FIELD, false);
-                    events.Repeat(3s);
+                    events.Repeat(RAID_MODE(6500ms, 6100ms));
                     break;
                 case EVENT_MINION_MAGNETIC_PULL:
-                {
-                    events.Repeat(20s);
-                    if (Creature* feugen = me->GetInstanceScript()->GetCreature(DATA_FEUGEN_BOSS))
+                    events.Repeat(RAID_MODE(21000ms, 20600ms));
+                    if (Creature* feugen = instance->GetCreature(DATA_FEUGEN_BOSS))
                     {
-                        if (!feugen->IsAlive() || !feugen->GetVictim() || !me->GetVictim())
-                            return;
-
-                        float threatFeugen = feugen->GetThreatMgr().GetThreat(feugen->GetVictim());
-                        float threatStalagg = me->GetThreatMgr().GetThreat(me->GetVictim());
                         Unit* tankFeugen = feugen->GetVictim();
                         Unit* tankStalagg = me->GetVictim();
+                        if (!feugen->IsAlive() || !tankFeugen || !tankStalagg)
+                            break;
 
-                        feugen->GetThreatMgr().ModifyThreatByPercent(tankFeugen, -100);
-                        feugen->AddThreat(tankStalagg, threatFeugen);
-                        feugen->CastSpell(tankStalagg, SPELL_MAGNETIC_PULL, true);
-                        feugen->AI()->DoAction(ACTION_MAGNETIC_PULL);
+                        feugen->CastSpell(feugen, SPELL_MAGNETIC_PULL, true);
 
-                        me->GetThreatMgr().ModifyThreatByPercent(tankStalagg, -100);
-                        me->AddThreat(tankFeugen, threatStalagg);
-                        me->CastSpell(tankFeugen, SPELL_MAGNETIC_PULL, true);
-                        DoAction(ACTION_MAGNETIC_PULL);
+                        // one player tanking both can only go to one of them
+                        if (tankFeugen == tankStalagg)
+                        {
+                            tankFeugen->CastSpell(feugen, SPELL_MAGNETIC_PULL_JUMP, true);
+                            break;
+                        }
+
+                        MoveThreat(feugen, tankFeugen, tankStalagg);
+                        MoveThreat(me, tankStalagg, tankFeugen);
+                        // cast by the tanks, so their own immunities can't stop it
+                        tankStalagg->CastSpell(feugen, SPELL_MAGNETIC_PULL_JUMP, true);
+                        tankFeugen->CastSpell(me, SPELL_MAGNETIC_PULL_JUMP, true);
                     }
                     break;
-                }
                 case EVENT_MINION_CHECK_DISTANCE:
                     if (Creature* cr = ObjectAccessor::GetCreature(*me, myCoil))
                     {
@@ -618,6 +632,36 @@ public:
             DoMeleeAttackIfReady();
         }
     };
+};
+
+// 54485 - Magnetic Pull Alt
+class spell_thaddius_magnetic_pull_jump : public SpellScript
+{
+    PrepareSpellScript(spell_thaddius_magnetic_pull_jump);
+
+    void HandleJump(SpellEffIndex effIndex)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Unit* add = GetHitUnit();
+        if (!player || !add)
+            return;
+
+        PreventHitDefaultEffect(effIndex);
+
+        // Sniffed speed and height. The normal jump is limited to 28 yards per second, a smooth spline is not
+        Movement::MoveSplineInit init(player);
+        init.MoveTo(add->GetPositionX(), add->GetPositionY(), add->GetPositionZ());
+        init.SetParabolic(2.5f, 0.0f);
+        init.SetSmooth();
+        init.SetVelocity(50.0f);
+        init.Launch();
+        sScriptMgr->AnticheatSetUnderACKmount(player);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget += SpellEffectFn(spell_thaddius_magnetic_pull_jump::HandleJump, EFFECT_0, SPELL_EFFECT_JUMP);
+    }
 };
 
 class spell_thaddius_pos_neg_charge : public SpellScript
@@ -762,6 +806,7 @@ void AddSC_boss_thaddius()
     new boss_thaddius();
     new boss_thaddius_summon();
     new npc_tesla();
+    RegisterSpellScript(spell_thaddius_magnetic_pull_jump);
     RegisterSpellScript(spell_thaddius_pos_neg_charge);
     RegisterSpellScript(spell_thaddius_polarity_shift);
     new at_thaddius_entrance();

@@ -44,13 +44,21 @@ enum Events
     EVENT_HEALTH_CHECK              = 1,
     EVENT_HATEFUL_STRIKE            = 2,
     EVENT_SLIME_BOLT                = 3,
-    EVENT_BERSERK                   = 4
+    EVENT_BERSERK                   = 4,
+    EVENT_SLAY_TEXT_READY           = 5
 };
 
 enum Misc
 {
     ACHIEV_TIMED_START_EVENT        = 10286,
     HATEFUL_THREAT_AMT              = 1000
+};
+
+// Points of his patrol (path 1281350) where he rests
+enum PatrolPoints
+{
+    POINT_REST_EAST                 = 1,
+    POINT_REST_WEST                 = 8
 };
 
 class boss_patchwerk : public CreatureScript
@@ -81,8 +89,12 @@ public:
             if (!who->IsPlayer())
                 return;
 
-            if (!urand(0, 3))
+            // Every kill, but at most once in 20 s
+            if (!events.HasTimeUntilEvent(EVENT_SLAY_TEXT_READY))
+            {
                 Talk(SAY_SLAY);
+                events.ScheduleEvent(EVENT_SLAY_TEXT_READY, 20s);
+            }
 
             instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
         }
@@ -98,10 +110,20 @@ public:
             BossAI::JustEngagedWith(who);
             Talk(SAY_AGGRO);
             me->SetInCombatWithZone();
-            events.ScheduleEvent(EVENT_HATEFUL_STRIKE, 1500ms);
+            events.ScheduleEvent(EVENT_HATEFUL_STRIKE, 3400ms);
             events.ScheduleEvent(EVENT_BERSERK, 6min);
             events.ScheduleEvent(EVENT_HEALTH_CHECK, 1s);
             instance->DoStartTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_TIMED_START_EVENT);
+        }
+
+        void MovementInform(uint32 type, uint32 pointId) override
+        {
+            if (type != WAYPOINT_MOTION_TYPE || (pointId != POINT_REST_EAST && pointId != POINT_REST_WEST))
+                return;
+
+            // The path holds the shortest rest, he often stays 15 or 30 s longer
+            if (uint32 extraRest = urand(0, 2) * 15 * IN_MILLISECONDS)
+                me->PauseMovement(extraRest);
         }
 
         void UpdateAI(uint32 diff) override
@@ -117,7 +139,7 @@ public:
             {
                 case EVENT_HATEFUL_STRIKE:
                     DoCastSelf(SPELL_HATEFUL_STRIKE_PRIMER, true);
-                    events.Repeat(1s);
+                    events.Repeat(1200ms);
                     break;
                 case EVENT_BERSERK:
                     Talk(EMOTE_BERSERK);
