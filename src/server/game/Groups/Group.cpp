@@ -2826,10 +2826,12 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
                         else if (member->GetMovementMgr().IsBeingTeleportedFar() &&
                                  member->GetMovementMgr().GetTeleportDest().GetMapId() == instanceSave->GetMapId())
                         {
-                            // Not when the member goes to the heroic version of it
+                            // Not when the member goes to another copy of it: a summon is for a certain copy
+                            uint32 const destInstanceId = member->GetMovementMgr().GetTeleportDestInstanceId();
                             Difficulty difficulty = member->GetDifficulty(entry->IsRaid());
                             GetDownscaledMapDifficultyData(instanceSave->GetMapId(), difficulty);
-                            if (difficulty == instanceSave->GetDifficulty())
+                            if (destInstanceId ? destInstanceId == instanceSave->GetInstanceId()
+                                : difficulty == instanceSave->GetDifficulty())
                                 memberFailure = INSTANCE_RESET_FAILED_ZONING;
                         }
                     }

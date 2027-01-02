@@ -312,6 +312,21 @@ protected:
         player->GetMovementMgr().SetSemaphoreTeleportFar(GameTime::GetGameTime().count());
     }
 
+    static void StartFarTeleportTo(Player* player, uint32 destMapId, uint32 destInstanceId)
+    {
+        if (player->IsInWorld())
+            player->RemoveFromWorld();
+
+        // Use an open-world delayed teleport to pin the destination copy without dungeon template setup.
+        PlayerMovementMgr& moveMgr = player->GetMovementMgr();
+        moveMgr.SetMustDelayTeleport(true);
+        EXPECT_TRUE(moveMgr.TeleportTo(MAP_EASTERN_KINGDOMS, 0.0f, 0.0f, 0.0f, 0.0f, 0, nullptr, true,
+            destInstanceId));
+        moveMgr.SetMustDelayTeleport(false);
+        moveMgr.SetHasDelayedTeleport(false);
+        moveMgr.GetTeleportDest() = WorldLocation(destMapId, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
+
 private:
     std::map<uint32, std::optional<MapEntry>> _savedMapEntries;
     std::vector<uint32> _addedMapDiffKeys;
@@ -494,6 +509,45 @@ TEST_F(InstanceResetTest, GroupResetAllowsMemberZoningIntoHeroicCopy)
     // A dungeon with no heroic version downscales to normal, so zoning into it still blocks.
     ASSERT_NE(CreateAndBindSave(MAP_STORMWIND_STOCKADE, 97502, DUNGEON_DIFFICULTY_NORMAL, { leader }), nullptr);
     StartFarTeleportTo(zoningMember, MAP_STORMWIND_STOCKADE);
+    InstanceResetPacketCapture::Clear();
+    group.ResetInstances(INSTANCE_RESET_ALL, false, leader);
+
+    EXPECT_TRUE(InstanceResetPacketCapture::SuccessMaps[leader->GetSession()].empty());
+    EXPECT_NE(sInstanceSaveMgr->PlayerGetBoundInstance(
+        leader->GetGUID(), MAP_STORMWIND_STOCKADE, DUNGEON_DIFFICULTY_NORMAL), nullptr);
+
+    auto const& failed = InstanceResetPacketCapture::FailedRecords[leader->GetSession()];
+    ASSERT_EQ(failed.size(), 1u);
+    EXPECT_EQ(failed[0].Reason, uint32(INSTANCE_RESET_FAILED_ZONING));
+    EXPECT_EQ(failed[0].MapId, uint32(MAP_STORMWIND_STOCKADE));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(InstanceResetTest, GroupResetChecksPinnedDestinationInstanceId)
+{
+    TestPlayer* leader = CreateOnlinePlayer(97601, "LeaderPinnedCopy");
+    TestPlayer* zoningMember = CreateOnlinePlayer(97602, "PinnedCopyMember");
+
+    TestResetGroup group(97601, leader);
+    group.AddOnlineMember(zoningMember);
+
+    // A member teleporting to another copy of the same dungeon and difficulty does not block the reset.
+    ASSERT_NE(CreateAndBindSave(MAP_STORMWIND_STOCKADE, 97601, DUNGEON_DIFFICULTY_NORMAL, { leader }), nullptr);
+    StartFarTeleportTo(zoningMember, MAP_STORMWIND_STOCKADE, 97602);
+    ASSERT_TRUE(zoningMember->GetMovementMgr().IsBeingTeleportedFar());
+    ASSERT_EQ(zoningMember->GetMovementMgr().GetTeleportDestInstanceId(), 97602u);
+
+    group.ResetInstances(INSTANCE_RESET_ALL, false, leader);
+
+    EXPECT_EQ(sInstanceSaveMgr->PlayerGetBoundInstance(
+        leader->GetGUID(), MAP_STORMWIND_STOCKADE, DUNGEON_DIFFICULTY_NORMAL), nullptr);
+    auto const& resets = InstanceResetPacketCapture::SuccessMaps[leader->GetSession()];
+    ASSERT_EQ(resets.size(), 1u);
+    EXPECT_EQ(resets[0], uint32(MAP_STORMWIND_STOCKADE));
+    EXPECT_TRUE(InstanceResetPacketCapture::FailedRecords[leader->GetSession()].empty());
+
+    // A member teleporting to the same copy of that dungeon and difficulty blocks the reset with zoning.
+    ASSERT_NE(CreateAndBindSave(MAP_STORMWIND_STOCKADE, 97602, DUNGEON_DIFFICULTY_NORMAL, { leader }), nullptr);
     InstanceResetPacketCapture::Clear();
     group.ResetInstances(INSTANCE_RESET_ALL, false, leader);
 
