@@ -52,7 +52,8 @@ enum Data
     DATA_SHOW_INFINITE_TIMER,
     DATA_ARTHAS_REPOSITION,
 
-    DATA_INTRO_EVENT_FINISHED,
+    DATA_INTRO_EVENT_FINISHED, // value is used in the conditions table
+    DATA_WAVE_COUNT,
 };
 
 enum Data64

@@ -18,6 +18,7 @@
 #include "WorldState.h"
 #include "AreaDefines.h"
 #include "CreatureAIImpl.h"
+#include "DatabaseEnv.h"
 #include "GameEventMgr.h"
 #include "Log.h"
 #include "Mail.h"
@@ -28,8 +29,10 @@
 #include "TC9Sidecar.h"
 #include "UnitAI.h"
 #include "Weather.h"
+#include "World.h"
 #include "WorldConfig.h"
 #include "WorldStateDefines.h"
+#include "WorldStatePackets.h"
 #include <chrono>
 
 WorldState* WorldState::instance()

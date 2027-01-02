@@ -16,10 +16,12 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "molten_core.h"

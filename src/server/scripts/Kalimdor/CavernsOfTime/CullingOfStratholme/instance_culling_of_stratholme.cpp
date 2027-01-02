@@ -17,6 +17,7 @@
 
 #include "CreatureScript.h"
 #include "CreatureTextMgr.h"
+#include "culling_of_stratholme.h"
 #include "InstanceMapScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -24,7 +25,7 @@
 #include "TemporarySummon.h"
 #include "WorldStateDefines.h"
 #include "WorldStatePackets.h"
-#include "culling_of_stratholme.h"
+#include <algorithm>
 
 class instance_culling_of_stratholme : public InstanceMapScript
 {
@@ -44,7 +45,9 @@ public:
             SetHeaders(DataHeader);
             SetBossNumber(MAX_ENCOUNTERS);
             SetPersistentDataCount(PERSISTENT_DATA_COUNT);
+            _showCrates = 0;
             _crateCount = 0;
+            _waveCount = 0;
             _showCrateTimer = 0;
             _guardianTimer = 0;
             _respawnAndReposition = false;
@@ -53,12 +56,15 @@ public:
 
         void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override
         {
+            bool const showGuardian = instance->IsHeroic() && _guardianTimer > 0;
             packet.Worldstates.reserve(5);
-            packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_SHOW_CRATES, 0);
+            packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_SHOW_CRATES, _showCrates);
             packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_CRATES_REVEALED, _crateCount);
-            packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_WAVE_COUNT, 0);
-            packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_TIME_GUARDIAN, 25);
-            packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_TIME_GUARDIAN_SHOW, 0);
+            packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_WAVE_COUNT, _waveCount);
+            packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_TIME_GUARDIAN,
+                showGuardian ? std::min<uint32>(_guardianTimer / (MINUTE * IN_MILLISECONDS), 25) : 25);
+            packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_TIME_GUARDIAN_SHOW,
+                showGuardian ? 1 : 0);
         }
 
         void OnPlayerEnter(Player* plr) override
@@ -109,7 +115,8 @@ public:
             switch (type)
             {
                 case DATA_SHOW_CRATES:
-                    DoUpdateWorldState(WORLD_STATE_CULLING_OF_STRATHOLME_SHOW_CRATES, data);
+                    _showCrates = data;
+                    DoUpdateWorldState(WORLD_STATE_CULLING_OF_STRATHOLME_SHOW_CRATES, _showCrates);
                     return;
                 case DATA_SHOW_INFINITE_TIMER:
                     if (!instance->IsHeroic() || !_guardianTimer)
@@ -125,7 +132,8 @@ public:
                         instance->SummonCreature(NPC_INFINITE, EventPos[EVENT_SRC_CORRUPTOR]);
                     return;
                 case DATA_START_WAVES:
-                    DoUpdateWorldState(WORLD_STATE_CULLING_OF_STRATHOLME_WAVE_COUNT, 1);
+                    _waveCount = 1;
+                    DoUpdateWorldState(WORLD_STATE_CULLING_OF_STRATHOLME_WAVE_COUNT, _waveCount);
                     if (instance->IsHeroic())
                     {
                         DoUpdateWorldState(WORLD_STATE_CULLING_OF_STRATHOLME_TIME_GUARDIAN_SHOW, true);
@@ -133,6 +141,10 @@ public:
                         if (!_infiniteGUID)
                             instance->SummonCreature(NPC_INFINITE, EventPos[EVENT_SRC_CORRUPTOR]);
                     }
+                    return;
+                case DATA_WAVE_COUNT:
+                    _waveCount = data;
+                    DoUpdateWorldState(WORLD_STATE_CULLING_OF_STRATHOLME_WAVE_COUNT, _waveCount);
                     return;
                 case DATA_CRATE_COUNT:
                     _crateCount++;
@@ -287,6 +299,7 @@ public:
                     ChromieWhisper(0);
 
                     // hide crates count
+                    _showCrates = 0;
                     DoUpdateWorldState(WORLD_STATE_CULLING_OF_STRATHOLME_SHOW_CRATES, 0);
                     _showCrateTimer = 0;
                     StorePersistentData(PERSISTENT_DATA_ARTHAS_EVENT, COS_PROGRESS_CRATES_FOUND);
@@ -364,7 +377,9 @@ public:
         // GOs
         ObjectGuid _shkafGateGUID;
         ObjectGuid _exitGateGUID;
+        uint32 _showCrates;
         uint32 _crateCount;
+        uint32 _waveCount;
         uint32 _showCrateTimer;
         uint32 _guardianTimer;
 

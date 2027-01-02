@@ -22,6 +22,8 @@
 #include "CreatureGroups.h"
 #include "CreatureTextMgr.h"
 #include "GameObjectAI.h"
+#include "InstanceScript.h"
+#include "Language.h"
 #include "Log.h"
 #include "MapReference.h"
 #include "ObjectMgr.h"
@@ -30,8 +32,16 @@
 #include "TemporarySummon.h"
 #include "Vehicle.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "ZoneScript.h"
 #include <functional>
+
+CreatureAI::CreatureAI(Creature* creature) : UnitAI(creature), me(creature), _boundary(nullptr), _negateBoundary(false),
+    _isEngaged(false), m_MoveInLineOfSight_locked(false)
+{
+}
+
+CreatureAI::~CreatureAI() = default;
 
 //Disable CreatureAI when charmed
 void CreatureAI::OnCharmed(bool /* apply */)

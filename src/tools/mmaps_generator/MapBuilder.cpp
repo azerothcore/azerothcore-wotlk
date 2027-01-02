@@ -16,40 +16,34 @@
  */
 
 #include "MapBuilder.h"
-#include <DetourCommon.h>
-#include <DetourNavMesh.h>
-#include <DetourNavMeshBuilder.h>
+#include "DetourNavMesh.h"
 #include "IntermediateValues.h"
+#include "MMapMgr.h"
 #include "MapDefines.h"
 #include "MapTree.h"
-#include "MMapMgr.h"
-#include "ModelInstance.h"
 #include "PathCommon.h"
+#include "Recast.h"
 #include "StringFormat.h"
-#include "VMapMgr2.h"
 
 namespace MMAP
 {
-    TileBuilder::TileBuilder(MapBuilder* mapBuilder, bool skipLiquid, bool debugOutput) :
+    TileWorker::TileWorker(MapBuilder* mapBuilder, bool skipLiquid, bool debugOutput) :
             m_debugOutput(debugOutput),
             m_mapBuilder(mapBuilder),
             m_terrainBuilder(nullptr),
-            m_workerThread(&TileBuilder::WorkerThread, this),
-            m_rcContext(nullptr)
+            m_workerThread(&TileWorker::WorkerThread, this)
     {
         m_terrainBuilder = new TerrainBuilder(m_mapBuilder->getConfig().DataDirPath(), skipLiquid);
-        m_rcContext = new rcContext(false);
     }
 
-    TileBuilder::~TileBuilder()
+    TileWorker::~TileWorker()
     {
         WaitCompletion();
 
         delete m_terrainBuilder;
-        delete m_rcContext;
     }
 
-    void TileBuilder::WaitCompletion()
+    void TileWorker::WaitCompletion()
     {
         if (m_workerThread.joinable())
             m_workerThread.join();
@@ -71,8 +65,6 @@ namespace MMAP
     {
         m_terrainBuilder = new TerrainBuilder(config->DataDirPath(), config->ShouldSkipLiquid());
 
-        m_rcContext = new rcContext(false);
-
         // At least 1 thread is needed
         m_threads = std::max(1u, m_threads);
 
@@ -89,7 +81,6 @@ namespace MMAP
         }
 
         delete m_terrainBuilder;
-        delete m_rcContext;
     }
 
     /**************************************************************************/
@@ -204,7 +195,7 @@ namespace MMAP
 
         for (unsigned int i = 0; i < m_threads; ++i)
         {
-            m_tileBuilders.push_back(new TileBuilder(this, m_skipLiquid, m_debugOutput));
+            m_tileWorkers.push_back(new TileWorker(this, m_skipLiquid, m_debugOutput));
         }
 
         if (mapID)
@@ -230,10 +221,10 @@ namespace MMAP
 
         _queue.Cancel();
 
-        for (auto& builder : m_tileBuilders)
-            delete builder;
+        for (auto& worker : m_tileWorkers)
+            delete worker;
 
-        m_tileBuilders.clear();
+        m_tileWorkers.clear();
     }
 
     /**************************************************************************/
@@ -359,11 +350,11 @@ namespace MMAP
         TerrainBuilder::cleanVertices(data.solidVerts, data.solidTris);
         // get bounds of current tile
         float bmin[3], bmax[3];
-        getTileBounds(tileX, tileY, data.solidVerts.getCArray(), data.solidVerts.size() / 3, bmin, bmax);
+        TileBuilder::GetTileBounds(tileX, tileY, data.solidVerts.getCArray(), data.solidVerts.size() / 3, bmin, bmax);
 
         // build navmesh tile
-        TileBuilder tileBuilder = TileBuilder(this, m_skipLiquid, m_debugOutput);
-        tileBuilder.buildMoveMapTile(mapId, tileX, tileY, data, bmin, bmax, navMesh);
+        TileWorker tileWorker(this, m_skipLiquid, m_debugOutput);
+        tileWorker.buildMoveMapTile(mapId, tileX, tileY, data, bmin, bmax, navMesh);
         fclose(file);
     }
 
@@ -380,8 +371,8 @@ namespace MMAP
 
         /// @todo: delete the old tile as the user clearly wants to rebuild it
 
-        TileBuilder tileBuilder = TileBuilder(this, m_skipLiquid, m_debugOutput);
-        tileBuilder.buildTile(mapID, tileX, tileY, navMesh);
+        TileWorker tileWorker(this, m_skipLiquid, m_debugOutput);
+        tileWorker.buildTile(mapID, tileX, tileY, navMesh);
         dtFreeNavMesh(navMesh);
 
         _cancelationToken = true;
@@ -389,7 +380,7 @@ namespace MMAP
         _queue.Cancel();
     }
 
-    void TileBuilder::WorkerThread()
+    void TileWorker::WorkerThread()
     {
         while (true)
         {
@@ -453,7 +444,7 @@ namespace MMAP
     }
 
     /**************************************************************************/
-    void TileBuilder::buildTile(uint32 mapID, uint32 tileX, uint32 tileY, dtNavMesh* navMesh)
+    void TileWorker::buildTile(uint32 mapID, uint32 tileX, uint32 tileY, dtNavMesh* navMesh)
     {
         if (shouldSkipTile(mapID, tileX, tileY))
         {
@@ -495,7 +486,7 @@ namespace MMAP
 
         // get bounds of current tile
         float bmin[3], bmax[3];
-        m_mapBuilder->getTileBounds(tileX, tileY, allVerts.getCArray(), allVerts.size() / 3, bmin, bmax);
+        TileBuilder::GetTileBounds(tileX, tileY, allVerts.getCArray(), allVerts.size() / 3, bmin, bmax);
         m_terrainBuilder->loadOffMeshConnections(mapID, tileX, tileY, meshData, m_mapBuilder->getConfig().OffMeshConnections());
 
         // build navmesh tile
@@ -540,7 +531,7 @@ namespace MMAP
 
         // use Max because '32 - tileX' is negative for values over 32
         float bmin[3], bmax[3];
-        getTileBounds(tileXMax, tileYMax, nullptr, 0, bmin, bmax);
+        TileBuilder::GetTileBounds(tileXMax, tileYMax, nullptr, 0, bmin, bmax);
 
         /***       now create the navmesh       ***/
 
@@ -583,7 +574,7 @@ namespace MMAP
     }
 
     /**************************************************************************/
-    void TileBuilder::buildMoveMapTile(uint32 mapID, uint32 tileX, uint32 tileY,
+    void TileWorker::buildMoveMapTile(uint32 mapID, uint32 tileX, uint32 tileY,
                                       MeshData& meshData, float bmin[3], float bmax[3],
                                       dtNavMesh* navMesh)
     {
@@ -593,338 +584,75 @@ namespace MMAP
         printf("%s Building movemap tiles...\n", tileString);
 
         IntermediateValues iv;
+        MmapTileRecastConfig const recastCfg = m_mapBuilder->getConfig().GetConfigForTile(mapID, tileX, tileY).toMMAPTileRecastConfig();
 
-        float* tVerts = meshData.solidVerts.getCArray();
-        int tVertCount = meshData.solidVerts.size() / 3;
-        int* tTris = meshData.solidTris.getCArray();
-        int tTriCount = meshData.solidTris.size() / 3;
+        TileResult tileResult = m_tileBuilder.BuildMoveMapTile(
+            mapID, tileX, tileY, meshData, bmin, bmax, recastCfg, navMesh->getParams(),
+            m_debugOutput ? &iv.polyMesh : nullptr,
+            m_debugOutput ? &iv.polyMeshDetail : nullptr);
 
-        float* lVerts = meshData.liquidVerts.getCArray();
-        int lVertCount = meshData.liquidVerts.size() / 3;
-        int* lTris = meshData.liquidTris.getCArray();
-        int lTriCount = meshData.liquidTris.size() / 3;
-        uint8* lTriFlags = meshData.liquidType.getCArray();
-
-        ResolvedMeshConfig cfg = m_mapBuilder->getConfig().GetConfigForTile(mapID, tileX, tileY);
-        int tilesPerMap = cfg.tilesPerMapEdge;
-        float baseUnitDim = cfg.baseUnitDim;
-
-        rcConfig config = m_mapBuilder->getRecastConfig(cfg, bmin, bmax);
-
-        // this sets the dimensions of the heightfield - should maybe happen before border padding
-        rcCalcGridSize(config.bmin, config.bmax, config.cs, &config.width, &config.height);
-
-        // allocate subregions : tiles
-        Tile* tiles = new Tile[tilesPerMap * tilesPerMap];
-
-        // Initialize per tile config.
-        rcConfig tileCfg = config;
-        tileCfg.width = config.tileSize + config.borderSize * 2;
-        tileCfg.height = config.tileSize + config.borderSize * 2;
-
-        // merge per tile poly and detail meshes
-        rcPolyMesh** pmmerge = new rcPolyMesh*[tilesPerMap * tilesPerMap];
-        rcPolyMeshDetail** dmmerge = new rcPolyMeshDetail*[tilesPerMap * tilesPerMap];
-        int nmerge = 0;
-
-        // build all tiles
-        for (int y = 0; y < tilesPerMap; ++y)
+        if (tileResult.data)
         {
-            for (int x = 0; x < tilesPerMap; ++x)
-            {
-                Tile& tile = tiles[x + y * tilesPerMap];
-
-                // Calculate the per tile bounding box.
-                tileCfg.bmin[0] = config.bmin[0] + x * float(config.tileSize * config.cs);
-                tileCfg.bmin[2] = config.bmin[2] + y * float(config.tileSize * config.cs);
-                tileCfg.bmax[0] = config.bmin[0] + (x + 1) * float(config.tileSize * config.cs);
-                tileCfg.bmax[2] = config.bmin[2] + (y + 1) * float(config.tileSize * config.cs);
-
-                tileCfg.bmin[0] -= tileCfg.borderSize * tileCfg.cs;
-                tileCfg.bmin[2] -= tileCfg.borderSize * tileCfg.cs;
-                tileCfg.bmax[0] += tileCfg.borderSize * tileCfg.cs;
-                tileCfg.bmax[2] += tileCfg.borderSize * tileCfg.cs;
-
-                // build heightfield
-                tile.solid = rcAllocHeightfield();
-                if (!tile.solid || !rcCreateHeightfield(m_rcContext, *tile.solid, tileCfg.width, tileCfg.height, tileCfg.bmin, tileCfg.bmax, tileCfg.cs, tileCfg.ch))
-                {
-                    printf("%s Failed building heightfield!            \n", tileString);
-                    continue;
-                }
-
-                // mark all walkable tiles, both liquids and solids
-
-                unsigned char* triFlags = new unsigned char[tTriCount];
-                memset(triFlags, NAV_GROUND, tTriCount * sizeof(unsigned char));
-                rcClearUnwalkableTriangles(m_rcContext, tileCfg.walkableSlopeAngle, tVerts, tVertCount, tTris, tTriCount, triFlags);
-                rcRasterizeTriangles(m_rcContext, tVerts, tVertCount, tTris, triFlags, tTriCount, *tile.solid, config.walkableClimb);
-                delete[] triFlags;
-
-                rcFilterLowHangingWalkableObstacles(m_rcContext, config.walkableClimb, *tile.solid);
-                rcFilterLedgeSpans(m_rcContext, tileCfg.walkableHeight, tileCfg.walkableClimb, *tile.solid);
-                rcFilterWalkableLowHeightSpans(m_rcContext, tileCfg.walkableHeight, *tile.solid);
-
-                // add liquid triangles
-                rcRasterizeTriangles(m_rcContext, lVerts, lVertCount, lTris, lTriFlags, lTriCount, *tile.solid, config.walkableClimb);
-
-                // compact heightfield spans
-                tile.chf = rcAllocCompactHeightfield();
-                if (!tile.chf || !rcBuildCompactHeightfield(m_rcContext, tileCfg.walkableHeight, tileCfg.walkableClimb, *tile.solid, *tile.chf))
-                {
-                    printf("%s Failed compacting heightfield!            \n", tileString);
-                    continue;
-                }
-
-                // build polymesh intermediates
-                if (!rcErodeWalkableArea(m_rcContext, config.walkableRadius, *tile.chf))
-                {
-                    printf("%s Failed eroding area!                    \n", tileString);
-                    continue;
-                }
-
-                if (!rcBuildDistanceField(m_rcContext, *tile.chf))
-                {
-                    printf("%s Failed building distance field!         \n", tileString);
-                    continue;
-                }
-
-                if (!rcBuildRegions(m_rcContext, *tile.chf, tileCfg.borderSize, tileCfg.minRegionArea, tileCfg.mergeRegionArea))
-                {
-                    printf("%s Failed building regions!                \n", tileString);
-                    continue;
-                }
-
-                tile.cset = rcAllocContourSet();
-                if (!tile.cset || !rcBuildContours(m_rcContext, *tile.chf, tileCfg.maxSimplificationError, tileCfg.maxEdgeLen, *tile.cset))
-                {
-                    printf("%s Failed building contours!               \n", tileString);
-                    continue;
-                }
-
-                // build polymesh
-                tile.pmesh = rcAllocPolyMesh();
-                if (!tile.pmesh || !rcBuildPolyMesh(m_rcContext, *tile.cset, tileCfg.maxVertsPerPoly, *tile.pmesh))
-                {
-                    printf("%s Failed building polymesh!               \n", tileString);
-                    continue;
-                }
-
-                tile.dmesh = rcAllocPolyMeshDetail();
-                if (!tile.dmesh || !rcBuildPolyMeshDetail(m_rcContext, *tile.pmesh, *tile.chf, tileCfg.detailSampleDist, tileCfg.detailSampleMaxError, *tile.dmesh))
-                {
-                    printf("%s Failed building polymesh detail!        \n", tileString);
-                    continue;
-                }
-
-                // free those up
-                // we may want to keep them in the future for debug
-                // but right now, we don't have the code to merge them
-                rcFreeHeightField(tile.solid);
-                tile.solid = nullptr;
-                rcFreeCompactHeightfield(tile.chf);
-                tile.chf = nullptr;
-                rcFreeContourSet(tile.cset);
-                tile.cset = nullptr;
-
-                pmmerge[nmerge] = tile.pmesh;
-                dmmerge[nmerge] = tile.dmesh;
-                nmerge++;
-            }
-        }
-
-        iv.polyMesh = rcAllocPolyMesh();
-        if (!iv.polyMesh)
-        {
-            printf("%s alloc iv.polyMesh FAILED!\n", tileString);
-            delete[] pmmerge;
-            delete[] dmmerge;
-            delete[] tiles;
-            return;
-        }
-        rcMergePolyMeshes(m_rcContext, pmmerge, nmerge, *iv.polyMesh);
-
-        iv.polyMeshDetail = rcAllocPolyMeshDetail();
-        if (!iv.polyMeshDetail)
-        {
-            printf("%s alloc m_dmesh FAILED!\n", tileString);
-            delete[] pmmerge;
-            delete[] dmmerge;
-            delete[] tiles;
-            return;
-        }
-        rcMergePolyMeshDetails(m_rcContext, dmmerge, nmerge, *iv.polyMeshDetail);
-
-        // free things up
-        delete[] pmmerge;
-        delete[] dmmerge;
-        delete[] tiles;
-
-        // set polygons as walkable
-        /// @todo: special flags for DYNAMIC polygons, ie surfaces that can be turned on and off
-        for (int i = 0; i < iv.polyMesh->npolys; ++i)
-            if (iv.polyMesh->areas[i] & RC_WALKABLE_AREA)
-                iv.polyMesh->flags[i] = iv.polyMesh->areas[i];
-
-        // setup mesh parameters
-        dtNavMeshCreateParams params;
-        memset(&params, 0, sizeof(params));
-        params.verts = iv.polyMesh->verts;
-        params.vertCount = iv.polyMesh->nverts;
-        params.polys = iv.polyMesh->polys;
-        params.polyAreas = iv.polyMesh->areas;
-        params.polyFlags = iv.polyMesh->flags;
-        params.polyCount = iv.polyMesh->npolys;
-        params.nvp = iv.polyMesh->nvp;
-        params.detailMeshes = iv.polyMeshDetail->meshes;
-        params.detailVerts = iv.polyMeshDetail->verts;
-        params.detailVertsCount = iv.polyMeshDetail->nverts;
-        params.detailTris = iv.polyMeshDetail->tris;
-        params.detailTriCount = iv.polyMeshDetail->ntris;
-
-        params.offMeshConVerts = meshData.offMeshConnections.getCArray();
-        params.offMeshConCount = meshData.offMeshConnections.size() / 6;
-        params.offMeshConRad = meshData.offMeshConnectionRads.getCArray();
-        params.offMeshConDir = meshData.offMeshConnectionDirs.getCArray();
-        params.offMeshConAreas = meshData.offMeshConnectionsAreas.getCArray();
-        params.offMeshConFlags = meshData.offMeshConnectionsFlags.getCArray();
-
-        params.walkableHeight = baseUnitDim * config.walkableHeight;  // agent height
-        params.walkableRadius = baseUnitDim * config.walkableRadius;  // agent radius
-        params.walkableClimb = baseUnitDim * config.walkableClimb;    // keep less that walkableHeight (aka agent height)!
-        params.tileX = (((bmin[0] + bmax[0]) / 2) - navMesh->getParams()->orig[0]) / GRID_SIZE;
-        params.tileY = (((bmin[2] + bmax[2]) / 2) - navMesh->getParams()->orig[2]) / GRID_SIZE;
-        rcVcopy(params.bmin, bmin);
-        rcVcopy(params.bmax, bmax);
-        params.cs = config.cs;
-        params.ch = config.ch;
-        params.tileLayer = 0;
-        params.buildBvTree = true;
-
-        // will hold final navmesh
-        unsigned char* navData = nullptr;
-        int navDataSize = 0;
-
-        do
-        {
-            // these values are checked within dtCreateNavMeshData - handle them here
-            // so we have a clear error message
-            if (params.nvp > DT_VERTS_PER_POLYGON)
-            {
-                printf("%s Invalid verts-per-polygon value!        \n", tileString);
-                break;
-            }
-            if (params.vertCount >= 0xffff)
-            {
-                printf("%s Too many vertices! %d out of %d!        \n", tileString, params.vertCount, 0xffff);
-                break;
-            }
-            if (!params.vertCount || !params.verts)
-            {
-                // occurs mostly when adjacent tiles have models
-                // loaded but those models don't span into this tile
-
-                // message is an annoyance
-                printf("%sNo vertices to build tile!              \n", tileString);
-                break;
-            }
-            if (!params.polyCount || !params.polys)
-            {
-                // we have flat tiles with no actual geometry - don't build those, its useless
-                // keep in mind that we do output those into debug info
-                printf("%s No polygons to build on tile!              \n", tileString);
-                break;
-            }
-            if (!params.detailMeshes || !params.detailVerts || !params.detailTris)
-            {
-                printf("%s No detail mesh to build tile!           \n", tileString);
-                break;
-            }
-
-            printf("%s Building navmesh tile...\n", tileString);
-            if (!dtCreateNavMeshData(&params, &navData, &navDataSize))
-            {
-                printf("%s Failed building navmesh tile!           \n", tileString);
-                break;
-            }
-
             dtTileRef tileRef = 0;
             printf("%s Adding tile to navmesh...\n", tileString);
-            // DT_TILE_FREE_DATA tells detour to unallocate memory when the tile
-            // is removed via removeTile()
-            dtStatus dtResult = navMesh->addTile(navData, navDataSize, DT_TILE_FREE_DATA, 0, &tileRef);
+            // flags = 0: tileResult.data owns the buffer and frees it via dtFree
+            dtStatus dtResult = navMesh->addTile(tileResult.data.get(), tileResult.size, 0, 0, &tileRef);
             if (!tileRef || dtResult != DT_SUCCESS)
             {
                 printf("%s Failed adding tile to navmesh!           \n", tileString);
-                break;
             }
-
-            // file output
-            const std::string fileName = Acore::StringFormat(
-                TILE_FILE_NAME_FORMAT,
-                m_mapBuilder->getConfig().DataDirPath(),
-                mapID, tileY, tileX
-            );
-
-            FILE* file = fopen(fileName.c_str(), "wb");
-            if (!file)
+            else
             {
-                char message[1024];
-                sprintf(message, "[Map %03i] Failed to open %s for writing!\n", mapID, fileName.c_str());
-                perror(message);
+                // file output
+                std::string const fileName = Acore::StringFormat(
+                    TILE_FILE_NAME_FORMAT,
+                    m_mapBuilder->getConfig().DataDirPath(),
+                    mapID, tileY, tileX
+                );
+
+                FILE* file = fopen(fileName.c_str(), "wb");
+                if (!file)
+                {
+                    char message[1024];
+                    sprintf(message, "[Map %03i] Failed to open %s for writing!\n", mapID, fileName.c_str());
+                    perror(message);
+                }
+                else
+                {
+                    printf("%s Writing to file...\n", tileString);
+
+                    // write header
+                    MmapTileHeader header;
+                    header.usesLiquids = m_terrainBuilder->usesLiquids();
+                    header.size = uint32(tileResult.size);
+                    header.recastConfig = recastCfg;
+                    fwrite(&header, sizeof(MmapTileHeader), 1, file);
+
+                    // write data
+                    fwrite(tileResult.data.get(), sizeof(unsigned char), tileResult.size, file);
+                    fclose(file);
+                }
+
+                // now that tile is written to disk, we can unload it
                 navMesh->removeTile(tileRef, nullptr, nullptr);
-                break;
             }
+        }
 
-            printf("%s Writing to file...\n", tileString);
-
-            // write header
-            MmapTileHeader header;
-            header.usesLiquids = m_terrainBuilder->usesLiquids();
-            header.size = uint32(navDataSize);
-            header.recastConfig = cfg.toMMAPTileRecastConfig();
-            fwrite(&header, sizeof(MmapTileHeader), 1, file);
-
-            // write data
-            fwrite(navData, sizeof(unsigned char), navDataSize, file);
-            fclose(file);
-
-            // now that tile is written to disk, we can unload it
-            navMesh->removeTile(tileRef, nullptr, nullptr);
-        } while (false);
-
-        if (m_debugOutput)
+        if (m_debugOutput && iv.polyMesh)
         {
             // restore padding so that the debug visualization is correct
+            rcConfig const config = TileBuilder::GetRecastConfig(recastCfg, bmin, bmax);
+            unsigned short const borderSize = static_cast<unsigned short>(config.borderSize);
             for (int i = 0; i < iv.polyMesh->nverts; ++i)
             {
                 unsigned short* v = &iv.polyMesh->verts[i * 3];
-                v[0] += (unsigned short)config.borderSize;
-                v[2] += (unsigned short)config.borderSize;
+                v[0] += borderSize;
+                v[2] += borderSize;
             }
 
             iv.generateObjFile(m_mapBuilder->getConfig().DataDirPath(), mapID, tileX, tileY, meshData);
             iv.writeIV(m_mapBuilder->getConfig().DataDirPath(), mapID, tileX, tileY);
         }
-    }
-
-    /**************************************************************************/
-    void MapBuilder::getTileBounds(uint32 tileX, uint32 tileY, float* verts, int vertCount, float* bmin, float* bmax) const
-    {
-        // this is for elevation
-        if (verts && vertCount)
-            rcCalcBounds(verts, vertCount, bmin, bmax);
-        else
-        {
-            bmin[1] = FLT_MIN;
-            bmax[1] = FLT_MAX;
-        }
-
-        // this is for width and depth
-        bmax[0] = (32 - int(tileX)) * GRID_SIZE;
-        bmax[2] = (32 - int(tileY)) * GRID_SIZE;
-        bmin[0] = bmax[0] - GRID_SIZE;
-        bmin[2] = bmax[2] - GRID_SIZE;
     }
 
     /**************************************************************************/
@@ -1030,7 +758,7 @@ namespace MMAP
     }
 
     /**************************************************************************/
-    bool TileBuilder::shouldSkipTile(uint32 mapID, uint32 tileX, uint32 tileY) const
+    bool TileWorker::shouldSkipTile(uint32 mapID, uint32 tileX, uint32 tileY) const
     {
         const std::string fileName = Acore::StringFormat(
             TILE_FILE_NAME_FORMAT,
@@ -1056,32 +784,6 @@ namespace MMAP
 
         const auto desiredRecastConfig = m_mapBuilder->getConfig().GetConfigForTile(mapID, tileX, tileY).toMMAPTileRecastConfig();
         return header.recastConfig == desiredRecastConfig;
-    }
-
-    rcConfig MapBuilder::getRecastConfig(ResolvedMeshConfig const& cfg, float bmin[3], float bmax[3]) const
-    {
-        rcConfig config;
-        memset(&config, 0, sizeof(rcConfig));
-
-        rcVcopy(config.bmin, bmin);
-        rcVcopy(config.bmax, bmax);
-
-        config.maxVertsPerPoly = DT_VERTS_PER_POLYGON;
-        config.cs = cfg.cellSizeHorizontal;
-        config.ch = cfg.cellSizeVertical;
-        config.walkableSlopeAngle = cfg.walkableSlopeAngle;
-        config.tileSize = cfg.vertexPerTileEdge;
-        config.walkableRadius = cfg.walkableRadius;
-        config.borderSize = cfg.walkableRadius + 3;
-        config.maxEdgeLen = cfg.vertexPerTileEdge + 1;              // anything bigger than tileSize
-        config.walkableHeight = cfg.walkableHeight;
-        config.walkableClimb = cfg.walkableClimb;
-        config.minRegionArea = rcSqr(60);
-        config.mergeRegionArea = rcSqr(50);
-        config.maxSimplificationError = cfg.maxSimplificationError; // eliminates most jagged edges (tiny polygons)
-        config.detailSampleDist = config.cs * 16;
-        config.detailSampleMaxError = config.ch * 1;
-        return config;
     }
 
     /**************************************************************************/

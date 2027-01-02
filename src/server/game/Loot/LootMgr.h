@@ -19,15 +19,16 @@
 #define ACORE_LOOTMGR_H
 
 #include "ByteBuffer.h"
-#include "ConditionMgr.h"
+#include "Define.h"
 #include "ObjectGuid.h"
 #include "RefMgr.h"
 #include "SharedDefines.h"
-#include "WorldConfig.h"
 #include <list>
 #include <map>
-#include <unordered_map>
+#include <memory>
 #include <vector>
+
+enum ServerConfigs : uint32;
 
 enum RollType
 {
@@ -121,8 +122,11 @@ enum LootSlotType
 
 class Player;
 class LootStore;
-class ConditionMgr;
 class GameObject;
+class Group;
+class Roll;
+class WorldObject;
+struct Condition;
 struct Loot;
 
 struct LootStoreItem
@@ -135,7 +139,7 @@ struct LootStoreItem
     uint8   groupid     : 7;
     uint8   mincount;                           // mincount for drop items
     uint8   maxcount;                           // max drop count for the item mincount or Ref multiplicator
-    ConditionList conditions;                   // additional loot condition
+    std::vector<Condition*> conditions;         // additional loot condition
 
     // Constructor
     // displayid is filled in IsValid() which must be called after
@@ -157,7 +161,7 @@ struct LootItem
     uint32  itemIndex;
     uint32  randomSuffix;
     int32   randomPropertyId;
-    ConditionList conditions;                               // additional loot condition
+    std::vector<Condition*> conditions;                     // additional loot condition
     AllowedLooterSet allowedGUIDs;
     ObjectGuid rollWinnerGUID;                              // Stores the guid of person who won loot, if his bags are full only he can see the item in loot list!
     uint32  count;
@@ -194,102 +198,10 @@ struct QuestItem
         : index(_index), is_looted(_islooted) {}
 };
 
-class LootTemplate;
-
 typedef std::vector<QuestItem> QuestItemList;
 typedef std::vector<LootItem> LootItemList;
 typedef std::map<ObjectGuid, QuestItemList*> QuestItemMap;
 typedef std::list<LootStoreItem*> LootStoreItemList;
-typedef std::unordered_map<uint32, LootTemplate*> LootTemplateMap;
-
-typedef std::set<uint32> LootIdSet;
-
-class LootStore
-{
-public:
-    explicit LootStore(char const* name, char const* entryName, bool ratesAllowed)
-        : m_name(name), m_entryName(entryName), m_ratesAllowed(ratesAllowed) {}
-
-    virtual ~LootStore() { Clear(); }
-
-    uint32 LoadAndCollectLootIds(LootIdSet& ids_set);
-    void ResetConditions();
-
-    void Verify() const;
-    void CheckLootRefs(LootIdSet* ref_set = nullptr) const; // check existence reference and remove it from ref_set
-    void ReportUnusedIds(LootIdSet const& ids_set) const;
-    void ReportNonExistingId(uint32 lootId) const;
-    void ReportNonExistingId(uint32 lootId, char const* ownerType, uint32 ownerId) const;
-    void ReportInvalidCount(uint32 lootId, char const* ownerType, uint32 ownerId, uint32 itemId, uint8 minCount, uint8 maxCount) const;
-
-    [[nodiscard]] bool HaveLootFor(uint32 loot_id) const { return m_LootTemplates.find(loot_id) != m_LootTemplates.end(); }
-    [[nodiscard]] bool HaveQuestLootFor(uint32 loot_id) const;
-    bool HaveQuestLootForPlayer(uint32 loot_id, Player const* player) const;
-
-    [[nodiscard]] LootTemplate const* GetLootFor(uint32 loot_id) const;
-    [[nodiscard]] LootTemplate* GetLootForConditionFill(uint32 loot_id) const;
-
-    [[nodiscard]] char const* GetName() const { return m_name; }
-    [[nodiscard]] char const* GetEntryName() const { return m_entryName; }
-    [[nodiscard]] bool IsRatesAllowed() const { return m_ratesAllowed; }
-
-    friend class LootTemplateCollectItemIdsTest;
-protected:
-    uint32 LoadLootTable();
-    void Clear();
-private:
-    LootTemplateMap m_LootTemplates;
-    char const* m_name;
-    char const* m_entryName;
-    bool m_ratesAllowed;
-};
-
-class LootTemplate
-{
-    class LootGroup;                                       // A set of loot definitions for items (refs are not allowed inside)
-    typedef std::vector<LootGroup*> LootGroups;
-
-public:
-    LootTemplate() = default;
-    ~LootTemplate();
-
-    // Adds an entry to the group (at loading stage)
-    void AddEntry(LootStoreItem* item);
-    // Rolls for every item in the template and adds the rolled items the the loot
-    void Process(Loot& loot, LootStore const& store, uint16 lootMode, Player const* player,
-        uint8 groupId = 0, bool isTopLevel = true, bool personal = false) const;
-    void CopyConditions(ConditionList conditions);
-    bool CopyConditions(LootItem* li, uint32 conditionLootId = 0) const;
-
-    // True if template includes at least 1 quest drop entry
-    [[nodiscard]] bool HasQuestDrop(LootTemplateMap const& store) const;
-    // True if template includes at least 1 quest drop for an active quest of the player
-    bool HasQuestDropForPlayer(LootTemplateMap const& store, Player const* player) const;
-
-    // Checks integrity of the template
-    void Verify(LootStore const& store, uint32 Id) const;
-    void CheckLootRefs(LootStore const& lootstore, uint32 Id, LootIdSet* ref_set) const;
-    bool addConditionItem(Condition* cond);
-    [[nodiscard]] bool isReference(uint32 id) const;
-
-    // Appends every item id this template can produce to itemIds without clearing it. Covers
-    // ungrouped and grouped entries and referenced templates, recursively; cycles are skipped.
-    // Items gated by conditions, loot mode or quests are included. No chance rolls: answers
-    // "what can this ever drop", not "what drops this time".
-    void CollectItemIds(std::set<uint32>& itemIds) const;
-
-private:
-    static void CollectItemIdsFromList(LootStoreItemList const& list, std::set<uint32>& itemIds,
-                                       std::set<LootTemplate const*>& visited);
-    void CollectItemIds(std::set<uint32>& itemIds, std::set<LootTemplate const*>& visited) const;
-
-    LootStoreItemList Entries;                          // not grouped only
-    LootGroups        Groups;                           // groups have own (optimised) processing, grouped entries go there
-
-    // Objects of this class must never be copied, we are storing pointers in container
-    LootTemplate(LootTemplate const&);
-    LootTemplate& operator=(LootTemplate const&);
-};
 
 //=====================================================
 
@@ -353,17 +265,14 @@ struct Loot
 {
     friend ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv);
 
-    [[nodiscard]] QuestItemMap const& GetPlayerQuestItems() const { return PlayerQuestItems; }
-    [[nodiscard]] QuestItemMap const& GetPlayerFFAItems() const { return PlayerFFAItems; }
-    [[nodiscard]] QuestItemMap const& GetPlayerNonQuestNonFFAConditionalItems() const { return PlayerNonQuestNonFFAConditionalItems; }
+    [[nodiscard]] QuestItemMap const& GetPlayerQuestItems() const { return _lootingState ? _lootingState->PlayerQuestItems : _emptyQuestItemMap; }
+    [[nodiscard]] QuestItemMap const& GetPlayerFFAItems() const { return _lootingState ? _lootingState->PlayerFFAItems : _emptyQuestItemMap; }
+    [[nodiscard]] QuestItemMap const& GetPlayerNonQuestNonFFAConditionalItems() const { return _lootingState ? _lootingState->PlayerNonQuestNonFFAConditionalItems : _emptyQuestItemMap; }
 
     std::vector<LootItem> items;
     std::vector<LootItem> quest_items;
-    uint32 gold;
-    uint8 unlootedCount{0};
     ObjectGuid roundRobinPlayer;        // GUID of the player having the Round-Robin ownership for the loot. If 0, round robin owner has released.
     ObjectGuid lootOwnerGUID;
-    LootType loot_type{LOOT_NONE};      // required for achievement system
 
     // GUID of container that holds this loot (item_instance.entry), set for items that can be looted
     ObjectGuid containerGUID;
@@ -373,39 +282,39 @@ struct Loot
     // Rate.<Profession>.DropAmount resolved once per FillLoot, applied to every stack count in
     // AddItem. 1.0f for loot that is not profession loot.
     float professionDropRate{1.0f};
+    uint32 gold;
+    LootType loot_type{LOOT_NONE};      // required for achievement system
+    uint8 unlootedCount{0};
+    bool FinishedByRoll{false};         // a roll settled the last item on a corpse, Creature::Update finishes it
 
     Loot(uint32 _gold = 0) : gold(_gold) { }
-    ~Loot() { clear(); }
+    ~Loot() = default;
+
+    Loot(Loot const&) = delete;
+    Loot& operator=(Loot const&) = delete;
+    Loot(Loot&&) = delete;
+    Loot& operator=(Loot&&) = delete;
 
     // if loot becomes invalid this reference is used to inform the listener
     void addLootValidatorRef(LootValidatorRef* pLootValidatorRef)
     {
-        i_LootValidatorRefMgr.insertFirst(pLootValidatorRef);
+        EnsureLootingState().ValidatorRefMgr.insertFirst(pLootValidatorRef);
     }
 
-    // void clear();
     void clear()
     {
-        for (QuestItemMap::const_iterator itr = PlayerQuestItems.begin(); itr != PlayerQuestItems.end(); ++itr)
-            delete itr->second;
-        PlayerQuestItems.clear();
+        _lootingState.reset();
+        if (items.capacity())
+            LootItemList().swap(items);
 
-        for (QuestItemMap::const_iterator itr = PlayerFFAItems.begin(); itr != PlayerFFAItems.end(); ++itr)
-            delete itr->second;
-        PlayerFFAItems.clear();
+        if (quest_items.capacity())
+            LootItemList().swap(quest_items);
 
-        for (QuestItemMap::const_iterator itr = PlayerNonQuestNonFFAConditionalItems.begin(); itr != PlayerNonQuestNonFFAConditionalItems.end(); ++itr)
-            delete itr->second;
-        PlayerNonQuestNonFFAConditionalItems.clear();
-
-        PlayersLooting.clear();
-        items.clear();
-        quest_items.clear();
         gold = 0;
         unlootedCount = 0;
         roundRobinPlayer.Clear();
-        i_LootValidatorRefMgr.clearReferences();
         loot_type = LOOT_NONE;
+        FinishedByRoll = false;
         professionDropRate = 1.0f;
     }
 
@@ -415,8 +324,15 @@ struct Loot
     void NotifyItemRemoved(uint8 lootIndex);
     void NotifyQuestItemRemoved(uint8 questIndex);
     void NotifyMoneyRemoved();
-    void AddLooter(ObjectGuid GUID) { PlayersLooting.insert(GUID); }
-    void RemoveLooter(ObjectGuid GUID) { PlayersLooting.erase(GUID); }
+    void AddLooter(ObjectGuid GUID) { EnsureLootingState().PlayersLooting.insert(GUID); }
+    void RemoveLooter(ObjectGuid GUID)
+    {
+        if (_lootingState)
+            _lootingState->PlayersLooting.erase(GUID);
+    }
+    // clear() empties the list too, so a player has to open the loot again after it
+    [[nodiscard]] bool HasLooter(ObjectGuid guid) const { return _lootingState && _lootingState->PlayersLooting.contains(guid); }
+    [[nodiscard]] bool HasLootingState() const { return _lootingState != nullptr; }
 
     void generateMoneyLoot(uint32 minAmount, uint32 maxAmount);
     bool FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bool personal, bool noEmptyError = false, uint16 lootMode = LOOT_MODE_DEFAULT, WorldObject* lootSource = nullptr);
@@ -424,10 +340,32 @@ struct Loot
     // Inserts the item into the loot (called by LootTemplate processors)
     void AddItem(LootStoreItem const& item);
 
+    // Lowers unlootedCount for a taken item, unless it was never counted because nobody online could loot it when
+    // the loot was generated or loaded. For a container, only its owner is checked
+    void LowerUnlootedCount(LootItem const& item);
+
+    // Counts the items left that nobody online could loot when the loot was generated, but that a group member
+    // near lootSource can get now, or that players of any group are still rolling for. Without a group, only the
+    // items being rolled for are counted. Call it before isLooted() clears the loot.
+    void CountItemsForGroup(Group const* group, WorldObject const* lootSource);
+
+    // Takes back the count of a quest or conditional item that a roll left behind and that no player has listed,
+    // unless masterLooter (null without Master Loot) can still take it
+    void UncountUnlistedItem(uint32 slot, Player const* masterLooter);
+
+    // Whether a player still has the loot window of sourceWorldObjectGUID open
+    [[nodiscard]] bool HasOpenWindow() const;
+
     LootItem* LootItemInSlot(uint32 lootslot, Player* player, QuestItem** qitem = nullptr,
                              QuestItem** ffaitem = nullptr, QuestItem** conditem = nullptr,
                              bool checkAllowed = true);
     uint32 GetMaxSlotInLootFor(Player* player) const;
+    // Slot of an item in the player's loot window. Items come first (slot is their index), then the quest items the
+    // player has listed. Quest items not listed for the player (slot is items.size() + index) get the free slots after
+    // them, so no two items share a slot.
+    [[nodiscard]] uint32 GetSlotFor(uint32 slot, ObjectGuid playerGuid) const;
+    // A group roll for the item is running (slot is Roll::itemSlot)
+    [[nodiscard]] bool IsRolledFor(uint32 slot) const;
     [[nodiscard]] bool hasItemForAll() const;
     bool hasItemFor(Player* player) const;
     [[nodiscard]] bool hasOverThresholdItem() const;
@@ -441,14 +379,45 @@ private:
     QuestItemList* FillQuestLoot(Player* player, WorldObject const* lootSource);
     QuestItemList* FillNonQuestNonFFAConditionalLoot(Player* player);
 
-    typedef GuidSet PlayersLootingSet;
-    PlayersLootingSet PlayersLooting;
-    QuestItemMap PlayerQuestItems;
-    QuestItemMap PlayerFFAItems;
-    QuestItemMap PlayerNonQuestNonFFAConditionalItems;
+    // Running roll of any group for the item, null if there is none (slot is Roll::itemSlot)
+    [[nodiscard]] Roll const* GetRollFor(uint32 slot) const;
 
-    // All rolls are registered here. They need to know, when the loot is not valid anymore
-    LootValidatorRefMgr i_LootValidatorRefMgr;
+    typedef GuidSet PlayersLootingSet;
+
+    struct LootingState
+    {
+        PlayersLootingSet PlayersLooting;
+        QuestItemMap PlayerQuestItems;
+        QuestItemMap PlayerFFAItems;
+        QuestItemMap PlayerNonQuestNonFFAConditionalItems;
+
+        // All rolls are registered here. They need to know, when the loot is not valid anymore
+        LootValidatorRefMgr ValidatorRefMgr;
+
+        ~LootingState()
+        {
+            for (auto const& [guid, list] : PlayerQuestItems)
+                delete list;
+
+            for (auto const& [guid, list] : PlayerFFAItems)
+                delete list;
+
+            for (auto const& [guid, list] : PlayerNonQuestNonFFAConditionalItems)
+                delete list;
+        }
+    };
+
+    LootingState& EnsureLootingState()
+    {
+        if (!_lootingState)
+            _lootingState = std::make_unique<LootingState>();
+
+        return *_lootingState;
+    }
+
+    static QuestItemMap const _emptyQuestItemMap;
+
+    std::unique_ptr<LootingState> _lootingState;
 };
 
 struct LootView
@@ -459,54 +428,5 @@ struct LootView
     LootView(Loot& _loot, Player* _viewer, PermissionTypes _permission = ALL_PERMISSION)
         : loot(_loot), viewer(_viewer), permission(_permission) {}
 };
-
-extern LootStore LootTemplates_Creature;
-extern LootStore LootTemplates_Fishing;
-extern LootStore LootTemplates_Gameobject;
-extern LootStore LootTemplates_Item;
-extern LootStore LootTemplates_Mail;
-extern LootStore LootTemplates_Milling;
-extern LootStore LootTemplates_Pickpocketing;
-extern LootStore LootTemplates_Reference;
-extern LootStore LootTemplates_Skinning;
-extern LootStore LootTemplates_Disenchant;
-extern LootStore LootTemplates_Prospecting;
-extern LootStore LootTemplates_Spell;
-extern LootStore LootTemplates_Player;
-
-void LoadLootTemplates_Creature();
-void LoadLootTemplates_Fishing();
-void LoadLootTemplates_Gameobject();
-void LoadLootTemplates_Item();
-void LoadLootTemplates_Mail();
-void LoadLootTemplates_Milling();
-void LoadLootTemplates_Pickpocketing();
-void LoadLootTemplates_Skinning();
-void LoadLootTemplates_Disenchant();
-void LoadLootTemplates_Prospecting();
-
-void LoadLootTemplates_Spell();
-void LoadLootTemplates_Reference();
-
-void LoadLootTemplates_Player();
-
-inline void LoadLootTables()
-{
-    LoadLootTemplates_Creature();
-    LoadLootTemplates_Fishing();
-    LoadLootTemplates_Gameobject();
-    LoadLootTemplates_Item();
-    LoadLootTemplates_Mail();
-    LoadLootTemplates_Milling();
-    LoadLootTemplates_Pickpocketing();
-    LoadLootTemplates_Skinning();
-    LoadLootTemplates_Disenchant();
-    LoadLootTemplates_Prospecting();
-    LoadLootTemplates_Spell();
-
-    LoadLootTemplates_Reference();
-
-    LoadLootTemplates_Player();
-}
 
 #endif

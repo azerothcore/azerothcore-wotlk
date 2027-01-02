@@ -14,6 +14,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "DBCStores.h"
 #include "Group.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"

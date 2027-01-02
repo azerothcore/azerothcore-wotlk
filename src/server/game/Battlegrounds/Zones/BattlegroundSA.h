@@ -360,11 +360,11 @@ const uint32 BG_SA_GYEntries[BG_SA_MAX_GY] =
 
 float const BG_SA_GYOrientation[BG_SA_MAX_GY] =
 {
-    6.202f,
+    6.202f, // beach GY
+    6.148f, // defender last GY
     1.926f, // right capturable GY
     3.917f, // left capturable GY
     3.104f, // center, capturable
-    6.148f, // defender last GY
 };
 
 enum BG_SA_BroadcastTexts

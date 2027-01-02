@@ -19,6 +19,11 @@
 #define __PLAYER_TAXI_H__
 
 #include "DBCStructure.h"
+#include "SharedDefines.h"
+#include <deque>
+#include <iosfwd>
+#include <string>
+#include <string_view>
 
 class ByteBuffer;
 
@@ -59,6 +64,7 @@ public:
     }
 
     void AppendTaximaskTo(ByteBuffer& data, bool all);
+    [[nodiscard]] TaxiMask const& GetTaxiMask() const { return m_taximask; }
 
     // Destinations
     bool LoadTaxiDestinationsFromString(std::string const& values, TeamId teamId);
@@ -82,6 +88,10 @@ public:
     [[nodiscard]] bool empty() const { return m_TaxiDestinations.empty(); }
     [[nodiscard]] FactionTemplateEntry const* GetFlightMasterFactionTemplate() const;
     void SetFlightMasterFactionTemplateId(uint32 factionTemplateId) { m_flightMasterFactionId = factionTemplateId; }
+
+    // Price of one hop after the flight master's discount, as the client shows it: rounded to the nearest copper,
+    // half to even, in float
+    [[nodiscard]] static uint32 GetDiscountedHopCost(uint32 cost, float discount);
 
     friend std::ostringstream& operator<< (std::ostringstream& ss, PlayerTaxi const& taxi);
 

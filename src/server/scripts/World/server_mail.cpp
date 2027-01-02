@@ -15,10 +15,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "DatabaseEnv.h"
 #include "Player.h"
 #include "PlayerScript.h"
 #include "QueryResult.h"
 #include "ServerMailMgr.h"
+#include "WorldSession.h"
 
 class ServerMailReward : public PlayerScript
 {

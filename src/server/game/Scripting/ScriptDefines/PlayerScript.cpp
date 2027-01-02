@@ -19,6 +19,7 @@
 #include "ScriptMgr.h"
 #include "ScriptMgrMacros.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 #include <algorithm>
 
@@ -725,6 +726,11 @@ void ScriptMgr::OnPlayerApplyAmmoBonuses(Player* player, ItemTemplate const* pro
 bool ScriptMgr::OnPlayerCanEquipItem(Player* player, uint8 slot, uint16& dest, Item* pItem, bool swap, bool not_loading)
 {
     CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_CAN_EQUIP_ITEM, !script->OnPlayerCanEquipItem(player, slot, dest, pItem, swap, not_loading));
+}
+
+bool ScriptMgr::OnPlayerCanConsumeAmmo(Player* player, uint32 itemEntry)
+{
+    CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_CAN_CONSUME_AMMO, !script->OnPlayerCanConsumeAmmo(player, itemEntry));
 }
 
 bool ScriptMgr::OnPlayerCanUnequipItem(Player* player, uint16 pos, bool swap)

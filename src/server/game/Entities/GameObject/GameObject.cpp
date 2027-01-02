@@ -19,7 +19,9 @@
 #include "AccountMgr.h"
 #include "BattlegroundAV.h"
 #include "CellImpl.h"
+#include "CombatLogPackets.h"
 #include "CreatureAISelector.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameObjectAI.h"
 #include "GameObjectModel.h"
@@ -27,8 +29,11 @@
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "InstanceScript.h"
+#include "LootStore.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
+#include "PlayerMovementMgr.h"
 #include "PoolMgr.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
@@ -37,6 +42,8 @@
 #include "Transport.h"
 #include "UpdateFieldFlags.h"
 #include "World.h"
+#include "WorldConfig.h"
+#include "WorldSession.h"
 #include <G3D/Box.h>
 #include <G3D/CoordinateFrame.h>
 #include <G3D/Quat.h>
@@ -132,6 +139,9 @@ namespace
             return false;
 
         if (go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+            return false;
+
+        if (player->HasUnitFlag(UNIT_FLAG_IMMUNE) && go->GetGOInfo()->CannotBeUsedUnderImmunity())
             return false;
 
         if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules && !go->IsLootAllowedFor(player))
@@ -740,18 +750,7 @@ void GameObject::Update(uint32 diff)
                                 // splash bobber (bobber ready now)
                                 Unit* caster = GetOwner();
                                 if (caster && caster->IsPlayer())
-                                {
-                                    SetGoState(GO_STATE_ACTIVE);
-                                    ReplaceAllGameObjectFlags(GO_FLAG_NODESPAWN);
-
-                                    UpdateData udata;
-                                    WorldPacket packet;
-                                    BuildValuesUpdateBlockForPlayer(&udata, caster->ToPlayer());
-                                    udata.BuildPacket(packet);
-                                    caster->ToPlayer()->SendDirectMessage(&packet);
-
                                     SendCustomAnim(GetGoAnimProgress());
-                                }
 
                                 m_lootState = GO_READY;                 // can be successfully open with some chance
                             }
@@ -2007,7 +2006,7 @@ void GameObject::Use(Unit* user)
                     if (itr != ChairListSlots.end())
                     {
                         itr->second = player->GetGUID(); //this slot in now used by player
-                        player->TeleportTo(GetMapId(), x_lowest, y_lowest, GetPositionZ(), GetOrientation(), TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
+                        player->GetMovementMgr().TeleportTo(GetMapId(), x_lowest, y_lowest, GetPositionZ(), GetOrientation(), TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
                         player->SetStandState(UNIT_STAND_STATE_SIT_LOW_CHAIR + info->chair.height);
                         return;
                     }
@@ -2043,7 +2042,7 @@ void GameObject::Use(Unit* user)
                     if (info->goober.eventId)
                     {
                         LOG_DEBUG("maps.script", "Goober ScriptStart id {} for GO entry {} (spawnId {}).", info->goober.eventId, GetEntry(), m_spawnId);
-                        GetMap()->ScriptsStart(sEventScripts, info->goober.eventId, player, this);
+                        GetMap()->TriggerEvent(info->goober.eventId, player, this);
                         EventInform(info->goober.eventId);
                     }
 
@@ -2117,7 +2116,7 @@ void GameObject::Use(Unit* user)
 
                 if (info->camera.eventID)
                 {
-                    GetMap()->ScriptsStart(sEventScripts, info->camera.eventID, player, this);
+                    GetMap()->TriggerEvent(info->camera.eventID, player, this);
                     EventInform(info->camera.eventID);
                 }
 
@@ -2137,6 +2136,8 @@ void GameObject::Use(Unit* user)
                 {
                     case GO_READY:                              // ready for loot
                         {
+                            SetGoState(GO_STATE_ACTIVE);
+
                             uint32 zone, subzone;
                             GetZoneAndAreaId(zone, subzone);
 
@@ -2184,8 +2185,8 @@ void GameObject::Use(Unit* user)
                                 // fishing pool catch
                                 if (fishingHole)
                                 {
-                                    fishingHole->Use(player);
                                     SetLootState(GO_JUST_DEACTIVATED);
+                                    fishingHole->Use(player);
                                 }
                                 else
                                     player->SendLoot(GetGUID(), LOOT_FISHING);
@@ -2194,8 +2195,9 @@ void GameObject::Use(Unit* user)
                                 player->SendLoot(GetGUID(), LOOT_FISHING_JUNK);
                             break;
                         }
+                    case GO_ACTIVATED:
                     case GO_JUST_DEACTIVATED:                   // nothing to do, will be deleted at next update
-                        break;
+                        return;
                     default:
                         {
                             SetLootState(GO_JUST_DEACTIVATED);
@@ -2439,7 +2441,7 @@ void GameObject::Use(Unit* user)
                 Player* player = user->ToPlayer();
 
                 // fallback, will always work
-                player->TeleportTo(GetMapId(), GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation(), TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
+                player->GetMovementMgr().TeleportTo(GetMapId(), GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation(), TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
 
                 WorldPacket data(SMSG_ENABLE_BARBER_SHOP, 0);
                 player->SendDirectMessage(&data);
@@ -2591,9 +2593,17 @@ void GameObject::SetWorldRotation(G3D::Quat const& rot)
     // fall back to computing rotation from orientation to avoid NaN from unitize()
     if (G3D::fuzzyEq(rotation.magnitude(), 0.0f))
         rotation = G3D::Quat::fromAxisAngleRotation(G3D::Vector3::unitZ(), GetOrientation());
+
     rotation.unitize();
     WorldRotation = rotation;
     UpdatePackedRotation();
+    UpdateModelPosition();
+}
+
+void GameObject::SetObjectScale(float scale)
+{
+    Object::SetObjectScale(scale);
+    UpdateModelPosition();
 }
 
 void GameObject::SetTransportPathRotation(float qx, float qy, float qz, float qw)
@@ -2638,11 +2648,8 @@ void GameObject::ModifyHealth(int32 change, Unit* attackerOrHealer /*= nullptr*/
     sScriptMgr->OnGameObjectModifyHealth(this, attackerOrHealer, change, sSpellMgr->GetSpellInfo(spellId));
 
     // if the health isn't being changed, return
-    if (!change)
+    if (!change || !m_allowModifyDestructibleBuilding)
         return;
-
-    if (!m_allowModifyDestructibleBuilding)
-        change = 0;
 
     // prevent double destructions of the same object
     if (change < 0 && !m_goValue.Building.Health)
@@ -2658,20 +2665,16 @@ void GameObject::ModifyHealth(int32 change, Unit* attackerOrHealer /*= nullptr*/
     // Set the health bar, value = 255 * healthPct;
     SetGoAnimProgress(m_goValue.Building.Health * 255 / m_goValue.Building.MaxHealth);
 
-    Player* player = attackerOrHealer->GetCharmerOrOwnerPlayerOrPlayerItself();
-
-    // dealing damage, send packet
-    /// @todo: is there any packet for healing?
+    Player* player = attackerOrHealer ? attackerOrHealer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     if (player)
     {
-        WorldPacket data(SMSG_DESTRUCTIBLE_BUILDING_DAMAGE, 8 + 8 + 8 + 4 + 4);
-        data << GetPackGUID();
-        data << attackerOrHealer->GetPackGUID();
-        data << player->GetPackGUID();
-        data << uint32(-change);                    // change  < 0 triggers SPELL_BUILDING_HEAL combat log event
-        // change >= 0 triggers SPELL_BUILDING_DAMAGE event
-        data << uint32(spellId);
-        player->SendDirectMessage(&data);
+        WorldPackets::CombatLog::DestructibleBuildingDamage packet;
+        packet.Building = GetGUID();
+        packet.Caster = attackerOrHealer->GetGUID();
+        packet.Owner = player->GetGUID();
+        packet.Damage = -change;
+        packet.SpellId = spellId;
+        SendMessageToSet(packet.Write(), true);
     }
 
     GameObjectDestructibleState newState = GetDestructibleState();
@@ -2684,7 +2687,12 @@ void GameObject::ModifyHealth(int32 change, Unit* attackerOrHealer /*= nullptr*/
         newState = GO_DESTRUCTIBLE_INTACT;
 
     if (newState == GetDestructibleState())
+    {
+        if (change < 0)
+            ToggleGameObjectFlag(GO_FLAG_IMPACT);
+
         return;
+    }
 
     SetDestructibleState(newState, player, false);
 }
@@ -2693,6 +2701,8 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
 {
     // the user calling this must know he is already operating on destructible gameobject
     ASSERT(GetGoType() == GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING);
+
+    RemoveGameObjectFlag(GO_FLAG_IMPACT);
 
     switch (state)
     {
@@ -2708,6 +2718,7 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
             break;
         case GO_DESTRUCTIBLE_DAMAGED:
             {
+                GetMap()->TriggerEvent(m_goInfo->building.damagedEvent, eventInvoker, this);
                 EventInform(m_goInfo->building.damagedEvent);
 
                 sScriptMgr->OnGameObjectDamaged(this, eventInvoker);
@@ -2740,6 +2751,7 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
             {
                 sScriptMgr->OnGameObjectDestroyed(this, eventInvoker);
 
+                GetMap()->TriggerEvent(m_goInfo->building.destroyedEvent, eventInvoker, this);
                 EventInform(m_goInfo->building.destroyedEvent);
 
                 if (BattlegroundMap* bgMap = GetMap()->ToBattlegroundMap())
@@ -2770,6 +2782,7 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
             }
         case GO_DESTRUCTIBLE_REBUILDING:
             {
+                GetMap()->TriggerEvent(m_goInfo->building.rebuildingEvent, eventInvoker, this);
                 EventInform(m_goInfo->building.rebuildingEvent);
                 RemoveGameObjectFlag(GO_FLAG_DAMAGED | GO_FLAG_DESTROYED);
 
@@ -3053,6 +3066,11 @@ void GameObject::SetLootRecipient(Map* map)
 
 bool GameObject::IsLootAllowedFor(Player const* player) const
 {
+    if (player->HasPendingBind())
+    {
+        return false;
+    }
+
     if (!m_lootRecipient && !m_lootRecipientGroup)
     {
         return true;
@@ -3061,11 +3079,6 @@ bool GameObject::IsLootAllowedFor(Player const* player) const
     if (player->GetGUID() == m_lootRecipient)
     {
         return true;
-    }
-
-    if (player->HasPendingBind())
-    {
-        return false;
     }
 
     // if we dont have a group we arent the recipient
@@ -3264,12 +3277,14 @@ void GameObject::UpdateModelPosition()
     if (!m_model)
         return;
 
-    if (GetMap()->ContainsGameObjectModel(*m_model))
+    if (Map* map = FindMap(); map && map->ContainsGameObjectModel(*m_model))
     {
-        GetMap()->RemoveGameObjectModel(*m_model);
+        map->RemoveGameObjectModel(*m_model);
         m_model->UpdatePosition();
-        GetMap()->InsertGameObjectModel(*m_model);
+        map->InsertGameObjectModel(*m_model);
     }
+    else
+        m_model->UpdatePosition();
 }
 
 time_t GameObject::GetRespawnTimeEx() const
@@ -3299,6 +3314,13 @@ public:
     uint32 GetPhaseMask() const override { return (_owner->GetGoState() == GO_STATE_READY || _owner->IsTransport()) ? _owner->GetPhaseMask() : 0; }
     G3D::Vector3 GetPosition() const override { return G3D::Vector3(_owner->GetPositionX(), _owner->GetPositionY(), _owner->GetPositionZ()); }
     float GetOrientation() const override { return _owner->GetOrientation(); }
+    G3D::Quat GetRotation() const override
+    {
+        if (_owner->IsTransport() || _owner->GetTransport())
+            return GameObjectModelOwnerBase::GetRotation();
+
+        return _owner->GetWorldRotation();
+    }
     float GetScale() const override { return _owner->GetObjectScale(); }
     void DebugVisualizeCorner(G3D::Vector3 const& corner) const override { const_cast<GameObject*>(_owner)->SummonCreature(1, corner.x, corner.y, corner.z, 0.0f, TEMPSUMMON_TIMED_DESPAWN, 10000); }
 

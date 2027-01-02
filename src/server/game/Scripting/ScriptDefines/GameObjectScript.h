@@ -18,7 +18,6 @@
 #ifndef SCRIPT_OBJECT_GAMEOBJECT_SCRIPT_H_
 #define SCRIPT_OBJECT_GAMEOBJECT_SCRIPT_H_
 
-#include "QuestDef.h"
 #include "ScriptObject.h"
 
 class GameObjectScript : public ScriptObject, public UpdatableScript<GameObject>
@@ -45,7 +44,7 @@ public:
     [[nodiscard]] virtual bool OnQuestReward(Player* /*player*/, GameObject* /*go*/, Quest const* /*quest*/, uint32 /*opt*/) { return false; }
 
     // Called when the dialog status between a player and the gameobject is requested.
-    virtual uint32 GetDialogStatus(Player* /*player*/, GameObject* /*go*/) { return DIALOG_STATUS_SCRIPTED_NO_STATUS; }
+    virtual uint32 GetDialogStatus(Player* /*player*/, GameObject* /*go*/);
 
     // Called when the game object is destroyed (destructible buildings only).
     virtual void OnDestroyed(GameObject* /*go*/, Player* /*player*/) { }

@@ -31,8 +31,11 @@
 #include <chrono>
 #include <memory>
 
-Log::Log() : AppenderId(0), highestLogLevel(LOG_LEVEL_FATAL)
+std::atomic<LogLevel> Log::_highestLogLevel{ LOG_LEVEL_DISABLED };
+
+Log::Log() : AppenderId(0), _ioContext(nullptr)
 {
+    _highestLogLevel.store(LOG_LEVEL_DISABLED, std::memory_order_release);
     m_logsTimestamp = "_" + GetTimestampStr();
     RegisterAppender<AppenderConsole>();
     RegisterAppender<AppenderFile>();
@@ -62,14 +65,19 @@ Appender* Log::GetAppenderByName(std::string_view name)
 void Log::CreateAppenderFromConfig(std::string const& appenderName)
 {
     if (appenderName.empty())
-    {
         return;
-    }
+
+    CreateAppenderFromConfigLine(appenderName, sConfigMgr->GetOption<std::string>(appenderName, ""));
+}
+
+void Log::CreateAppenderFromConfigLine(std::string const& appenderName, std::string const& options)
+{
+    if (appenderName.size() <= 9 || !appenderName.starts_with("Appender."))
+        return;
 
     // Format = type, level, flags, optional1, optional2
     // if type = File. optional1 = file and option2 = mode
     // if type = Console. optional1 = Color
-    std::string options = sConfigMgr->GetOption<std::string>(appenderName, "");
 
     std::vector<std::string_view> tokens = Acore::Tokenize(options, ',', true);
 
@@ -123,17 +131,22 @@ void Log::CreateAppenderFromConfig(std::string const& appenderName)
     }
 }
 
-void Log::CreateLoggerFromConfig(std::string const& appenderName)
+void Log::CreateLoggerFromConfig(std::string const& loggerName)
 {
-    if (appenderName.empty())
-    {
+    if (loggerName.empty())
         return;
-    }
+
+    CreateLoggerFromConfigLine(loggerName, sConfigMgr->GetOption<std::string>(loggerName, ""));
+}
+
+void Log::CreateLoggerFromConfigLine(std::string const& loggerName, std::string const& options)
+{
+    if (loggerName.size() <= 7 || !loggerName.starts_with("Logger."))
+        return;
 
     LogLevel level = LOG_LEVEL_DISABLED;
 
-    std::string options = sConfigMgr->GetOption<std::string>(appenderName, "");
-    std::string name = appenderName.substr(7);
+    std::string name = loggerName.substr(7);
 
     if (options.empty())
     {
@@ -145,7 +158,7 @@ void Log::CreateLoggerFromConfig(std::string const& appenderName)
 
     if (tokens.size() != 2)
     {
-        fmt::print(stderr, "Log::CreateLoggerFromConfig: Wrong config option Logger.%s=%s\n", name, options);
+        fmt::print(stderr, "Log::CreateLoggerFromConfig: Wrong config option Logger.{}={}\n", name, options);
         return;
     }
 
@@ -163,11 +176,6 @@ void Log::CreateLoggerFromConfig(std::string const& appenderName)
         return;
     }
 
-    if (level > highestLogLevel)
-    {
-        highestLogLevel = level;
-    }
-
     logger = std::make_unique<Logger>(name, level);
 
     for (std::string_view appendName : Acore::Tokenize(tokens[1], ' ', false))
@@ -181,6 +189,9 @@ void Log::CreateLoggerFromConfig(std::string const& appenderName)
             fmt::print(stderr, "Error while configuring Appender {} in Logger {}. Appender does not exist\n", appendName, name);
         }
     }
+
+    if (level > _highestLogLevel.load(std::memory_order_relaxed))
+        _highestLogLevel.store(level, std::memory_order_release);
 }
 
 void Log::ReadAppendersFromConfig()
@@ -219,7 +230,7 @@ void Log::ReadLoggersFromConfig()
         serverLogger->addAppender(appender->getId(), appender);
         loggers["server"].reset(serverLogger);
 
-        highestLogLevel = LOG_LEVEL_INFO;
+        RecomputeHighestLogLevel();
         return;
     }
 }
@@ -231,7 +242,7 @@ void Log::RegisterAppender(uint8 index, AppenderCreatorFn appenderCreateFn)
     appenderFactory[index] = appenderCreateFn;
 }
 
-void Log::_outMessage(std::string const& filter, LogLevel level, std::string_view message)
+void Log::_outMessage(std::string_view filter, LogLevel level, std::string_view message)
 {
     write(std::make_unique<LogMessage>(level, filter, message));
 }
@@ -254,27 +265,22 @@ void Log::write(std::unique_ptr<LogMessage>&& msg) const
         logger->write(msg.get());
 }
 
-Logger const* Log::GetLoggerByType(std::string const& type) const
+Logger const* Log::GetLoggerByType(std::string_view type) const
 {
-    auto it = loggers.find(type);
-    if (it != loggers.end())
+    while (true)
     {
-        return it->second.get();
-    }
+        if (auto it = loggers.find(type); it != loggers.end())
+            return it->second.get();
 
-    if (type == LOGGER_ROOT)
-    {
-        return nullptr;
-    }
+        if (type == LOGGER_ROOT)
+            return nullptr;
 
-    std::string parentLogger = LOGGER_ROOT;
-    std::size_t found = type.find_last_of('.');
-    if (found != std::string::npos)
-    {
-        parentLogger = type.substr(0, found);
+        std::size_t const found = type.find_last_of('.');
+        if (found != std::string_view::npos)
+            type = type.substr(0, found);
+        else
+            type = LOGGER_ROOT;
     }
-
-    return GetLoggerByType(parentLogger);
 }
 
 std::string Log::GetTimestampStr()
@@ -282,42 +288,43 @@ std::string Log::GetTimestampStr()
     return Acore::Time::TimeToTimestampStr(GetEpochTime(), "%Y-%m-%d_%H_%M_%S");
 }
 
-bool Log::SetLogLevel(std::string const& name, int32 newLeveli, bool isLogger /* = true */)
+void Log::RecomputeHighestLogLevel()
 {
-    if (newLeveli < 0)
+    LogLevel highest = LOG_LEVEL_DISABLED;
+    for (auto const& [name, logger] : loggers)
     {
-        return false;
+        if (!logger)
+            continue;
+
+        LogLevel const level = logger->getLogLevel();
+        if (level != LOG_LEVEL_DISABLED && level > highest)
+            highest = level;
     }
 
-    LogLevel newLevel = LogLevel(newLeveli);
+    _highestLogLevel.store(highest, std::memory_order_release);
+}
+
+bool Log::SetLogLevel(std::string const& name, int32 newLeveli, bool isLogger /* = true */)
+{
+    if (newLeveli < 0 || newLeveli > NUM_ENABLED_LOG_LEVELS)
+        return false;
+
+    LogLevel const newLevel = LogLevel(newLeveli);
 
     if (isLogger)
     {
-        auto it = loggers.begin();
-        while (it != loggers.end() && it->second->getName() != name)
-        {
-            ++it;
-        }
-
-        if (it == loggers.end())
-        {
+        auto it = loggers.find(name);
+        if (it == loggers.end() || !it->second)
             return false;
-        }
 
         it->second->setLogLevel(newLevel);
-
-        if (newLevel != LOG_LEVEL_DISABLED && newLevel > highestLogLevel)
-        {
-            highestLogLevel = newLevel;
-        }
+        RecomputeHighestLogLevel();
     }
     else
     {
         Appender* appender = GetAppenderByName(name);
         if (!appender)
-        {
             return false;
-        }
 
         appender->setLogLevel(newLevel);
     }
@@ -335,29 +342,18 @@ void Log::SetRealmId(uint32 id)
 
 void Log::Close()
 {
+    _highestLogLevel.store(LOG_LEVEL_DISABLED, std::memory_order_release);
     loggers.clear();
     appenders.clear();
 }
 
-bool Log::ShouldLog(std::string const& type, LogLevel level) const
+bool Log::ShouldLogImpl(std::string_view type, LogLevel level) const
 {
-    /// @todo: Use cache to store "Type.sub1.sub2": "Type" equivalence, should
-    // Speed up in cases where requesting "Type.sub1.sub2" but only configured
-    // Logger "Type"
-
-    // Don't even look for a logger if the LogLevel is higher than the highest log levels across all loggers
-    if (level > highestLogLevel)
-    {
-        return false;
-    }
-
     Logger const* logger = GetLoggerByType(type);
     if (!logger)
-    {
         return false;
-    }
 
-    LogLevel logLevel = logger->getLogLevel();
+    LogLevel const logLevel = logger->getLogLevel();
     return logLevel != LOG_LEVEL_DISABLED && logLevel >= level;
 }
 
@@ -403,7 +399,6 @@ void Log::LoadFromConfig()
 {
     Close();
 
-    highestLogLevel = LOG_LEVEL_FATAL;
     AppenderId = 0;
     m_logsDir = sConfigMgr->GetOption<std::string>("LogsDir", "", false);
 

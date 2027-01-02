@@ -122,6 +122,16 @@ class EventProcessor
         void CancelEventGroup(uint8 group);
         bool HasEvents() const { return !m_events.empty(); }
 
+        template<typename Predicate>
+        BasicEvent* FindEvent(Predicate&& predicate) const
+        {
+            for (auto const& [time, event] : m_events)
+                if (event->IsRunning() && predicate(event))
+                    return event;
+
+            return nullptr;
+        }
+
     protected:
         uint64 m_time{0};
         EventList m_events;

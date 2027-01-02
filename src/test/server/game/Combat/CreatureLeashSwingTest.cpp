@@ -15,6 +15,7 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "IntegrationTestFixture.h"
 #include "MoveSpline.h"

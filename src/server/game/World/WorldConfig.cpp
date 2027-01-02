@@ -18,6 +18,7 @@
 #include "WorldConfig.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "World.h"
 #include <cmath>
 
 void WorldConfig::BuildConfigCache()
@@ -734,6 +735,11 @@ void WorldConfig::BuildConfigCache()
     // SpellQueue
     SetConfigValue<bool>(CONFIG_SPELL_QUEUE_ENABLED, "SpellQueue.Enabled", true);
     SetConfigValue<uint32>(CONFIG_SPELL_QUEUE_WINDOW, "SpellQueue.Window", 400);
+
+    // SpellBatching
+    SetConfigValue<bool>(CONFIG_SPELL_BATCHING_ENABLED, "SpellBatching.Enabled", false);
+    SetConfigValue<uint32>(CONFIG_SPELL_BATCHING_WINDOW, "SpellBatching.Window", 400, ConfigValueCache::Reloadable::Yes,
+        [](uint32 const& value) { return value <= 1000; }, "<= 1000");
 
     // World State
     SetConfigValue<uint32>(CONFIG_SUNSREACH_COUNTER_MAX, "Sunsreach.CounterMax", 10000);

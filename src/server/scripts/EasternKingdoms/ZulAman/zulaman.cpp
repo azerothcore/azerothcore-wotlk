@@ -15,7 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "zulaman.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -24,7 +26,6 @@
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
-#include "zulaman.h"
 
 /*######
 ## npc_forest_frog
@@ -571,7 +572,7 @@ struct npc_amanishi_lookout : public NullCreatureAI
     void Reset() override
     {
         me->RemoveUnitFlag(UNIT_FLAG_IMMUNE_TO_PC);
-        me->RemoveUnitFlag(UNIT_FLAG_RENAME);
+        me->RemoveUnitFlag(UNIT_FLAG_EVADING_HOME);
     }
 
     void MoveInLineOfSight(Unit* who) override
@@ -596,7 +597,7 @@ struct npc_amanishi_lookout : public NullCreatureAI
         {
             Talk(SAY_INVADERS);
             me->SetUnitFlag(UNIT_FLAG_IMMUNE_TO_PC);
-            me->SetUnitFlag(UNIT_FLAG_RENAME);
+            me->SetUnitFlag(UNIT_FLAG_EVADING_HOME);
             me->GetMotionMaster()->MoveWaypoint(PATH_LOOKOUT, false);
         }
     }

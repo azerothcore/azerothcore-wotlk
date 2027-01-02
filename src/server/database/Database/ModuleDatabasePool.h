@@ -24,6 +24,7 @@
 #include "MySQLConnection.h"
 #include "PreparedStatement.h"
 #include "StringFormat.h"
+#include "SynchConnectionWaiter.h"
 #include <array>
 #include <memory>
 #include <string_view>
@@ -134,10 +135,12 @@ private:
     bool TryDirectCommitTransaction(std::shared_ptr<TransactionBase> transaction);
 
     MySQLConnection* GetFreeConnection();
+    void ReleaseConnection(MySQLConnection* connection);
 
     MySQLConnectionInfo _connectionInfo;
     std::unique_ptr<ProducerConsumerQueue<SQLOperation*>> _queue;
     std::array<std::vector<std::unique_ptr<MySQLConnection>>, IDX_SIZE> _connections;
+    SynchConnectionWaiter _synchConnectionWaiter;
     std::vector<uint8> _preparedStatementSize;
     uint8 _asyncThreads;
     uint8 _synchThreads;

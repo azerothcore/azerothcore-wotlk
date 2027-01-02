@@ -20,9 +20,9 @@
 
 #include "AhoCorasick.h"
 #include "Bag.h"
-#include "ConditionMgr.h"
 #include "Creature.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "GameObject.h"
 #include "ItemTemplate.h"
 #include "Log.h"
@@ -37,14 +37,24 @@
 #include "Trainer.h"
 #include "VehicleDefines.h"
 #include <array>
+#include <cstddef>
 #include <functional>
 #include <limits>
+#include <list>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
+#include <string_view>
+#include <tuple>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 class Item;
+struct Condition;
 struct DungeonProgressionRequirements;
 struct PlayerClassInfo;
 struct PlayerClassLevelInfo;
@@ -625,7 +635,7 @@ struct GossipMenuItems
     bool            BoxCoded;
     uint32          BoxMoney;
     std::string     BoxText;
-    ConditionList   Conditions;
+    std::vector<Condition*> Conditions;
     uint32          BoxBroadcastTextID;
 };
 
@@ -633,7 +643,7 @@ struct GossipMenus
 {
     uint32          MenuID;
     uint32          TextID;
-    ConditionList   Conditions;
+    std::vector<Condition*> Conditions;
 };
 
 typedef std::multimap<uint32, GossipMenus> GossipMenusContainer;
@@ -735,10 +745,12 @@ static constexpr uint32 MAX_QUEST_MONEY_REWARDS = 10;
 typedef std::array<uint32, MAX_QUEST_MONEY_REWARDS> QuestMoneyRewardArray;
 typedef std::unordered_map<uint32, QuestMoneyRewardArray> QuestMoneyRewardStore;
 
+class CharCreateRulesTest;
 class PlayerDumpReader;
 
 class ObjectMgr
 {
+    friend class CharCreateRulesTest;
     friend class PlayerDumpReader;
 
 private:
@@ -757,6 +769,9 @@ public:
     typedef std::unordered_map<uint32, AreaTriggerTeleport> AreaTriggerTeleportContainer;
 
     typedef std::unordered_map<uint32, uint32> AreaTriggerScriptContainer;
+
+    typedef std::unordered_set<uint32> EventContainer;
+    typedef std::unordered_map<uint32, uint32> EventScriptContainer;
 
     typedef std::unordered_map<uint32, std::unordered_map<uint8, DungeonProgressionRequirements*>> DungeonProgressionRequirementsContainer;
 
@@ -823,6 +838,7 @@ public:
     void GetPlayerClassLevelInfo(uint32 class_, uint8 level, PlayerClassLevelInfo* info) const;
 
     [[nodiscard]] PlayerInfo const* GetPlayerInfo(uint32 race, uint32 class_) const;
+    void SetPlayerInfoForTest(uint32 race, uint32 class_, PlayerInfo* info);
 
     void GetPlayerLevelInfo(uint32 race, uint32 class_, uint8 level, PlayerLevelInfo* info) const;
 
@@ -876,6 +892,10 @@ public:
     }
 
     [[nodiscard]] GossipText const* GetGossipText(uint32 Text_ID) const;
+    [[nodiscard]] static std::array<QEmote, MAX_GOSSIP_TEXT_EMOTES> GetGossipTextEmotes(
+        GossipTextOption const& option, BroadcastText const* bct);
+    void AddGossipTextForTest(uint32 id, GossipText const& gossipText);
+    void RemoveGossipTextForTest(uint32 id);
 
     [[nodiscard]] AreaTrigger const* GetAreaTrigger(uint32 trigger) const
     {
@@ -893,6 +913,8 @@ public:
             return &itr->second;
         return nullptr;
     }
+    void AddAreaTriggerTeleportForTest(uint32 id, AreaTrigger const& trigger, AreaTriggerTeleport const& teleport);
+    void RemoveAreaTriggerTeleportForTest(uint32 id);
 
     [[nodiscard]] DungeonProgressionRequirements const* GetAccessRequirement(uint32 mapid, Difficulty difficulty) const
     {
@@ -914,6 +936,13 @@ public:
 
     [[nodiscard]] AreaTriggerScriptContainer const& GetAllAreaTriggerScriptData() const { return _areaTriggerScriptStore; }
     uint32 GetAreaTriggerScriptId(uint32 trigger_id);
+    // True if a gameobject, a spell effect or a taxi path node can fire the event
+    [[nodiscard]] bool IsValidEvent(uint32 eventId) const { return _eventStore.contains(eventId); }
+    [[nodiscard]] EventScriptContainer const& GetAllEventScriptData() const { return _eventScriptStore; }
+    [[nodiscard]] uint32 GetEventScriptId(uint32 eventId) const;
+    // For unit testing - allows binding event scripts without database
+    void AddEventScriptForTest(uint32 eventId, uint32 scriptId) { _eventScriptStore[eventId] = scriptId; }
+    void RemoveEventScriptForTest(uint32 eventId) { _eventScriptStore.erase(eventId); }
     SpellScriptsBounds GetSpellScriptsBounds(uint32 spell_id);
 
     [[nodiscard]] RepRewardRate const* GetRepRewardRate(uint32 factionId) const
@@ -943,6 +972,9 @@ public:
 
         return nullptr;
     }
+
+    void AddRepSpilloverTemplateForTest(uint32 factionId, RepSpilloverTemplate const& repTemplate);
+    void RemoveRepSpilloverTemplateForTest(uint32 factionId);
 
     [[nodiscard]] PointOfInterest const* GetPointOfInterest(uint32 id) const
     {
@@ -1028,6 +1060,7 @@ public:
         return _creatureQuestInvolvedRelations.equal_range(creature_entry);
     }
 
+    void LoadEventSet();
     void LoadEventScripts();
     void LoadSpellScripts();
     void LoadWaypointScripts();
@@ -1245,6 +1278,8 @@ public:
             return &itr->second;
         return nullptr;
     }
+    void AddBroadcastTextForTest(uint32 id, BroadcastText const& broadcastText);
+    void RemoveBroadcastTextForTest(uint32 id);
     [[nodiscard]] CreatureDataContainer const& GetAllCreatureData() const { return _creatureDataStore; }
     [[nodiscard]] CreatureData const* GetCreatureData(ObjectGuid::LowType spawnId) const
     {
@@ -1362,6 +1397,9 @@ public:
     // For unit testing - allows populating quest locales without database
     void AddQuestLocaleForTest(uint32 entry, LocaleConstant locale, std::string title);
     void RemoveQuestLocaleForTest(uint32 entry);
+    // For unit testing - the caller removes the entry before tearing down the fixture
+    void AddCreatureTemplateForTest(CreatureTemplate const& creatureTemplate);
+    void RemoveCreatureTemplateForTest(uint32 entry);
     // For unit testing - the caller owns the quest and removes it before freeing it
     void AddQuestTemplateForTest(Quest* quest);
     void RemoveQuestTemplateForTest(uint32 questId);
@@ -1474,7 +1512,7 @@ public:
     // highest quest RequiredSkillPoints that is valid data, independent of a lowered MaxPlayerLevel
     static uint32 GetMaxQuestRequiredSkillPoints();
 
-    static bool CheckDeclinedNames(std::wstring w_ownname, DeclinedName const& names);
+    static bool CheckDeclinedNames(std::wstring ownName, DeclinedName const& names);
 
     [[nodiscard]] GameTele const* GetGameTele(uint32 id) const
     {
@@ -1488,6 +1526,8 @@ public:
     bool DeleteGameTele(std::string_view name);
 
     Trainer::Trainer* GetTrainer(uint32 creatureId);
+    void AddTrainerForTest(uint32 creatureId, uint32 trainerId, Trainer::Type type, uint32 requirement);
+    void RemoveTrainerForTest(uint32 creatureId, uint32 trainerId);
     std::vector<Trainer::Trainer const*> const& GetClassTrainers(uint8 classId) const { return _classTrainers.at(classId); }
 
     [[nodiscard]] VendorItemData const* GetNpcVendorItemList(uint32 entry) const
@@ -1572,6 +1612,9 @@ public:
     }
 
     [[nodiscard]] uint32 GetQuestMoneyReward(uint8 level, uint32 questMoneyDifficulty) const;
+    // For unit testing - allows populating quest money rewards without database
+    void AddQuestMoneyRewardForTest(uint8 level, uint32 questMoneyDifficulty, uint32 money);
+    void RemoveQuestMoneyRewardForTest(uint8 level);
 private:
     // first free id for selected id type
     uint32 _auctionId; // pussywizard: accessed by a single thread
@@ -1611,6 +1654,8 @@ private:
     AreaTriggerContainer _areaTriggerStore;
     AreaTriggerTeleportContainer _areaTriggerTeleportStore;
     AreaTriggerScriptContainer _areaTriggerScriptStore;
+    EventContainer _eventStore;
+    EventScriptContainer _eventScriptStore;
     DungeonProgressionRequirementsContainer _accessRequirementStore;
     DungeonEncounterContainer _dungeonEncounterStore;
 
@@ -1669,6 +1714,8 @@ private:
 private:
     void LoadScripts(ScriptsType type);
     void LoadQuestRelationsHelper(QuestRelations& map, std::string const& table, bool starter, bool go);
+    [[nodiscard]] std::unordered_set<uint32> GetCreatureEntriesWithQuestGiverSpawn() const;
+    void CheckCreatureQuestRelations(QuestRelations const& relations, std::string_view table);
     void PlayerCreateInfoAddItemHelper(uint32 race_, uint32 class_, uint32 itemId, int32 count);
 
     MailLevelRewardContainer _mailLevelRewardStore;

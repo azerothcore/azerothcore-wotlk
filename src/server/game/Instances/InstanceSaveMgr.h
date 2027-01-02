@@ -19,13 +19,14 @@
 #define _INSTANCESAVEMGR_H
 
 #include "DBCEnums.h"
-#include "DatabaseEnv.h"
 #include "Define.h"
 #include "ObjectDefines.h"
 #include "ObjectGuid.h"
+#include <ctime>
 #include <list>
 #include <map>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -41,7 +42,8 @@ struct InstancePlayerBind
     InstanceSave* save{nullptr};
     bool perm : 1;
     bool extended : 1;
-    InstancePlayerBind() :  perm(false), extended(false) {}
+    bool homebindPending : 1; // logged out in the instance without being allowed to stay, not saved to DB
+    InstancePlayerBind() :  perm(false), extended(false), homebindPending(false) {}
 };
 
 typedef std::unordered_map<uint32 /*mapId*/, InstancePlayerBind > BoundInstancesMap;

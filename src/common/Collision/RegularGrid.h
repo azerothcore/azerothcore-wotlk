@@ -1,11 +1,15 @@
 #ifndef _REGULAR_GRID_H
 #define _REGULAR_GRID_H
 
+#include "Define.h"
+#include "Errors.h"
 #include <G3D/PositionTrait.h>
 #include <G3D/Ray.h>
 #include <G3D/Table.h>
-
-#include "Errors.h"
+#include <G3D/Vector3.h>
+#include <G3D/g3dmath.h>
+#include <cmath>
+#include <cstring>
 
 template <class Node>
 class NodeArray
@@ -149,7 +153,8 @@ public:
 
         static Cell ComputeCell(float fx, float fy)
         {
-            Cell c = { int(fx * (1.f / CELL_SIZE) + (CELL_NUMBER / 2)), int(fy * (1.f / CELL_SIZE) + (CELL_NUMBER / 2)) };
+            Cell c = { static_cast<int>(std::floor(fx * (1.f / CELL_SIZE))) + (CELL_NUMBER / 2),
+                       static_cast<int>(std::floor(fy * (1.f / CELL_SIZE))) + (CELL_NUMBER / 2) };
             return c;
         }
 
@@ -181,83 +186,56 @@ public:
     template<typename RayCallback>
     void intersectRay(G3D::Ray const& ray, RayCallback& intersectCallback, float& max_dist, G3D::Vector3 const& end, bool stopAtFirstHit)
     {
-        Cell cell = Cell::ComputeCell(ray.origin().x, ray.origin().y);
+        G3D::Vector3 const& origin = ray.origin();
+        Cell const cell = Cell::ComputeCell(origin.x, origin.y);
         if (!cell.isValid())
-        {
             return;
-        }
 
-        Cell last_cell = Cell::ComputeCell(end.x, end.y);
-
+        Cell const last_cell = Cell::ComputeCell(end.x, end.y);
         if (cell == last_cell)
         {
             if (Node* node = nodes[cell.x][cell.y])
-            {
                 node->intersectRay(ray, intersectCallback, max_dist, stopAtFirstHit);
-            }
+
             return;
         }
 
-        float voxel = (float)CELL_SIZE;
-        float kx_inv = ray.invDirection().x, bx = ray.origin().x;
-        float ky_inv = ray.invDirection().y, by = ray.origin().y;
+        G3D::Vector3 const& invDir = ray.invDirection();
+        float const initialDist = max_dist;
+        int c[2] = { cell.x, cell.y };
+        int const last[2] = { last_cell.x, last_cell.y };
+        int step[2] = { 0, 0 };
+        float tMax[2] = { G3D::finf(), G3D::finf() };
 
-        int stepX, stepY;
-        float tMaxX, tMaxY;
-        if (kx_inv >= 0)
+        for (int a = 0; a < 2; ++a)
         {
-            stepX = 1;
-            float x_border = (cell.x + 1) * voxel;
-            tMaxX = (x_border - bx) * kx_inv;
-        }
-        else
-        {
-            stepX = -1;
-            float x_border = (cell.x - 1) * voxel;
-            tMaxX = (x_border - bx) * kx_inv;
+            if (c[a] != last[a])
+            {
+                step[a] = (c[a] < last[a]) ? 1 : -1;
+                tMax[a] = computeAxisTMax(c[a], last[a], step[a], origin[a], end[a], invDir[a], initialDist);
+            }
         }
 
-        if (ky_inv >= 0)
-        {
-            stepY = 1;
-            float y_border = (cell.y + 1) * voxel;
-            tMaxY = (y_border - by) * ky_inv;
-        }
-        else
-        {
-            stepY = -1;
-            float y_border = (cell.y - 1) * voxel;
-            tMaxY = (y_border - by) * ky_inv;
-        }
-
-        //int Cycles = std::max((int)ceilf(max_dist/tMaxX),(int)ceilf(max_dist/tMaxY));
-        //int i = 0;
-
-        float tDeltaX = voxel * std::fabs(kx_inv);
-        float tDeltaY = voxel * std::fabs(ky_inv);
         do
         {
-            if (Node* node = nodes[cell.x][cell.y])
-            {
-                //float enterdist = max_dist;
+            if (Node* node = nodes[c[0]][c[1]])
                 node->intersectRay(ray, intersectCallback, max_dist, stopAtFirstHit);
-            }
-            if (cell == last_cell)
-            {
+
+            if (c[0] == last[0] && c[1] == last[1])
                 break;
-            }
-            if (tMaxX < tMaxY)
-            {
-                tMaxX += tDeltaX;
-                cell.x += stepX;
-            }
-            else
-            {
-                tMaxY += tDeltaY;
-                cell.y += stepY;
-            }
-            //++i;
-        } while (cell.isValid());
+
+            bool const shortened = max_dist < initialDist;
+            if (stopAtFirstHit && shortened)
+                break;
+
+            int const axis = (tMax[0] < tMax[1]) ? 0 : 1;
+            if (!std::isfinite(tMax[axis]) || (shortened && tMax[axis] > max_dist))
+                break;
+
+            c[axis] += step[axis];
+            tMax[axis] = computeAxisTMax(
+                c[axis], last[axis], step[axis], origin[axis], end[axis], invDir[axis], initialDist);
+        } while (c[0] >= 0 && c[0] < CELL_NUMBER && c[1] >= 0 && c[1] < CELL_NUMBER);
     }
 
     template<typename IsectCallback>
@@ -287,6 +265,18 @@ public:
         {
             node->intersectRay(ray, intersectCallback, max_dist, false);
         }
+    }
+
+private:
+    static float computeAxisTMax(int cell, int last, int step, float origin, float end, float invDir, float maxDist)
+    {
+        if (cell == last)
+            return G3D::finf();
+
+        float const border = (cell - CELL_NUMBER / 2 + (step > 0 ? 1 : 0)) * float(CELL_SIZE);
+        return std::isfinite(invDir)
+            ? (border - origin) * invDir
+            : (border - origin) / (end - origin) * maxDist;
     }
 };
 

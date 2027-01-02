@@ -60,6 +60,8 @@ enum NaxxramasData
     DATA_SAPPHIRON_BOSS             = 111,
     DATA_KELTHUZAD_BOSS             = 112,
     DATA_LICH_KING_BOSS             = 113,
+    DATA_ANUBREKHAN_BOSS            = 114,
+    DATA_FAERLINA_BOSS              = 115,
 
     DATA_LOATHEB_PORTAL             = 200,
     DATA_MAEXXNA_PORTAL             = 201,
@@ -149,7 +151,11 @@ enum NaxxramasGameObjectsDisplayId
 enum NaxxramasCreatureId
 {
     // Anub'Rekhan
+    NPC_ANUBREKHAN                  = 15956,
     NPC_CRYPT_GUARD                 = 16573,
+
+    // Grand Widow Faerlina
+    NPC_FAERLINA                    = 15953,
 
     // Patchwerk
     NPC_PATCHWERK                   = 16028,

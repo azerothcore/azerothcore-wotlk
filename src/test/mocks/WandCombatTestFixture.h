@@ -18,11 +18,13 @@
 #ifndef AZEROTHCORE_WAND_COMBAT_TEST_FIXTURE_H
 #define AZEROTHCORE_WAND_COMBAT_TEST_FIXTURE_H
 
-#include "IntegrationTestFixture.h"
+#include "DBCStores.h"
 #include "Item.h"
 #include "ObjectMgr.h"
 #include "Spell.h"
 #include "SpellInfoTestHelper.h"
+#include "WorldConfig.h"
+#include "IntegrationTestFixture.h"
 
 class WandTestSpell : public Spell
 {
@@ -42,8 +44,8 @@ protected:
     {
         IntegrationTestFixture::SetUp();
         ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SKILL_GAIN_WEAPON)).WillByDefault(Return(1));
-        ON_CALL(*GetWorldMock(), getRate(RATE_MISS_CHANCE_MULTIPLIER_TARGET_CREATURE)).WillByDefault(Return(11.0f));
-        ON_CALL(*GetWorldMock(), getRate(RATE_MISS_CHANCE_MULTIPLIER_TARGET_PLAYER)).WillByDefault(Return(7.0f));
+        ON_CALL(*GetWorldMock(), getFloatConfig(RATE_MISS_CHANCE_MULTIPLIER_TARGET_CREATURE)).WillByDefault(Return(11.0f));
+        ON_CALL(*GetWorldMock(), getFloatConfig(RATE_MISS_CHANCE_MULTIPLIER_TARGET_PLAYER)).WillByDefault(Return(7.0f));
 
         // Full cast checks use collision height, unlike the lower-level hit calculation.
         constexpr uint32 displayId = 99001;

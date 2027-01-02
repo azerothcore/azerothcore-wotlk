@@ -23,6 +23,7 @@
 #include "Player.h"
 #include "QuestDef.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -193,6 +194,7 @@ void PlayerMenu::ClearMenus()
 void PlayerMenu::SendGossipMenu(uint32 titleTextId, ObjectGuid objectGUID)
 {
     _gossipMenu.SetSenderGUID(objectGUID);
+    ++_gossipSendCount;
 
     WorldPacket data(SMSG_GOSSIP_MESSAGE, 24 + _gossipMenu.GetMenuItemCount() * 100 + _questMenu.GetMenuItemCount() * 75);     // guess size
     data << objectGUID;
@@ -385,7 +387,8 @@ void PlayerMenu::SendQuestGiverStatus(uint8 questStatus, ObjectGuid npcGUID) con
     LOG_DEBUG("network", "WORLD: Sent SMSG_QUESTGIVER_STATUS NPC {}, status={}", npcGUID.ToString(), questStatus);
 }
 
-void PlayerMenu::SendQuestGiverQuestDetails(Quest const* quest, ObjectGuid npcGUID, bool activateAccept) const
+void PlayerMenu::SendQuestGiverQuestDetails(Quest const* quest, ObjectGuid npcGUID, bool activateAccept,
+    ObjectGuid sharerGUID) const
 {
     std::string questTitle           = quest->GetTitle();
     std::string questDetails         = quest->GetDetails();
@@ -403,7 +406,7 @@ void PlayerMenu::SendQuestGiverQuestDetails(Quest const* quest, ObjectGuid npcGU
 
     WorldPacket data(SMSG_QUESTGIVER_QUEST_DETAILS, 500);   // guess size
     data << npcGUID;
-    data << _session->GetPlayer()->GetDivider();
+    data << sharerGUID;                                     // if set, the client accepts the quest from this guid
     data << uint32(quest->GetQuestId());
     data << questTitle;
     data << questDetails;
@@ -453,16 +456,10 @@ void PlayerMenu::SendQuestGiverQuestDetails(Quest const* quest, ObjectGuid npcGU
                 data << uint32(0);
         }
 
-        uint32 moneyRew = 0;
         Player* player = _session->GetPlayer();
-        if (player && (player->GetLevel() >= sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL) || sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player)))
-        {
-            moneyRew = quest->GetRewMoneyMaxLevel();
-        }
-        moneyRew += quest->GetRewOrReqMoney(player ? player->GetLevel() : 0); // reward money (below max lvl)
-        data << moneyRew;
+        data << int32(player->GetQuestWindowMoney(quest));  // reward, or (negative) required money
         uint32 questXp;
-        if (player && !sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player))
+        if (!sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player))
         {
             questXp = player->CalculateQuestRewardXP(quest);
         }
@@ -475,14 +472,14 @@ void PlayerMenu::SendQuestGiverQuestDetails(Quest const* quest, ObjectGuid npcGU
     }
 
     // rewarded honor points. Multiply with 10 to satisfy client
-    data << uint32(10 * quest->CalculateHonorGain(_session->GetPlayer()->GetQuestLevel(quest)));
+    data << uint32(10 * quest->CalculateHonorGain(_session->GetPlayer()->GetLevel()));
     data << float(0.0f);                                    // unk, honor multiplier?
     data << uint32(quest->GetRewSpell());                   // reward spell, this spell will display (icon) (casted if RewSpellCast == 0)
     data << int32(quest->GetRewSpellCast());                // casted spell
     data << uint32(quest->GetCharTitleId());                // CharTitleId, new 2.4.0, player gets this title (id from CharTitles)
     data << uint32(quest->GetBonusTalents());               // bonus talents
     data << uint32(quest->GetRewArenaPoints());             // reward arena points
-    data << uint32(0);                                      // unk
+    data << uint32(quest->GetRewardReputationMask());       // reward factions the client adds no allies of
 
     for (uint32 i = 0; i < QUEST_REPUTATIONS_COUNT; ++i)
         data << uint32(quest->RewardFactionId[i]);
@@ -549,21 +546,27 @@ void PlayerMenu::SendQuestQueryResponse(Quest const* quest) const
     data << uint32(quest->GetNextQuestInChain());           // client will request this quest from NPC, if not 0
     data << uint32(quest->GetXPId());                       // used for calculating rewarded experience
 
-    if (quest->HasFlag(QUEST_FLAGS_HIDDEN_REWARDS))
-        data << uint32(0);                                  // Hide money rewarded
-    else
+    int32 rewOrReqMoney = 0;                                // hidden rewards
+    uint32 maxLevelMoney = quest->GetRewMoneyMaxLevel();
+    if (!quest->HasFlag(QUEST_FLAGS_HIDDEN_REWARDS))
     {
-        uint32 moneyRew = 0;
+        // The client keeps this answer for the whole account. Its quest log shows the first value below the max level
+        // and the larger of the two (not their sum) at the max level. Retail sends only the bonus as the second value.
+        // We add the reward on purpose, so that the quest log shows what is paid at the max level.
+        int32 maxLevelReward = quest->GetRewOrReqMoney(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
+        if (maxLevelReward > 0)
+            maxLevelMoney += maxLevelReward;
+
         Player* player = _session->GetPlayer();
-        if (player && (player->GetLevel() >= sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL) || sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player)))
-        {
-            moneyRew = quest->GetRewMoneyMaxLevel();
-        }
-        moneyRew += quest->GetRewOrReqMoney(player ? player->GetLevel() : 0); // reward money (below max lvl)
-        data << moneyRew;
+        rewOrReqMoney = quest->GetRewOrReqMoney(player->GetLevel());
+
+        // A script can pay the bonus below the max level, where the client reads only the first value
+        if (!player->IsMaxLevel())
+            rewOrReqMoney = player->GetQuestWindowMoney(quest);
     }
 
-    data << uint32(quest->GetRewMoneyMaxLevel());           // used in XP calculation at client
+    data << int32(rewOrReqMoney);                           // reward, or (negative) required money
+    data << uint32(maxLevelMoney);                          // reward and bonus at the max level
     data << uint32(quest->GetRewSpell());                   // reward spell, this spell will display (icon) (cast if RewSpellCast == 0)
     data << int32(quest->GetRewSpellCast());                // cast spell
 
@@ -571,12 +574,12 @@ void PlayerMenu::SendQuestQueryResponse(Quest const* quest) const
     data << uint32(quest->GetRewHonorAddition());
     data << float(quest->GetRewHonorMultiplier());
     data << uint32(quest->GetSrcItemId());                  // source item id
-    data << uint32(quest->GetFlags() & 0xFFFF);             // quest flags
+    data << uint32(quest->GetFlags() & (0xFFFF | QUEST_FLAGS_DISPLAY_ITEM_IN_TRACKER | QUEST_FLAGS_OBJ_TEXT));
     data << uint32(quest->GetCharTitleId());                // CharTitleId, new 2.4.0, player gets this title (id from CharTitles)
     data << uint32(quest->GetPlayersSlain());               // players slain
     data << uint32(quest->GetBonusTalents());               // bonus talents
     data << uint32(quest->GetRewArenaPoints());             // bonus arena points
-    data << uint32(0);                                      // review rep show mask
+    data << uint32(quest->GetRewardReputationMask());       // reward factions the client adds no allies of
 
     if (quest->HasFlag(QUEST_FLAGS_HIDDEN_REWARDS))
     {
@@ -644,6 +647,22 @@ void PlayerMenu::SendQuestQueryResponse(Quest const* quest) const
     LOG_DEBUG("network", "WORLD: Sent SMSG_QUEST_QUERY_RESPONSE questid={}", quest->GetQuestId());
 }
 
+void PlayerMenu::SendQuestQueryEmptyResponse(uint32 questId) const
+{
+    // The client always unpacks the full record and denies the quest when the title is empty
+    constexpr std::size_t emptyQuestQuerySize =
+        65 * sizeof(uint32) + 5 +
+        (QUEST_OBJECTIVES_COUNT * 4 + QUEST_ITEM_OBJECTIVES_COUNT * 2) * sizeof(uint32) +
+        QUEST_OBJECTIVES_COUNT;
+
+    WorldPacket data(SMSG_QUEST_QUERY_RESPONSE, emptyQuestQuerySize);
+    data.resize(emptyQuestQuerySize);
+    data.put<uint32>(0, questId);
+
+    _session->SendPacket(&data);
+    LOG_DEBUG("network", "WORLD: Sent empty SMSG_QUEST_QUERY_RESPONSE questid={}", questId);
+}
+
 void PlayerMenu::SendQuestGiverOfferReward(Quest const* quest, ObjectGuid npcGUID, bool enableNext) const
 {
     std::string questTitle = quest->GetTitle();
@@ -705,16 +724,10 @@ void PlayerMenu::SendQuestGiverOfferReward(Quest const* quest, ObjectGuid npcGUI
             data << uint32(0);
     }
 
-    uint32 moneyRew = 0;
     Player* player = _session->GetPlayer();
-    if (player && (player->GetLevel() >= sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL) || sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player)))
-    {
-        moneyRew = quest->GetRewMoneyMaxLevel();
-    }
-    moneyRew += quest->GetRewOrReqMoney(player ? player->GetLevel() : 0); // reward money (below max lvl)
-    data << moneyRew;
+    data << int32(player->GetQuestWindowMoney(quest));      // reward, or (negative) required money
     uint32 questXp;
-    if (player && !sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player))
+    if (!sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player))
     {
         questXp = player->CalculateQuestRewardXP(quest);
     }
@@ -726,7 +739,7 @@ void PlayerMenu::SendQuestGiverOfferReward(Quest const* quest, ObjectGuid npcGUI
     data << questXp;
 
     // rewarded honor points. Multiply with 10 to satisfy client
-    data << uint32(10 * quest->CalculateHonorGain(_session->GetPlayer()->GetQuestLevel(quest)));
+    data << uint32(10 * quest->CalculateHonorGain(_session->GetPlayer()->GetLevel()));
     data << float(0.0f);                                    // unk, honor multiplier?
     data << uint32(0x08);                                   // unused by client?
     data << uint32(quest->GetRewSpell());                   // reward spell, this spell will display (icon) (casted if RewSpellCast == 0)
@@ -734,7 +747,7 @@ void PlayerMenu::SendQuestGiverOfferReward(Quest const* quest, ObjectGuid npcGUI
     data << uint32(quest->GetCharTitleId());                // CharTitleId, new 2.4.0, player gets this title (id from CharTitles)
     data << uint32(quest->GetBonusTalents());               // bonus talents
     data << uint32(quest->GetRewArenaPoints());             // arena points
-    data << uint32(0);
+    data << uint32(quest->GetRewardReputationMask());       // reward factions the client adds no allies of
 
     for (uint32 i = 0; i < QUEST_REPUTATIONS_COUNT; ++i)    // reward factions ids
         data << uint32(quest->RewardFactionId[i]);
@@ -766,7 +779,7 @@ void PlayerMenu::SendQuestGiverRequestItems(Quest const* quest, ObjectGuid npcGU
 
     if (!quest->GetReqItemsCount() && canComplete)
     {
-        SendQuestGiverOfferReward(quest, npcGUID, true);
+        SendQuestGiverOfferReward(quest, npcGUID, closeOnCancel);
         return;
     }
 

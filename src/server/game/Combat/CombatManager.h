@@ -83,6 +83,7 @@ protected:
     CombatReference(Unit* a, Unit* b, bool pvp = false) : first(a), second(b), _isPvP(pvp) { }
 
     void Refresh();
+    void RefreshFor(Unit* who);
     void Suppress(Unit* who) { (who == first ? _suppressFirst : _suppressSecond) = true; }
 
     bool _suppressFirst = false;
@@ -96,12 +97,18 @@ struct AC_GAME_API PvPCombatReference : public CombatReference
     static const uint32 PVP_COMBAT_TIMEOUT = 5 * IN_MILLISECONDS;
 
 private:
-    PvPCombatReference(Unit* first, Unit* second) : CombatReference(first, second, true) { }
+    PvPCombatReference(Unit* first, Unit* second);
 
     bool Update(uint32 tdiff);
     void RefreshTimer();
+    // with spell batching, whether who's own end of this combat has passed
+    bool HasEndedFor(Unit const* who) const;
 
     uint32 _combatTimer = PVP_COMBAT_TIMEOUT;
+    // with spell batching, the game time (ms) each side leaves this combat, on its own regen tick
+    // (0: use _combatTimer)
+    uint64 _endFirst = 0;
+    uint64 _endSecond = 0;
 
     friend class CombatManager;
 };
@@ -127,6 +134,8 @@ public:
     bool IsInEvadeMode() const { return _evadeTimer > 0 || _evadeState != EVADE_STATE_NONE; }
     bool IsEvadeRegen() const { return (_evadeTimer > 0 && _evadeTimer <= EVADE_REGEN_DELAY) || _evadeState != EVADE_STATE_NONE; }
     void StartEvadeTimer() { _evadeTimer = EVADE_TIMER_DURATION; }
+    // the timer runs out on the next update
+    void ExpireEvadeTimer() { _evadeTimer = 1; }
     void ContinueEvadeRegen() { _evadeTimer = EVADE_REGEN_DELAY; }
     void StopEvade();
 

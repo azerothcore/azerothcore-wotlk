@@ -28,7 +28,8 @@
 
 enum OnlyForFlight
 {
-    SPELL_ARCANE_CHARGES    = 45072
+    ITEM_FIRE_BOMB      = 24538,
+    ITEM_FLAMING_OIL    = 34489
 };
 
 class item_only_for_flight : public ItemScript
@@ -44,33 +45,21 @@ public:
         //for special scripts
         switch (itemId)
         {
-            case 24538:
+            case ITEM_FIRE_BOMB:
                 if (player->GetAreaId() != AREA_HALAA)
                     disabled = true;
                 break;
-            case 34489:
+            case ITEM_FLAMING_OIL:
                 if (player->GetZoneId() != AREA_ISLE_OF_QUEL_DANAS)
                     disabled = true;
                 break;
         }
 
         // allow use in flight only
-        if (player->IsInFlight())
-        {
-            if (!disabled)
-                return false;	
-        }
-        else // error
-        {
-            if (itemId == 34475)
-            {
-                if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SPELL_ARCANE_CHARGES))
-                    Spell::SendCastResult(player, spellInfo, 1, SPELL_FAILED_NOT_ON_GROUND);
-            }
-            else
-                player->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, item, nullptr);
-        }
+        if (player->IsInFlight() && !disabled)
+            return false;
 
+        player->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, item, nullptr);
         return true;
     }
 };

@@ -18,8 +18,10 @@
 #include "ArenaSeasonMgr.h"
 #include "ArenaTeamFilter.h"
 #include "ArenaTeamMgr.h"
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "Language.h"
 #include "Player.h"
 #include "RBAC.h"
 

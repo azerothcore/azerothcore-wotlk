@@ -152,6 +152,7 @@ public:
     void SetWorldRotationAngles(float z_rot, float y_rot, float x_rot);
     void SetWorldRotation(G3D::Quat const& rot);
     void SetTransportPathRotation(float qx, float qy, float qz, float qw);
+    void SetObjectScale(float scale) override;
     [[nodiscard]] G3D::Quat const& GetWorldRotation() const { return WorldRotation; }
     [[nodiscard]] int64 GetPackedWorldRotation() const { return m_packedRotation; }
     [[nodiscard]] G3D::Quat GetFinalWorldRotation() const;
@@ -223,6 +224,7 @@ public:
     bool HasGameObjectFlag(GameObjectFlags flags) const { return HasFlag(GAMEOBJECT_FLAGS, flags) != 0; }
     void SetGameObjectFlag(GameObjectFlags flags) { SetFlag(GAMEOBJECT_FLAGS, flags); }
     void RemoveGameObjectFlag(GameObjectFlags flags) { RemoveFlag(GAMEOBJECT_FLAGS, flags); }
+    void ToggleGameObjectFlag(GameObjectFlags flags) { ToggleFlag(GAMEOBJECT_FLAGS, flags); }
     void ReplaceAllGameObjectFlags(GameObjectFlags flags) { SetUInt32Value(GAMEOBJECT_FLAGS, flags); }
 
     [[nodiscard]] bool CanBeUsedDirectlyBy(Player* player) const;

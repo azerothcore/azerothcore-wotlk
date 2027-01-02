@@ -19,10 +19,13 @@
 #define AZEROTHCORE_ITEM_H
 
 #include "Common.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "Object.h"
+#include <ctime>
+#include <string>
 
 class SpellInfo;
 class Bag;
@@ -126,13 +129,14 @@ enum InventoryResult : uint8
     EQUIP_ERR_PERSONAL_ARENA_RATING_TOO_LOW      = 80,
     EQUIP_ERR_EVENT_AUTOEQUIP_BIND_CONFIRM       = 81,
     EQUIP_ERR_ARTEFACTS_ONLY_FOR_OWN_CHARACTERS  = 82,
-    // no output                                 = 83,
+    EQUIP_ERR_NO_OUTPUT                          = 83,
     EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED     = 84,
     EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED  = 85,
     EQUIP_ERR_SCALING_STAT_ITEM_LEVEL_EXCEEDED           = 86,
     EQUIP_ERR_PURCHASE_LEVEL_TOO_LOW                     = 87,
     EQUIP_ERR_CANT_EQUIP_NEED_TALENT                     = 88,
-    EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED  = 89
+    EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED  = 89,
+    EQUIP_ERR_SHAPESHIFT_FORM_CANNOT_EQUIP               = 90
 };
 
 // EnumUtils: DESCRIBE THIS
@@ -316,7 +320,9 @@ public:
 
     // spell charges (signed but stored as unsigned)
     [[nodiscard]] int32 GetSpellCharges(uint8 index/*0..5*/ = 0) const { return GetInt32Value(ITEM_FIELD_SPELL_CHARGES + index); }
+    [[nodiscard]] int32 GetOnUseSpellCharges() const;
     void  SetSpellCharges(uint8 index/*0..5*/, int32 value) { SetInt32Value(ITEM_FIELD_SPELL_CHARGES + index, value); }
+    [[nodiscard]] uint32 GetSellPrice() const; // what a vendor pays for one, before the repair cost
 
     Loot loot;
     bool m_lootGenerated;

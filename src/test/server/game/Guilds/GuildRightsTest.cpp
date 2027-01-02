@@ -19,14 +19,15 @@
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "GuildPackets.h"
-#include "IntegrationTestFixture.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "ScriptDefines/GuildScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SocialMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <string>
 #include <string_view>
 #include <utility>

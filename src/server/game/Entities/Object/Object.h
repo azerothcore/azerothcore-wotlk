@@ -29,19 +29,22 @@
 #include "ModelIgnoreFlags.h"
 #include "ObjectDefines.h"
 #include "ObjectGuid.h"
+#include "ObjectVisibilityContainer.h"
 #include "Optional.h"
 #include "Position.h"
 #include "SpellDefines.h"
 #include "UnitDefines.h"
-#include "UpdateData.h"
+#include "UpdateFields.h"
 #include "UpdateMask.h"
-#include "ObjectVisibilityContainer.h"
+#include <cstddef>
+#include <cstring>
+#include <list>
 #include <memory>
 #include <set>
 #include <sstream>
 #include <string>
-
-#include "UpdateFields.h"
+#include <unordered_map>
+#include <vector>
 
 class ALEEventProcessor;
 
@@ -455,13 +458,13 @@ protected:
 private:
     void SetMapUpdateListOffset(std::size_t const offset)
     {
-        ASSERT(_mapUpdateState == Updating, "Attempted to set update list offset when object is not in map update list");
+        ASSERT(_mapUpdateState != NotUpdating, "Attempted to set update list offset when object is not in map update list");
         _mapUpdateListOffset = offset;
     }
 
     size_t GetMapUpdateListOffset() const
     {
-        ASSERT(_mapUpdateState == Updating, "Attempted to get update list offset when object is not in map update list");
+        ASSERT(_mapUpdateState != NotUpdating, "Attempted to get update list offset when object is not in map update list");
         return _mapUpdateListOffset;
     }
 
@@ -574,6 +577,7 @@ public:
     virtual void SendMessageToSet(WorldPacket const* data, bool self) const;
     virtual void SendMessageToSetInRange(WorldPacket const* data, float dist, bool self) const;
     virtual void SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const;
+    [[nodiscard]] virtual bool HasBroadcastRecipients(Player const* skipped_rcvr) const;
 
     virtual uint8 getLevelForTarget(WorldObject const* /*target*/) const { return 1; }
 
@@ -604,7 +608,7 @@ public:
             worker(kvPair.second);
     }
 
-    void DestroyForVisiblePlayers();
+    void DestroyForVisiblePlayers(bool onDeath = false);
 
     void SendObjectDeSpawnAnim(ObjectGuid guid);
 
@@ -667,9 +671,10 @@ public:
     void BuildUpdate(UpdateDataMapType& data_map) override;
     void GetCreaturesWithEntryInRange(std::list<Creature*>& creatureList, float radius, uint32 entry);
 
-    void SetPositionDataUpdate();
+    void SetPositionDataUpdate(bool updateCharmed = true);
     void UpdatePositionData();
     [[nodiscard]] bool IsPositionDataUpdatePending() const { return _updatePositionData; }
+    [[nodiscard]] uint32 GetLastPositionDataPhaseMask() const { return _lastPositionDataPhaseMask; }
 
     bool AddToObjectUpdate() override;
     void RemoveFromObjectUpdate() override;
@@ -795,12 +800,14 @@ public:
     SpellMissInfo SpellHitResult(Unit* victim, SpellInfo const* spellInfo, bool canReflect = false);
     SpellMissInfo SpellHitResult(Unit* victim, Spell const* spell, bool canReflect = false);
     void SendSpellMiss(Unit* target, uint32 spellID, SpellMissInfo missInfo);
+    void SendTriggeredSpellMiss(Unit* target, uint32 spellID, SpellMissInfo missInfo);
     void SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 damage, SpellSchoolMask schoolMask, uint32 absorb, uint32 resist);
 
 protected:
     std::string m_name;
     bool m_isActive;
     VisibilityDistanceType _visibilityDistanceOverrideType;
+    uint32 _lastPositionDataPhaseMask;
     ZoneScript* m_zoneScript;
 
     virtual void ProcessPositionDataChanged(PositionFullTerrainStatus const& data);

@@ -18,6 +18,7 @@
 #include "SpellHistory.h"
 #include "ArenaSpectator.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
 #include "DBCStores.h"
 #include "Item.h"
 #include "ObjectMgr.h"
@@ -27,6 +28,8 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include <algorithm>
+#include <atomic>
+#include <memory>
 #include <set>
 
 SpellHistory::Clock::duration const SpellHistory::InfinityCooldownDelay = std::chrono::duration_cast<SpellHistory::Clock::duration>(std::chrono::seconds(MONTH));
@@ -133,6 +136,8 @@ void SpellHistory::LoadFromDB(PreparedQueryResult cooldownsResult)
 {
     typedef PersistenceHelper<OwnerType> StatementInfo;
 
+    bool needsResave = IsCooldownsDirty();
+
     if (cooldownsResult)
     {
         do
@@ -146,21 +151,42 @@ void SpellHistory::LoadFromDB(PreparedQueryResult cooldownsResult)
 
                 // two rows can land on one key; keep the longer one
                 auto existing = _spellCooldowns.find(key);
-                if (existing != _spellCooldowns.end() && existing->second.CooldownEnd > cooldown.CooldownEnd)
-                    continue;
+                if (existing != _spellCooldowns.end())
+                {
+                    needsResave = true;
+                    if (existing->second.CooldownEnd > cooldown.CooldownEnd)
+                        continue;
+                }
 
-                CooldownEntry& entry = _spellCooldowns[key];
+                CooldownEntry& entry = GetOrAddCooldown(key);
                 UnlinkCategoryCooldown(entry);
                 entry = cooldown;
                 LinkCategoryCooldown(entry);
             }
+            else
+                needsResave = true;
         } while (cooldownsResult->NextRow());
+    }
+
+    if (needsResave)
+        ++_cooldownsDirtyGen;
+    else if (_cooldownsDirtyGen != 0)
+    {
+        if (!_cooldownsSavedGen)
+            _cooldownsSavedGen = std::make_shared<std::atomic<uint64>>(_cooldownsDirtyGen);
+        else
+            _cooldownsSavedGen->store(_cooldownsDirtyGen, std::memory_order_release);
     }
 }
 
 template<class OwnerType>
 void SpellHistory::SaveToDB(CharacterDatabaseTransaction trans)
 {
+    if (!IsCooldownsDirty())
+        return;
+
+    uint64 const saveGen = _cooldownsDirtyGen;
+
     typedef PersistenceHelper<OwnerType> StatementInfo;
 
     uint8 index = 0;
@@ -188,6 +214,14 @@ void SpellHistory::SaveToDB(CharacterDatabaseTransaction trans)
         StatementInfo::WriteCooldown(stmt, index, *p.second);
         trans->Append(stmt);
     }
+
+    if (!_cooldownsSavedGen)
+        _cooldownsSavedGen = std::make_shared<std::atomic<uint64>>(0);
+
+    trans->AddAfterCommit([savedGen = _cooldownsSavedGen, saveGen]
+    {
+        savedGen->store(saveGen, std::memory_order_release);
+    });
 }
 
 void SpellHistory::Update()
@@ -208,6 +242,9 @@ void SpellHistory::Update()
         else
             ++itr;
     }
+
+    if (_spellCooldowns.empty() && _categoryCooldowns.empty())
+        _owner->SetSpellHistoryNeedsUpdate(false);
 }
 
 void SpellHistory::HandleCooldowns(SpellInfo const* spellInfo, Item const* item, Spell* spell /*= nullptr*/)
@@ -215,14 +252,28 @@ void SpellHistory::HandleCooldowns(SpellInfo const* spellInfo, Item const* item,
     HandleCooldowns(spellInfo, item ? item->GetEntry() : 0, spell);
 }
 
+bool SpellHistory::IsCooldownStartedOnEvent(SpellInfo const* spellInfo, uint32 itemId)
+{
+    if (spellInfo->HasAttribute(SPELL_ATTR0_COOLDOWN_ON_EVENT))
+        return true;
+
+    // the category of an item replaces the one of its spell
+    uint32 categoryId = 0;
+    GetCooldownDurations(spellInfo, itemId, nullptr, &categoryId, nullptr);
+    SpellCategoryEntry const* category = sSpellCategoryStore.LookupEntry(categoryId);
+    return category && (category->Flags & SPELL_CATEGORY_FLAG_COOLDOWN_STARTS_ON_EVENT);
+}
+
 void SpellHistory::HandleCooldowns(SpellInfo const* spellInfo, uint32 itemID, Spell* spell /*= nullptr*/)
 {
+    bool const cooldownOnEvent = IsCooldownStartedOnEvent(spellInfo, itemID);
+
     if (Player* player = _owner->ToPlayer())
     {
         // potions start cooldown until exiting combat
         if (ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(itemID))
         {
-            if (itemTemplate->IsPotion() || spellInfo->IsCooldownStartedOnEvent())
+            if (itemTemplate->IsPotion() || cooldownOnEvent)
             {
                 player->SetLastPotionId(itemID);
                 return;
@@ -230,7 +281,7 @@ void SpellHistory::HandleCooldowns(SpellInfo const* spellInfo, uint32 itemID, Sp
         }
     }
 
-    if (spellInfo->IsCooldownStartedOnEvent() || spellInfo->IsPassive())
+    if (cooldownOnEvent || spellInfo->IsPassive())
         return;
 
     // Triggered casts start no cooldown, unless an item was used (Reincarnation relies on this)
@@ -269,7 +320,7 @@ void SpellHistory::WritePacket<Pet>(WorldPacket& packet) const
         if (spellCooldown.second.OnHold)
         {
             packet << uint32(1);                            // cooldown
-            packet << uint32(0x80000000);                   // category cooldown
+            packet << uint32(0x80000000 | uint32(spellCooldown.second.CategoryEnd > now)); // category cooldown
             continue;
         }
 
@@ -324,7 +375,7 @@ void SpellHistory::WritePacket<Player>(WorldPacket& packet) const
         if (spellCooldown.second.OnHold)
         {
             packet << uint32(1);                            // cooldown
-            packet << uint32(0x80000000);                   // category cooldown
+            packet << uint32(0x80000000 | uint32(spellCooldown.second.CategoryEnd > now)); // category cooldown
         }
         else
         {
@@ -414,8 +465,10 @@ void SpellHistory::StartCooldown(SpellInfo const* spellInfo, uint32 itemId, Spel
         {
             if (Player* playerOwner = GetPlayerOwner())
             {
+                // Without this flag the client puts a cooldown that starts on an event on hold again
                 WorldPacket data;
-                _owner->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_NONE, spellInfo->Id, uint32(cooldown));
+                _owner->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_INCLUDE_EVENT_COOLDOWNS, spellInfo->Id,
+                    uint32(cooldown));
                 playerOwner->SendDirectMessage(&data);
             }
         }
@@ -459,7 +512,8 @@ void SpellHistory::StartCooldown(SpellInfo const* spellInfo, uint32 itemId, Spel
             }
         }
 
-        if (!onHold && !_owner->IsPlayer())
+        // SMSG_COOLDOWN_EVENT already starts these cooldowns on the client
+        if (!onHold && !_owner->IsPlayer() && !IsCooldownStartedOnEvent(spellInfo, itemId))
             SendCreatureCooldowns(spellInfo, categoryId);
     }
 }
@@ -514,7 +568,7 @@ void SpellHistory::SendCooldownEvent(SpellInfo const* spellInfo, uint32 itemId /
 void SpellHistory::AddCooldown(uint32 spellId, uint32 itemId, Clock::time_point cooldownEnd, uint32 categoryId,
     Clock::time_point categoryEnd, bool onHold /*= false*/, bool perItemCooldown /*= false*/)
 {
-    CooldownEntry& cooldownEntry = _spellCooldowns[SpellCooldownKey{ spellId, perItemCooldown ? itemId : 0 }];
+    CooldownEntry& cooldownEntry = GetOrAddCooldown({ spellId, perItemCooldown ? itemId : 0 });
     UnlinkCategoryCooldown(cooldownEntry);
 
     cooldownEntry.SpellId = spellId;
@@ -560,6 +614,15 @@ void SpellHistory::ModifyCooldown(uint32 spellId, int32 cooldownModMs)
         if (itr->second.CooldownEnd + offset > now)
         {
             itr->second.CooldownEnd += offset;
+            ++_cooldownsDirtyGen;
+            if (itr->second.CategoryId && itr->second.CategoryEnd > now)
+            {
+                UnlinkCategoryCooldown(itr->second);
+                itr->second.CategoryEnd += offset;
+                if (itr->second.CategoryEnd > now)
+                    LinkCategoryCooldown(itr->second);
+            }
+
             ++itr;
         }
         else
@@ -624,6 +687,9 @@ void SpellHistory::ResetAllCooldowns()
         SendClearCooldowns(cooldowns);
     }
 
+    if (!_spellCooldowns.empty())
+        ++_cooldownsDirtyGen;
+
     _categoryCooldowns.clear();
     _spellCooldowns.clear();
 }
@@ -645,6 +711,9 @@ bool SpellHistory::HasCooldown(SpellInfo const* spellInfo, uint32 itemId /*= 0*/
 
 SpellHistory::CooldownEntry const* SpellHistory::GetBlockingCategoryCooldown(SpellInfo const* spellInfo, uint32 itemId) const
 {
+    if (_categoryCooldowns.empty())
+        return nullptr;
+
     uint32 category = 0;
     GetCooldownDurations(spellInfo, itemId, nullptr, &category, nullptr);
     if (!category)
@@ -660,6 +729,13 @@ uint64 SpellHistory::CategoryKey(uint32 categoryId, uint32 spellId, uint32 itemI
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
     uint32 familyName = spellInfo ? spellInfo->SpellFamilyName : 0;
     return (uint64(categoryId) << 32) | (uint64(itemId != 0) << 31) | familyName;
+}
+
+SpellHistory::CooldownEntry& SpellHistory::GetOrAddCooldown(SpellCooldownKey const& key)
+{
+    _owner->SetSpellHistoryNeedsUpdate(true);
+    ++_cooldownsDirtyGen;
+    return _spellCooldowns[key];
 }
 
 void SpellHistory::LinkCategoryCooldown(CooldownEntry& entry)
@@ -705,6 +781,9 @@ void SpellHistory::UnlinkCategoryCooldown(CooldownEntry const& entry)
 
 SpellHistory::CooldownEntry const* SpellHistory::FindSpellCooldown(uint32 spellId, uint32 itemId) const
 {
+    if (_spellCooldowns.empty())
+        return nullptr;
+
     auto itemItr = _spellCooldowns.find(SpellCooldownKey{ spellId, itemId });
     auto spellItr = _spellCooldowns.find(SpellCooldownKey{ spellId, 0 });
 
@@ -839,6 +918,7 @@ void SpellHistory::LockSpellSchool(SpellSchoolMask schoolMask, uint32 lockoutTim
             {
                 itr->second.CooldownEnd = lockoutEnd;
                 itr->second.SpectatorDuration = 0;
+                ++_cooldownsDirtyGen;
             }
             else
                 AddCooldown(spellId, 0, lockoutEnd, 0, now);
@@ -876,12 +956,18 @@ void SpellHistory::ResetSchoolLockouts()
 
 bool SpellHistory::HasGlobalCooldown(SpellInfo const* spellInfo) const
 {
+    if (_globalCooldowns.empty())
+        return false;
+
     auto itr = _globalCooldowns.find(spellInfo->StartRecoveryCategory);
     return itr != _globalCooldowns.end() && itr->second > GameTime::GetSystemTime();
 }
 
 uint32 SpellHistory::GetRemainingGlobalCooldown(SpellInfo const* spellInfo) const
 {
+    if (_globalCooldowns.empty())
+        return 0;
+
     auto itr = _globalCooldowns.find(spellInfo->StartRecoveryCategory);
     if (itr == _globalCooldowns.end())
         return 0;
@@ -893,7 +979,8 @@ uint32 SpellHistory::GetRemainingGlobalCooldown(SpellInfo const* spellInfo) cons
     return uint32(std::chrono::duration_cast<std::chrono::milliseconds>(itr->second - now).count());
 }
 
-void SpellHistory::AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration, Optional<Clock::time_point> earliestStart /*= {}*/)
+SpellHistory::Clock::time_point SpellHistory::AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration,
+    Optional<Clock::time_point> earliestStart /*= {}*/)
 {
     Clock::time_point start = GameTime::GetSystemTime();
 
@@ -908,7 +995,16 @@ void SpellHistory::AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration
             start = itr->second;
     }
 
-    _globalCooldowns[spellInfo->StartRecoveryCategory] = start + std::chrono::duration_cast<Clock::duration>(std::chrono::milliseconds(duration));
+    Clock::time_point const end = start + std::chrono::duration_cast<Clock::duration>(
+        std::chrono::milliseconds(duration));
+    _globalCooldowns[spellInfo->StartRecoveryCategory] = end;
+    return end;
+}
+
+SpellHistory::Clock::time_point SpellHistory::GetGlobalCooldownEnd(SpellInfo const* spellInfo) const
+{
+    auto itr = _globalCooldowns.find(spellInfo->StartRecoveryCategory);
+    return itr != _globalCooldowns.end() ? itr->second : Clock::time_point();
 }
 
 void SpellHistory::CancelGlobalCooldown(SpellInfo const* spellInfo)
@@ -946,9 +1042,18 @@ void SpellHistory::SendCreatureCooldowns(SpellInfo const* spellInfo, uint32 cate
                 if (!_owner->HasSpell(categorySpellId))
                     continue;
 
+                if (CooldownEntry const* entry = FindSpellCooldown(categorySpellId, 0); entry && entry->OnHold)
+                    continue;
+
                 if (SpellInfo const* categorySpellInfo = sSpellMgr->GetSpellInfo(categorySpellId))
+                {
+                    if (CooldownEntry const* catEntry = GetBlockingCategoryCooldown(categorySpellInfo, 0);
+                        catEntry && catEntry->OnHold)
+                        continue;
+
                     if (uint32 remaining = GetRemainingCooldown(categorySpellInfo))
                         cooldowns[categorySpellId] = remaining;
+                }
             }
         }
     }
@@ -960,7 +1065,7 @@ void SpellHistory::SendCreatureCooldowns(SpellInfo const* spellInfo, uint32 cate
         return;
 
     WorldPacket data;
-    _owner->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_NONE, cooldowns);
+    _owner->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_INCLUDE_EVENT_COOLDOWNS, cooldowns);
     player->SendDirectMessage(&data);
 }
 
@@ -1051,7 +1156,7 @@ void SpellHistory::RestoreCooldownStateAfterDuel()
             if (itr->second.OnHold)
                 continue;
 
-            CooldownEntry& entry = _spellCooldowns[itr->first];
+            CooldownEntry& entry = GetOrAddCooldown(itr->first);
             if (entry.OnHold)
                 continue;
 

@@ -1,3 +1,161 @@
+## 18.0.0-dev.8 | Commit: [26b36865a9342318d0d8b46dbc11d02119d1cf36](https://github.com/azerothcore/azerothcore-wotlk/commit/26b36865a9342318d0d8b46dbc11d02119d1cf36)
+
+### Changed
+
+- Removed 217 `acore_string` entries that the core does not use, with their `acore_string_locale` translations.
+- Removed the 182 `LANG_*` constants in `Language.h` that nothing in the core uses.
+
+### How to upgrade
+
+- If a module or custom code no longer compiles because a `LANG_*` constant is missing, give it its own text in
+  `module_string`, or its own constant and `acore_string` row with an id the core does not use.
+- Ids used as plain numbers still compile, but now show `No entry for acore_string (<id>) in DB.` Check custom code,
+  SmartAI action 220 (`SMART_ACTION_PLAYER_TALK`) and `DungeonAccessRequirements.OptionalStringID` in
+  `worldserver.conf`. The SQL update in this change lists the removed ids.
+- SQL that adds `acore_string_locale` rows for the removed ids, without adding the `acore_string` rows too, still runs,
+  but the server skips those rows and logs an error for each at startup. Remove them.
+
+## 18.0.0-dev.7 | Commit: [e953c082b4e5ea02651c673673e5150d25daf64b](https://github.com/azerothcore/azerothcore-wotlk/commit/e953c082b4e5ea02651c673673e5150d25daf64b)
+
+### Changed
+
+- The loot table classes moved from `LootMgr.h` to the new header `LootStore.h`: `LootStore`, `LootTemplate`, `LootTemplateMap`, `LootIdSet`, the `LootTemplates_*` stores, the `LoadLootTemplates_*()` functions and `LoadLootTables()`. Their names and behavior are unchanged.
+- `LootMgr.h` does not include `LootStore.h`. It keeps `LootStoreItem`, `LootStoreItemList`, `LootItem`, `Loot` and the loot enums.
+
+### How to upgrade
+
+- If a file uses one of the moved names, add `#include "LootStore.h"`. It includes `LootMgr.h` too.
+- A script hook that only takes a `LootStore const&` or a `LootTemplate const*` and does not use it needs no change.
+- To support older cores as well, guard the include:
+
+```cpp
+#include "LootMgr.h"
+#if __has_include("LootStore.h")
+#include "LootStore.h"
+#endif
+```
+
+## 18.0.0-dev.6 | Commit: [e9542231d4c9411b69271d49969d0d74f5d92422](https://github.com/azerothcore/azerothcore-wotlk/commit/e9542231d4c9411b69271d49969d0d74f5d92422)
+
+### Removed
+
+- The creature script hook `OnQuestComplete` (`CreatureScript::OnQuestComplete` and `ScriptMgr::OnQuestComplete`). The core never called it.
+
+### How to upgrade
+
+- If your own code calls `ScriptMgr::OnQuestComplete`, move what the override does into that code first.
+- Delete any override of `CreatureScript::OnQuestComplete`. The core never ran it.
+- To run code when a player turns in a quest to a creature, override `CreatureScript::OnQuestReward` instead.
+- An override without the `override` keyword still compiles, but nothing calls it.
+
+## 18.0.0-dev.5 | Commit: [7ac90fa9dd5915ed79d042fd0b2d9b7a7b37a0cf](https://github.com/azerothcore/azerothcore-wotlk/commit/7ac90fa9dd5915ed79d042fd0b2d9b7a7b37a0cf)
+
+### Changed
+
+The account flags moved from `Common.h` to the new header `AccountFlags.h`. Values and types are unchanged:
+
+- `AccountFlag` and its `ACCOUNT_FLAG_*` values
+- `ACCOUNT_FLAGS_ALL`
+- `MAX_ACCOUNT_FLAG`
+- `AccountFlagName` and `accountFlagNames`
+
+The members of `AccountFlagName` are renamed.
+
+### How to upgrade
+
+- If a file uses one of these names and no longer compiles, add `#include "AccountFlags.h"` to it.
+  `Common.h` does not include the new header.
+- `AccountFlagName::full` → `AccountFlagName::Full`
+- `AccountFlagName::shortName` → `AccountFlagName::ShortName`
+
+## 18.0.0-dev.4 | Commit: [baa1b24d5351d9ecc70c76a00b27b5717a7c42d8](https://github.com/azerothcore/azerothcore-wotlk/commit/baa1b24d5351d9ecc70c76a00b27b5717a7c42d8)
+
+### Changed
+
+- `ScriptMgr.h` no longer includes `InstanceScript.h`. It includes `Creature.h` instead. `CreatureAI.h`, `UnitAI.h`, `ZoneScript.h`, `AreaBoundary.h`, `EventMap.h` and `TaskScheduler.h` came along with `InstanceScript.h` and are gone from it too.
+- `InstanceScript.h` no longer includes `Log.h`.
+- The `OUT_SAVE_INST_DATA*` and `OUT_LOAD_INST_DATA*` macros now call member functions of `InstanceScript`. The log output is the same.
+
+### How to upgrade
+
+- If a file no longer compiles, add the header of what it uses:
+  - `InstanceScript` members, or encounter states such as `DONE`: `#include "InstanceScript.h"`
+  - `creature->AI()->...`: `#include "CreatureAI.h"`
+  - `EventMap`: `#include "EventMap.h"`
+  - `TaskScheduler`: `#include "TaskScheduler.h"`
+  - `LOG_*`: `#include "Log.h"`
+- A C-style cast such as `(ZoneScript*)player->GetInstanceScript()` still compiles without `InstanceScript.h`, but it is then an unchecked cast. Add the include there too.
+- The `OUT_*_INST_DATA*` macros only work inside a class that derives from `InstanceScript`. Elsewhere, use `LOG_DEBUG` or `LOG_ERROR` directly.
+
+## 18.0.0-dev.3 | Commit: [09cd582fc1b01f092fdb664c29082ec62cdebcf0](https://github.com/azerothcore/azerothcore-wotlk/commit/09cd582fc1b01f092fdb664c29082ec62cdebcf0)
+
+### Changed
+
+- These headers no longer include `DatabaseEnv.h`
+  ([#29670](https://github.com/azerothcore/azerothcore-wotlk/pull/29670)):
+  `AchievementMgr.h`, `AuctionHouseMgr.h`, `CalendarMgr.h`, `Corpse.h`, `CreatureData.h`, `Guild.h`,
+  `InstanceSaveMgr.h`, `Item.h`, `ObjectMgr.h`, `QuestDef.h`, `RaceMgr.h`, `SocialMgr.h` and `WorldSession.h`.
+  Headers that include them, such as `Player.h` and `ScriptMgr.h`, no longer bring it in either.
+
+### How to upgrade
+
+If a file uses `CharacterDatabase`, `LoginDatabase`, `WorldDatabase` or their prepared statement ids (`CHAR_*`,
+`LOGIN_*`, `WORLD_*`) and no longer compiles, add the include to it:
+
+```cpp
+#include "DatabaseEnv.h"
+```
+
+## 18.0.0-dev.2 | Commit: [8e8c3209cdacca6de043133153b0b69eb301ee9b](https://github.com/azerothcore/azerothcore-wotlk/commit/8e8c3209cdacca6de043133153b0b69eb301ee9b)
+
+### Changed
+
+- `Chat.h` (through `ChatCommand.h` and `ChatCommandHelpers.h`) and `ReputationMgr.h` no longer include `Language.h`.
+- `AcoreStrings` now has the fixed underlying type `uint32`, so headers can forward-declare it with `enum AcoreStrings : uint32;`.
+- `ReputationRankStrIndex` is no longer `constexpr`. Its name, type and values are unchanged.
+
+### How to upgrade
+
+- If a file uses `LANG_*` texts or `BROADCAST_TEXT_*` ids and no longer compiles, add `#include "Language.h"` to it.
+- `ReputationRankStrIndex` can no longer be used in constant expressions (e.g. `static_assert` or a `constexpr` variable). Use the `LANG_REP_*` values directly there.
+
+## 18.0.0-dev.1 | Commit: [5243c7827deeaceb1653cf355ccefd1993b0ea3b](https://github.com/azerothcore/azerothcore-wotlk/commit/5243c7827deeaceb1653cf355ccefd1993b0ea3b)
+
+### Changed
+
+- The player's teleport, summon offer, fall, `.recall` position and movement acknowledgement functions moved from `Player`
+  to the new `PlayerMovementMgr` class ([#29651](https://github.com/azerothcore/azerothcore-wotlk/pull/29651)).
+  They no longer exist on `Player`, so code calling them there stops compiling. What they do has not changed.
+
+### How to upgrade
+
+Include `PlayerMovementMgr.h` and call the functions through `player->GetMovementMgr()`. Names and parameters are the same:
+
+```cpp
+// Before
+player->TeleportTo(mapId, x, y, z, o);
+
+// After
+#include "PlayerMovementMgr.h"
+
+player->GetMovementMgr().TeleportTo(mapId, x, y, z, o);
+```
+
+The ones modules use most are `TeleportTo`, `TeleportToEntryPoint`, `IsBeingTeleported`, `IsBeingTeleportedNear`,
+`IsBeingTeleportedFar`, `GetTeleportDest`, `SetSummonPoint`, `SummonIfPossible`, `SaveRecallPosition` and
+`SetFallInformation`. `PlayerMovementMgr.h` has the full list.
+
+These need more than the new call:
+
+- `m_recallMap`, `m_recallX`, `m_recallY`, `m_recallZ` and `m_recallO` are gone. Read the position with
+  `player->GetMovementMgr().GetRecallPosition()`, which returns a `WorldLocation`, and set it to the player's current
+  position with `SaveRecallPosition()`.
+- `NEAR_TELEPORT_ACK_TIMEOUT`, `ROOT_ACK_GRACE_MS` and `ROOT_LANDING_GRACE_MS` are now constants of `PlayerMovementMgr`
+  instead of `Player`.
+- `SendTeleportAckPacket` is now private and has no replacement. `TeleportTo` sends the packet itself.
+
+`Player::IsFalling`, the homebind functions, `SetEntryPoint`, `SetMover` and `SetClientControl` stay on `Player`.
+
 ## 17.0.0-dev.0 | Commit: [b024cdb089c565ffb1c636e31a123f8f88c48478
 ](https://github.com/azerothcore/azerothcore-wotlk/commit/b024cdb089c565ffb1c636e31a123f8f88c48478
 

@@ -163,7 +163,7 @@ teardown() {
         case \"\$OSTYPE\" in
             linux*) echo 'LINUX_DETECTED' ;;
             darwin*) echo 'DARWIN_DETECTED' ;;
-            msys*) echo 'MSYS_DETECTED' ;;
+            msys*|cygwin*) echo 'MSYS_DETECTED' ;;
             *) echo 'UNKNOWN_PLATFORM' ;;
         esac
     "

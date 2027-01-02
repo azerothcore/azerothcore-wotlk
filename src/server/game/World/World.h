@@ -22,6 +22,7 @@
 #ifndef __WORLD_H
 #define __WORLD_H
 
+#include "Common.h"
 #include "DatabaseEnvFwd.h"
 #include "IWorld.h"
 #include "LockedQueue.h"
@@ -31,12 +32,14 @@
 #include <atomic>
 #include <list>
 #include <map>
+#include <memory>
 #include <unordered_map>
 
 class Object;
 class WorldPacket;
 class WorldSocket;
 class SystemMgr;
+class WorldConfig;
 
 struct Realm;
 
@@ -65,7 +68,7 @@ enum WorldTimers
     WUPDATE_MAILBOXQUEUE,
     WUPDATE_PINGDB,
     WUPDATE_5_SECS,
-    WUPDATE_WHO_LIST,
+    WUPDATE_REALM_STATUS,
     WUPDATE_COUNT
 };
 
@@ -176,11 +179,7 @@ public:
     [[nodiscard]] Seconds GetNextRandomBGResetTime() const override { return _nextRandomBGReset; }
 
     /// Get the maximum skill level a player can reach
-    [[nodiscard]] uint16 GetConfigMaxSkillValue() const override
-    {
-        uint16 lvl = uint16(getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
-        return lvl > 60 ? 300 + ((lvl - 60) * 75) / 10 : lvl * 5;
-    }
+    [[nodiscard]] uint16 GetConfigMaxSkillValue() const override;
 
     void SetInitialWorldSettings() override;
     void LoadConfigSettings(bool reload = false) override;
@@ -195,15 +194,24 @@ public:
     static void StopNow(uint8 exitcode) { _stoppedByStopNow = true; _stopEvent = true; _exitCode = exitcode; }
     static bool IsStopped() { return _stopEvent; }
 
+    static constexpr uint32 REALM_STATUS_UPDATE_INTERVAL = 30 * IN_MILLISECONDS;
+    static constexpr float REALM_POPULATION_FULL = 400.0f;
+
+    /// Computes the realm list population value sent to clients.
+    /// Returns REALM_POPULATION_FULL once the player limit is reached or a queue exists,
+    /// otherwise scales active sessions to [0, 2) with 1.0f at half capacity.
+    [[nodiscard]] static float CalculateRealmPopulation(
+        uint32 activeSessions, uint32 queuedSessions, uint32 playerLimit);
+
+    /// Re-asserts this realm as online and writes its current population to the auth database.
+    static void UpdateRealmStatus();
+
     /// Records how this session ended in `uptime`; `finished` marks the shutdown as complete (not a crash)
     void SaveSessionEnd(bool finished) override;
     [[nodiscard]] Optional<PreviousSessionInfo> const& GetPreviousSessionInfo() const override { return _previousSession; }
     [[nodiscard]] uint32 GetLifetimeMaxPlayerCount() const override;
 
     void Update(uint32 diff) override;
-
-    void setRate(ServerConfigs index, float value) override;
-    float getRate(ServerConfigs index) const override;
 
     void setBoolConfig(ServerConfigs index, bool value) override;
     bool getBoolConfig(ServerConfigs index) const override;
@@ -272,7 +280,7 @@ protected:
     void CalendarDeleteOldEvents();
     void ResetGuildCap();
 private:
-    WorldConfig _worldConfig;
+    std::unique_ptr<WorldConfig> _worldConfig;
 
     static std::atomic_long _stopEvent;
     static std::atomic<uint8> _exitCode;

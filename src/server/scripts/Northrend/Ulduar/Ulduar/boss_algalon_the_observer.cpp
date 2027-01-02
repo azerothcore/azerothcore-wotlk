@@ -26,6 +26,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "ulduar.h"
@@ -810,7 +811,7 @@ struct boss_algalon_the_observer : public ScriptedAI
                 break;
             case EVENT_OUTRO_1:
                 me->RemoveAllAuras();
-                me->SetUnitFlag(UNIT_FLAG_RENAME);
+                me->SetUnitFlag(UNIT_FLAG_EVADING_HOME);
                 break;
             case EVENT_OUTRO_2:
             {

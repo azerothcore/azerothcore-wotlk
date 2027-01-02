@@ -755,7 +755,7 @@ struct WintergraspTowerData
 {
     uint32 towerEntry;                  // Gameobject id of tower
     uint8 nbObject;                     // Number of gameobjects spawned on this point
-    WintergraspObjectPositionData GameObject[6];   // Gameobject position and entry (Horde/Alliance)
+    WintergraspObjectPositionData GameObject[4];   // Gameobject position and entry (Horde/Alliance)
 
     // Creature : Turrets and Guard, TODO: check if killed on tower destruction? tower damage?
     uint8 nbCreatureBottom;
@@ -766,21 +766,18 @@ struct WintergraspTowerData
 
 uint8 const WG_MAX_ATTACKTOWERS = 3;
 
-// 192414 : 0 in sql, 1 in header
-// 192278 : 0 in sql, 3 in header
+// Only the banners on top of the towers. The database spawns the ones on the ground, for both teams.
 WintergraspTowerData const AttackTowers[WG_MAX_ATTACKTOWERS] =
 {
     // West tower
     {
         190356,
-        6,
+        4,
         {
             { 4559.109863f, 3606.219971f, 419.998993f, -1.483530f, 192488, 192501 },    // Flag on tower
             { 4539.419922f, 3622.489990f, 420.033997f, -3.071770f, 192488, 192501 },    // Flag on tower
             { 4555.259766f, 3641.649902f, 419.973999f, 1.675510f, 192488, 192501 },     // Flag on tower
-            { 4574.870117f, 3625.909912f, 420.079010f, 0.080117f, 192488, 192501 },     // Flag on tower
-            { 4433.899902f, 3534.139893f, 360.274994f, -1.850050f, 192269, 192278 },    // Flag near workshop
-            { 4572.930176f, 3475.520020f, 363.009003f, 1.42240f, 192269, 192278 }       // Flag near bridge
+            { 4574.870117f, 3625.909912f, 420.079010f, 0.080117f, 192488, 192501 }      // Flag on tower
         },
         6,
         {
@@ -807,13 +804,11 @@ WintergraspTowerData const AttackTowers[WG_MAX_ATTACKTOWERS] =
     // South Tower
     {
         190357,
-        5,
+        2,
         {
             { 4416.000000f, 2822.669922f, 429.851013f, -0.017452f, 192488, 192501 },    // Flag on tower
             { 4398.819824f, 2804.699951f, 429.791992f, -1.588250f, 192488, 192501 },    // Flag on tower
-            { 4387.620117f, 2719.570068f, 389.934998f, -1.544620f, 192366, 192414 },    // Flag near tower
-            { 4464.120117f, 2855.449951f, 406.110992f, 0.829032f, 192366, 192429 },     // Flag near tower
-            { 4526.459961f, 2810.179932f, 391.200012f, -2.993220f, 192269, 192278 },    // Flag near bridge
+            { 0, 0, 0, 0, 0, 0 },
             { 0, 0, 0, 0, 0, 0 },
         },
         6,
@@ -847,8 +842,6 @@ WintergraspTowerData const AttackTowers[WG_MAX_ATTACKTOWERS] =
             { 4475.350098f, 1937.030029f, 459.070007f, -0.43633f, 192488, 192501 },     // Flag on tower
             { 4451.759766f, 1928.099976f, 459.075989f, -2.00713f, 192488, 192501 },     // Flag on tower
             { 4442.990234f, 1951.900024f, 459.092987f, 2.740160f, 192488, 192501 },     // Flag on tower
-            { 0, 0, 0, 0, 0, 0 },
-            { 0, 0, 0, 0, 0, 0 },
         },
         5,
         {

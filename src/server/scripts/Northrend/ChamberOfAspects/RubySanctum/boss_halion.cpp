@@ -19,9 +19,11 @@
 #include "CreatureScript.h"
 #include "DBCStores.h"
 #include "GameObject.h"
+#include "InstanceScript.h"
 #include "Map.h"
 #include "PassiveAI.h"
 #include "Player.h"
+#include "ruby_sanctum.h"
 #include "ScriptedCreature.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
@@ -30,7 +32,6 @@
 #include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldStateDefines.h"
-#include "ruby_sanctum.h"
 #include <array>
 
 enum Texts
@@ -286,6 +287,9 @@ public:
                 return;
 
             instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+            if (Creature* twilightHalion = instance->GetCreature(DATA_TWILIGHT_HALION))
+                instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, twilightHalion);
+
             if (Creature* controller = instance->GetCreature(DATA_HALION_CONTROLLER))
                 controller->AI()->DoAction(ACTION_RESET_ENCOUNTER);
 
@@ -612,6 +616,26 @@ public:
                 _materialDamage += value;
             else
                 _twilightDamage += value;
+        }
+
+        uint32 GetData(uint32 worldState) const override
+        {
+            // The check runs only in the last phase, but it stays scheduled when the controller dies with Halion
+            bool const isLastPhase = _instance->GetBossState(DATA_HALION) == IN_PROGRESS &&
+                _events.HasTimeUntilEvent(EVENT_CHECK_CORPOREALITY);
+            uint8 const corporeality = isLastPhase ? _corporeality : CORPOREALITY_NEUTRAL;
+
+            switch (worldState)
+            {
+                case WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_MATERIAL:
+                    return corporeality * 10;
+                case WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_TWILIGHT:
+                    return 100 - corporeality * 10;
+                case WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_TOGGLE:
+                    return isLastPhase;
+                default:
+                    return 0;
+            }
         }
 
         void DoAction(int32 action) override

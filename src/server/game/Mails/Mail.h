@@ -208,6 +208,10 @@ struct Mail
     [[nodiscard]] bool IsSentByGM() const { return stationery == MAIL_STATIONERY_GM; }
     [[nodiscard]] bool IsCODPayment() const { return checked & MAIL_CHECK_MASK_COD_PAYMENT; }
     [[nodiscard]] bool IsReturnedMail() const { return checked & MAIL_CHECK_MASK_RETURNED; }
+    [[nodiscard]] bool CanBeReturned() const
+    {
+        return IsSentByPlayer() && !IsSentByGM() && !IsReturnedMail() && !IsCODPayment();
+    }
 };
 
 #endif

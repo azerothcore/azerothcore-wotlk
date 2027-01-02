@@ -70,6 +70,16 @@ namespace WorldPackets
             uint32 FailureReason = 0;
         };
 
+        class QuestUpdateFailed final : public ServerPacket
+        {
+        public:
+            QuestUpdateFailed() : ServerPacket(SMSG_QUESTUPDATE_FAILED, 4) {}
+
+            WorldPacket const* Write() override;
+
+            uint32 QuestId = 0;
+        };
+
         class QuestUpdateFailedTimer final : public ServerPacket
         {
         public:

@@ -15,14 +15,17 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "Creature.h"
 #include "CreatureAI.h"
 #include "GossipDef.h"
-#include "IntegrationTestFixture.h"
 #include "MovementGenerator.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <string>
 
 namespace
@@ -39,9 +42,11 @@ public:
 
     void UpdateAI(uint32 /*diff*/) override { }
 
-    void sGossipSelect(Player* /*player*/, uint32 /*menuId*/, uint32 /*gossipListId*/) override
+    void sGossipSelect(Player* player, uint32 /*menuId*/, uint32 /*gossipListId*/) override
     {
         ++SelectCount;
+        if (ReplyTextId)
+            player->PlayerTalkClass->SendGossipMenu(ReplyTextId, me->GetGUID());
     }
 
     void sGossipSelectCode(Player* /*player*/, uint32 /*menuId*/, uint32 /*gossipListId*/,
@@ -51,6 +56,7 @@ public:
     }
 
     uint32 SelectCount = 0;
+    uint32 ReplyTextId = 0;
 };
 
 class GossipSelectPacketCapture : public ServerScript
@@ -65,6 +71,8 @@ public:
 
         if (packet.GetOpcode() == SMSG_GOSSIP_COMPLETE)
             ++CloseCount;
+        else if (packet.GetOpcode() == SMSG_GOSSIP_MESSAGE)
+            ++MessageCount;
         else if (packet.GetOpcode() == SMSG_BUY_FAILED && packet.size())
             LastBuyError = packet.contents()[packet.size() - 1];
     }
@@ -79,6 +87,7 @@ public:
     {
         Session = session;
         CloseCount = 0;
+        MessageCount = 0;
         LastBuyError = -1;
     }
 
@@ -90,6 +99,7 @@ public:
     inline static GossipSelectPacketCapture* Instance = nullptr;
     inline static WorldSession* Session = nullptr;
     inline static uint32 CloseCount = 0;
+    inline static uint32 MessageCount = 0;
     inline static int32 LastBuyError = -1;
 };
 
@@ -126,12 +136,14 @@ protected:
         IntegrationTestFixture::TearDown();
     }
 
-    void OpenMenu(uint32 boxMoney, bool coded = false)
+    void OpenMenu(uint32 boxMoney, bool coded = false, uint32 actionMenuId = 0)
     {
         Actor->PlayerTalkClass->ClearMenus();
         GossipMenu& menu = Actor->PlayerTalkClass->GetGossipMenu();
         menu.SetMenuId(TEST_OPEN_MENU_ID);
-        menu.AddMenuItem(0, GOSSIP_ICON_CHAT, "Option", 1, 1, boxMoney ? "Pay?" : "", boxMoney, coded);
+        menu.AddMenuItem(0, GOSSIP_ICON_CHAT, "Option", 1, GOSSIP_OPTION_GOSSIP,
+            boxMoney ? "Pay?" : "", boxMoney, coded);
+        menu.AddGossipMenuItemData(0, actionMenuId, 0);
         menu.SetSenderGUID(Npc->GetGUID());
     }
 
@@ -185,4 +197,35 @@ TEST_F(GossipSelectChecksTest, UnaffordableCodedBoxMoneyRefusedBeforeAI)
     EXPECT_EQ(Spy->SelectCount, 0u);
     EXPECT_EQ(GossipSelectPacketCapture::LastBuyError, int32(BUY_ERR_NOT_ENOUGHT_MONEY));
     EXPECT_EQ(GossipSelectPacketCapture::CloseCount, 1u);
+}
+
+TEST_F(GossipSelectChecksTest, FinalChoiceWithoutNextMenuClosesGossip)
+{
+    OpenMenu(0);
+
+    SendSelect(TEST_OPEN_MENU_ID);
+
+    EXPECT_EQ(GossipSelectPacketCapture::CloseCount, 1u);
+    EXPECT_EQ(GossipSelectPacketCapture::MessageCount, 0u);
+}
+
+TEST_F(GossipSelectChecksTest, CodedFinalChoiceWithoutNextMenuClosesGossip)
+{
+    OpenMenu(0, true);
+
+    SendSelect(TEST_OPEN_MENU_ID, "code");
+
+    EXPECT_EQ(GossipSelectPacketCapture::CloseCount, 1u);
+    EXPECT_EQ(GossipSelectPacketCapture::MessageCount, 0u);
+}
+
+TEST_F(GossipSelectChecksTest, ScriptSentGossipPageSkipsDefaultMenuAction)
+{
+    Spy->ReplyTextId = 12345;
+    OpenMenu(0, false, TEST_OTHER_MENU_ID);
+
+    SendSelect(TEST_OPEN_MENU_ID);
+
+    EXPECT_EQ(GossipSelectPacketCapture::MessageCount, 1u);
+    EXPECT_EQ(GossipSelectPacketCapture::CloseCount, 0u);
 }

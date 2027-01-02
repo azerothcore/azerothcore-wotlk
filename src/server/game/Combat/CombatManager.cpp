@@ -27,11 +27,15 @@
 #include "Containers.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "GameTime.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "SpellBatching.h"
 #include "ThreatManager.h"
 #include "Unit.h"
 #include "UnitAI.h"
+#include <tuple>
+#include <vector>
 
 /*static*/ bool CombatManager::CanBeginCombat(Unit const* a, Unit const* b)
 {
@@ -122,6 +126,18 @@ void CombatReference::Refresh()
         CombatManager::NotifyAICombat(second, first);
 }
 
+// brings only one side back into combat
+void CombatReference::RefreshFor(Unit* who)
+{
+    bool& suppressed = who == first ? _suppressFirst : _suppressSecond;
+    if (!suppressed)
+        return;
+
+    suppressed = false;
+    if (who->GetCombatManager().UpdateOwnerCombatState())
+        CombatManager::NotifyAICombat(who, GetOther(who));
+}
+
 void CombatReference::SuppressFor(Unit* who)
 {
     Suppress(who);
@@ -130,8 +146,31 @@ void CombatReference::SuppressFor(Unit* who)
             ai->JustExitedCombat();
 }
 
+namespace
+{
+    // retail PvP combat ends on the unit's own regen tick; a pet follows its owner's
+    uint64 GetBatchedPvPCombatEnd(Unit const* unit, uint64 now, uint32 window)
+    {
+        Player const* player = unit->GetCharmerOrOwnerPlayerOrPlayerItself();
+        uint64 const nextRegenTick = player ? player->GetNextRegenTick() : 0;
+        return SpellBatching::GetPvPCombatEnd(now, window, PvPCombatReference::PVP_COMBAT_TIMEOUT,
+            player ? &nextRegenTick : nullptr);
+    }
+}
+
+PvPCombatReference::PvPCombatReference(Unit* first, Unit* second) : CombatReference(first, second, true)
+{
+    RefreshTimer();
+}
+
 bool PvPCombatReference::Update(uint32 tdiff)
 {
+    if (_endFirst)
+    {
+        uint64 const now = GameTime::GetGameTimeMS().count();
+        return now < _endFirst || now < _endSecond;
+    }
+
     if (_combatTimer <= tdiff)
         return false;
     _combatTimer -= tdiff;
@@ -141,12 +180,27 @@ bool PvPCombatReference::Update(uint32 tdiff)
 void PvPCombatReference::RefreshTimer()
 {
     _combatTimer = PVP_COMBAT_TIMEOUT;
+
+    if (uint32 window = SpellBatching::GetWindow())
+    {
+        uint64 const now = GameTime::GetGameTimeMS().count();
+        _endFirst = GetBatchedPvPCombatEnd(first, now, window);
+        _endSecond = GetBatchedPvPCombatEnd(second, now, window);
+    }
+    else
+        _endFirst = _endSecond = 0;
+}
+
+bool PvPCombatReference::HasEndedFor(Unit const* who) const
+{
+    uint64 const end = (who == first) ? _endFirst : _endSecond;
+    return end && uint64(GameTime::GetGameTimeMS().count()) >= end;
 }
 
 CombatManager::~CombatManager()
 {
-    ASSERT(_pveRefs.empty(), "CombatManager::~CombatManager - %s: we still have %zu PvE combat references, one of them is with %s", _owner->GetGUID().ToString().c_str(), _pveRefs.size(), _pveRefs.begin()->first.ToString().c_str());
-    ASSERT(_pvpRefs.empty(), "CombatManager::~CombatManager - %s: we still have %zu PvP combat references, one of them is with %s", _owner->GetGUID().ToString().c_str(), _pvpRefs.size(), _pvpRefs.begin()->first.ToString().c_str());
+    ASSERT(_pveRefs.empty(), "CombatManager::~CombatManager - {}: we still have {} PvE combat references, one of them is with {}", _owner->GetGUID().ToString().c_str(), _pveRefs.size(), _pveRefs.begin()->first.ToString().c_str());
+    ASSERT(_pvpRefs.empty(), "CombatManager::~CombatManager - {}: we still have {} PvP combat references, one of them is with {}", _owner->GetGUID().ToString().c_str(), _pvpRefs.size(), _pvpRefs.begin()->first.ToString().c_str());
 }
 
 void CombatManager::Update(uint32 tdiff)
@@ -165,6 +219,9 @@ void CombatManager::Update(uint32 tdiff)
             _evadeTimer -= tdiff;
     }
 
+    // with spell batching each side leaves on its own regen tick; suppressed after the loop, as that can reach AI
+    std::vector<std::tuple<ObjectGuid, PvPCombatReference*, Unit*>> endedSides;
+
     auto it = _pvpRefs.begin(), end = _pvpRefs.end();
     while (it != end)
     {
@@ -175,8 +232,20 @@ void CombatManager::Update(uint32 tdiff)
             ref->EndCombat(); // this will remove it from the other side
         }
         else
+        {
+            if (ref->first == _owner)
+                for (Unit* side : { ref->first, ref->second })
+                    if (!ref->IsSuppressedFor(side) && ref->HasEndedFor(side))
+                        endedSides.emplace_back(ref->second->GetGUID(), ref, side);
+
             ++it;
+        }
     }
+
+    // a suppression can reach AI that ends combat: only touch references still alive
+    for (auto const& [otherGuid, ref, side] : endedSides)
+        if (Acore::Containers::MapGetValuePtr(_pvpRefs, otherGuid) == ref)
+            ref->SuppressFor(side);
 }
 
 bool CombatManager::HasPvECombat() const
@@ -276,25 +345,44 @@ bool CombatManager::IsInCombatWith(Unit const* who) const
 
 void CombatManager::InheritCombatStatesFrom(Unit const* who)
 {
+    // who is not in combat through its suppressed refs, so there is nothing to inherit from them. The target can be out
+    // of that combat too (it vanished, or a missile has not reached it yet), and the help must not bring it in
     CombatManager const& mgr = who->GetCombatManager();
     for (auto& ref : mgr._pveRefs)
     {
-        if (!IsInCombatWith(ref.first))
+        if (!ref.second->IsSuppressedFor(who) && !IsInCombatWith(ref.first))
         {
             Unit* target = ref.second->GetOther(who);
             if ((_owner->IsImmuneToPC() && target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)) ||
                 (_owner->IsImmuneToNPC() && !target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)))
                 continue;
-            SetInCombatWith(target);
+            SetInCombatWith(target, ref.second->IsSuppressedFor(target));
         }
     }
     for (auto& ref : mgr._pvpRefs)
     {
+        if (ref.second->IsSuppressedFor(who))
+            continue;
+
         Unit* target = ref.second->GetOther(who);
         if ((_owner->IsImmuneToPC() && target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)) ||
             (_owner->IsImmuneToNPC() && !target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)))
             continue;
-        SetInCombatWith(target);
+
+        // the target stays out of combat: refresh the existing ref for our side only
+        bool const targetSuppressed = ref.second->IsSuppressedFor(target);
+        PvPCombatReference* ownRef = Acore::Containers::MapGetValuePtr(_pvpRefs, ref.first);
+        if (targetSuppressed && ownRef && ownRef->IsSuppressedFor(target))
+        {
+            if (_owner->IsAlive() && target->IsAlive())
+            {
+                ownRef->RefreshTimer();
+                ownRef->RefreshFor(_owner);
+            }
+            continue;
+        }
+
+        SetInCombatWith(target, targetSuppressed);
     }
 }
 
@@ -392,13 +480,13 @@ void CombatManager::PutReference(ObjectGuid const& guid, CombatReference* ref)
     if (ref->_isPvP)
     {
         auto& inMap = _pvpRefs[guid];
-        ASSERT(!inMap, "Duplicate combat state at %p being inserted for %s vs %s - memory leak!", (void*)ref, _owner->GetGUID().ToString().c_str(), guid.ToString().c_str());
+        ASSERT(!inMap, "Duplicate combat state at {} being inserted for {} vs {} - memory leak!", (void*)ref, _owner->GetGUID().ToString().c_str(), guid.ToString().c_str());
         inMap = static_cast<PvPCombatReference*>(ref);
     }
     else
     {
         auto& inMap = _pveRefs[guid];
-        ASSERT(!inMap, "Duplicate combat state at %p being inserted for %s vs %s - memory leak!", (void*)ref, _owner->GetGUID().ToString().c_str(), guid.ToString().c_str());
+        ASSERT(!inMap, "Duplicate combat state at {} being inserted for {} vs {} - memory leak!", (void*)ref, _owner->GetGUID().ToString().c_str(), guid.ToString().c_str());
         inMap = ref;
     }
 }

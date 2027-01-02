@@ -18,9 +18,10 @@
 #include "ProcEventInfoHelper.h"
 #include "SpellInfoTestHelper.h"
 #include "SpellMgr.h"
+#include "World.h"
 #include "WorldMock.h"
-#include "gtest/gtest.h"
 #include "gmock/gmock.h"
+#include "gtest/gtest.h"
 
 using namespace testing;
 

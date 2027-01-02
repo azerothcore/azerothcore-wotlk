@@ -21,6 +21,7 @@
 #include "SpellInfoTestHelper.h"
 #include "TestCreature.h"
 #include "TestMap.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -246,6 +247,38 @@ TEST_F(ThreatManagerIntegrationTest, ClearAllThreat_EmptiesList)
 
     EXPECT_EQ(_creatureA->TestGetThreatMgr().GetThreatListSize(), 0u);
     EXPECT_TRUE(_creatureA->TestGetThreatMgr().IsThreatListEmpty());
+
+    creatureC->CleanupCombatState();
+    delete creatureC;
+}
+
+TEST_F(ThreatManagerIntegrationTest, IsThreatListEmpty_IncludeOffline_FollowsAddRemoveAndClear)
+{
+    TestCreature* creatureC = new TestCreature();
+    creatureC->SetupForCombatTest(_map, 3, 12347);
+    creatureC->SetFaction(90002);
+
+    ThreatManager& mgr = _creatureA->TestGetThreatMgr();
+    EXPECT_TRUE(mgr.IsThreatListEmpty(true));
+
+    mgr.AddThreat(_creatureB, 100.0f);
+    mgr.AddThreat(creatureC, 200.0f);
+    EXPECT_FALSE(mgr.IsThreatListEmpty(true));
+
+    mgr.ClearThreat(_creatureB);
+    EXPECT_EQ(mgr.GetThreatListSize(), 1u);
+    EXPECT_FALSE(mgr.IsThreatListEmpty(true));
+
+    mgr.ClearThreat(creatureC);
+    EXPECT_EQ(mgr.GetThreatListSize(), 0u);
+    EXPECT_TRUE(mgr.IsThreatListEmpty(true));
+
+    mgr.AddThreat(_creatureB, 100.0f);
+    EXPECT_FALSE(mgr.IsThreatListEmpty(true));
+
+    mgr.ClearAllThreat();
+    EXPECT_EQ(mgr.GetThreatListSize(), 0u);
+    EXPECT_TRUE(mgr.IsThreatListEmpty(true));
 
     creatureC->CleanupCombatState();
     delete creatureC;

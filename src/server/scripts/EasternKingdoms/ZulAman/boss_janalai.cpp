@@ -16,13 +16,15 @@
  */
 
 #include "CellImpl.h"
+#include "Creature.h"
 #include "CreatureScript.h"
 #include "GridNotifiers.h"
-#include "GridNotifiersImpl.h"
+#include "Object.h"
 #include "PassiveAI.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
+#include "Unit.h"
 #include "zulaman.h"
 
 enum Yells
