@@ -23,8 +23,11 @@
 #include "AreaDefines.h"
 #include "Battleground.h"
 #include "Chat.h"
+#include "Define.h"
 #include "GameGraveyard.h"
+#include "GameObject.h"
 #include "GameTime.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -54,7 +57,7 @@ bool BattlefieldWG::SetupBattlefield()
     BattleId = BATTLEFIELD_BATTLEID_WG;
     ZoneId = AREA_WINTERGRASP;
     MapId = MAP_NORTHREND;
-    BfMap = sMapMgr->FindMap(MapId, 0);
+    BfMap = sMapMgr->CreateBaseMap(MapId);
 
     // init stalker AFTER setting map id... we spawn it at map=random memory value?...
     InitStalker(BATTLEFIELD_WG_NPC_STALKER, WintergraspStalkerPos[0], WintergraspStalkerPos[1], WintergraspStalkerPos[2], WintergraspStalkerPos[3]);
@@ -103,6 +106,7 @@ bool BattlefieldWG::SetupBattlefield()
     {
         Active = false;
         Timer = RestartAfterCrash;
+        SaveBattleState(Timer);
     }
 
     for (uint8 i = 0; i < BATTLEFIELD_WG_GRAVEYARD_MAX; i++)
@@ -248,9 +252,7 @@ bool BattlefieldWG::SetupBattlefield()
 
     _scheduler.Schedule(60s, BATTLEFIELD_TIMER_GROUP_SAVE, [this](TaskContext context)
     {
-        sWorldState->setWorldState(WORLD_STATE_BATTLEFIELD_WG_ACTIVE, Active);
-        sWorldState->setWorldState(WORLD_STATE_BATTLEFIELD_WG_DEFENDER, DefenderTeam);
-        sWorldState->setWorldState(ClockWorldState[0], Timer);
+        SaveBattleState(Timer);
         context.Repeat();
     });
 
@@ -262,8 +264,26 @@ bool BattlefieldWG::Update(uint32 diff)
     return Battlefield::Update(diff);
 }
 
+void BattlefieldWG::SaveBattleState(uint32 clock) const
+{
+    sWorldState->setWorldState(WORLD_STATE_BATTLEFIELD_WG_DEFENDER, DefenderTeam);
+    sWorldState->setWorldState(ClockWorldState[0], clock);
+    // Last: if the server dies halfway through the end of a battle, it still restarts as a crash during one
+    sWorldState->setWorldState(WORLD_STATE_BATTLEFIELD_WG_ACTIVE, Active);
+}
+
+void BattlefieldWG::UpdateDalaranPortals() const
+{
+    for (auto const& [spawnId, portal] : BfMap->GetGameObjectBySpawnIdStore())
+        if (portal->GetEntry() == GO_WINTERGRASP_PORTAL_TO_WINTERGRASP)
+            portal->UpdateObjectVisibility();
+}
+
 void BattlefieldWG::OnBattleStart()
 {
+    SaveBattleState(Timer);
+    UpdateDalaranPortals();
+
     // Spawn titan relic
     GameObject* go = SpawnGameObject(GO_WINTERGRASP_TITAN_S_RELIC, 5440.37890625f, 2840.493408203125f, 430.2816162109375, 4.45059061050415039f); // VerifiedBuild 51943
     if (go)
@@ -384,6 +404,10 @@ void BattlefieldWG::CapturePointTaken(uint32 areaId)
 
 void BattlefieldWG::OnBattleEnd(bool endByTimer)
 {
+    // EndBattle resets Timer after this call
+    SaveBattleState(NoWarBattleTime);
+    UpdateDalaranPortals();
+
     // Must be set before SPELL_VICTORY_REWARD so the 1755 criterion can gate on it.
     LastBattleAttackerVictory = !endByTimer;
 
