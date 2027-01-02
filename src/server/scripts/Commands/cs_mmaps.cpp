@@ -26,6 +26,7 @@
 #include "CellImpl.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "Config.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "MMapMgr.h"

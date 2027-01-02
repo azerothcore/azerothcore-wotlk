@@ -57,6 +57,8 @@ public:
     void SetDisplayFromModel(uint32 modelIdx);
 
     void DisappearAndDie();
+    // The client shows a death when a dead creature or any totem is removed, but not for pets
+    [[nodiscard]] bool IsRemovedAsDead() const { return IsTotem() || (!IsPet() && !IsAlive()); }
 
     [[nodiscard]] bool isVendorWithIconSpeak() const;
 
@@ -80,6 +82,12 @@ public:
     [[nodiscard]] bool IsGuard() const { return HasFlagsExtra(CREATURE_FLAG_EXTRA_GUARD); }
     CreatureMovementData const& GetMovementTemplate() const;
     void PauseMovementForInteraction();
+    /// Whether PauseMovementForInteraction also pauses the SmartAI script (off by default)
+    void SetScriptPausedByInteraction(bool enable);
+    /// True while a player's interaction holds the creature; SmartAI freezes its timed events and escort path meanwhile
+    [[nodiscard]] bool IsPausedForInteraction() const { return _interactionPauseTimer != 0; }
+    /// Lets the scripts go on; a movement paused by the interaction keeps its own timer
+    void ClearInteractionPause() { _interactionPauseTimer = 0; }
     [[nodiscard]] bool CanWalk() const { return GetMovementTemplate().IsGroundAllowed(); }
     [[nodiscard]] bool CanSwim() const override;
     [[nodiscard]] bool CanEnterWater() const override;
@@ -96,7 +104,7 @@ public:
     * - Passive : The creature will not attack anyone
     * - Neutral : The creature will attack only if attacked
     */
-    void SetReactState(ReactStates state) { m_reactState = state; }
+    void SetReactState(ReactStates state);
     [[nodiscard]] ReactStates GetReactState() const { return m_reactState; }
     [[nodiscard]] bool HasReactState(ReactStates state) const { return (m_reactState == state); }   /// @brief Check if the creature has the specified ReactState
     void InitializeReactState();
@@ -157,6 +165,7 @@ public:
     [[nodiscard]] bool HasSpell(uint32 spellID) const override;
 
     void UpdateMovementFlags();
+    [[nodiscard]] Position const& GetLastMovementFlagsPos() const { return LastMovementFlagsPos; }
     bool UpdateEntry(uint32 entry, CreatureData const* data = nullptr, bool changelevel = true, bool updateAI = false);
     bool UpdateEntry(uint32 entry, bool updateAI) { return UpdateEntry(entry, nullptr, true, updateAI); }
     bool UpdateStats(Stats stat) override;
@@ -165,6 +174,7 @@ public:
     void UpdateArmor() override;
     void UpdateMaxHealth() override;
     void UpdateMaxPower(Powers power) override;
+    void UpdateFocusRegen();
     void UpdateAttackPowerAndDamage(bool ranged = false) override;
     void CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, float& minDamage, float& maxDamage, uint8 damageIndex) override;
 
@@ -276,6 +286,8 @@ public:
     void SetRespawnTime(uint32 respawn);
     void Respawn(bool force = false);
     void SaveRespawnTime() override;
+    // true until the creature's first update outside DeathState::Dead, where JustRespawned runs for non-summons
+    [[nodiscard]] bool IsFirstAppearance() const { return _firstAppearance; }
 
     [[nodiscard]] uint32 GetRespawnDelay() const { return m_respawnDelay; }
     void SetRespawnDelay(uint32 delay) { m_respawnDelay = delay; }
@@ -495,7 +507,7 @@ protected:
 
     Position m_homePosition;
     Position m_transportHomePosition;
-    Position LastMovementFlagsPos; // where UpdateMovementFlags() last ran while wandering (swim/fly flag refresh cadence)
+    Position LastMovementFlagsPos{INVALID_HEIGHT, INVALID_HEIGHT, INVALID_HEIGHT}; // where UpdateMovementFlags() last ran (swim/fly flag refresh cadence)
 
     bool DisableReputationReward;
     bool DisableLootReward;
@@ -531,6 +543,7 @@ private:
     // Formation variable
     CreatureGroup* m_formation;
     bool TriggerJustRespawned;
+    bool _firstAppearance;
 
     // Shared timer between mobs who assist another.
     // Damaging one extends leash range on all of them.
@@ -548,6 +561,8 @@ private:
     bool _isMissingSwimmingFlagOutOfCombat;
 
     uint32 m_assistanceTimer;
+    bool _scriptPausedByInteraction = false;
+    uint32 _interactionPauseTimer = 0; ///< (ms) time left before scripts go on after a player interaction
 
     uint32 _playerDamageReq;
     bool _damagedByPlayer;

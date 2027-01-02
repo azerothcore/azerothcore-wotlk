@@ -21,6 +21,8 @@
 #include "BattlegroundScore.h"
 #include "SharedDefines.h"
 #include "StringFormat.h"
+#include <string>
+#include <string_view>
 
 struct AC_GAME_API ArenaScore : public BattlegroundScore
 {
@@ -53,14 +55,16 @@ protected:
 
     void Reset()
     {
-        RatingChange = 0;
+        PreMatchRating = 0;
+        PostMatchRating = 0;
         MatchmakerRating = 0;
         TeamName = {};
     }
 
-    void Assign(int32 ratingChange, uint32 matchMakerRating, std::string_view teamName)
+    void Assign(uint32 preMatchRating, uint32 postMatchRating, uint32 matchMakerRating, std::string_view teamName)
     {
-        RatingChange = ratingChange;
+        PreMatchRating = preMatchRating;
+        PostMatchRating = postMatchRating;
         MatchmakerRating = matchMakerRating;
         TeamName = std::string(teamName);
     }
@@ -68,7 +72,8 @@ protected:
     void BuildRatingInfoBlock(WorldPacket& data);
     void BuildTeamInfoBlock(WorldPacket& data);
 
-    int32 RatingChange = 0;
+    uint32 PreMatchRating = 0;
+    uint32 PostMatchRating = 0;
     uint32 MatchmakerRating = 0;
     std::string TeamName{};
 };

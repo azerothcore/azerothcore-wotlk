@@ -20,12 +20,17 @@
 
 #include "Common.h"
 #include "DBCStructure.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "EventProcessor.h"
 #include "ObjectGuid.h"
 #include "Timer.h"
 #include "WorldPacket.h"
+#include <ctime>
+#include <map>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 class Item;
 class Player;
@@ -125,9 +130,13 @@ struct AuctionEntry
 //this class is used as auctionhouse instance
 class AuctionHouseObject
 {
+    friend class AuctionHousePerfTest;
+
 public:
+    static constexpr uint32 MAX_EXPIRED_AUCTIONS_PER_UPDATE = 250;
+
     // Initialize storage
-    AuctionHouseObject() { _next = _auctionsMap.begin(); }
+    AuctionHouseObject() = default;
     ~AuctionHouseObject()
     {
         for (auto& itr : _auctionsMap)
@@ -153,12 +162,32 @@ public:
     bool RemoveAuction(AuctionEntry* auction);
 
     void Update();
+    uint32 UpdateExpired(uint32 maxExpired);
+    void RebuildExpiryHeap();
+    [[nodiscard]] bool HasPendingExpirations(time_t checkTime) const;
 
 private:
-    AuctionEntryMap _auctionsMap;
+    struct AuctionExpiryEntry
+    {
+        time_t expireTime;
+        uint32 auctionId;
 
-    // storage for "next" auction item for next Update()
-    AuctionEntryMap::const_iterator _next;
+        bool operator>(AuctionExpiryEntry const& other) const
+        {
+            if (expireTime != other.expireTime)
+                return expireTime > other.expireTime;
+
+            return auctionId > other.auctionId;
+        }
+    };
+
+    void PushExpiry(AuctionEntry const* auction);
+    void CompactExpiryHeapIfNeeded();
+    [[nodiscard]] AuctionEntry* PopNextExpiredAuction(time_t checkTime);
+
+    AuctionEntryMap _auctionsMap;
+    std::vector<AuctionExpiryEntry> _expiryHeap;
+    bool _updating{false};
 };
 
 class AuctionHouseMgr
@@ -219,6 +248,7 @@ private:
     AuctionHouseSearcher* _auctionHouseSearcher;
 
     IntervalTimer _updateIntervalTimer;
+    bool _hasPendingExpirations{false};
 };
 
 #define sAuctionMgr AuctionHouseMgr::instance()

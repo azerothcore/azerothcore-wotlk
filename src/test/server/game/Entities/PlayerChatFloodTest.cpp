@@ -17,7 +17,6 @@
 
 #include "AccountMgr.h"
 #include "GameTime.h"
-#include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "RBAC.h"
@@ -26,6 +25,7 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <string>
 #include <vector>
 

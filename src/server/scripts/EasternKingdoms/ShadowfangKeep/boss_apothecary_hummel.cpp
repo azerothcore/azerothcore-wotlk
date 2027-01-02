@@ -15,10 +15,13 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Creature.h"
 #include "CreatureScript.h"
-#include "GridNotifiersImpl.h"
+#include "GridNotifiers.h"
 #include "Group.h"
 #include "LFGMgr.h"
+#include "Map.h"
+#include "Object.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -26,6 +29,7 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "TaskScheduler.h"
+#include "Unit.h"
 #include "shadowfang_keep.h"
 
 enum ApothecarySpells

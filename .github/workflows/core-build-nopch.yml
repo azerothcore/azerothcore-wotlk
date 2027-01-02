@@ -52,6 +52,7 @@ jobs:
   build-e2e:
     name: ubuntu-24.04-clang-18-nopch
     runs-on: ubuntu-24.04
+    timeout-minutes: 260
     if: github.repository == 'azerothcore/azerothcore-wotlk' && !github.event.pull_request.draft
     steps:
       - uses: actions/checkout@v7
@@ -60,10 +61,13 @@ jobs:
           CC: clang-18
           CXX: clang++-18
           pch: false
-          # On PRs the clang-18 pch build runs the unit tests
-          testing: ${{ github.event_name != 'pull_request' }}
+          # The clang-18 pch build runs the unit tests
+          testing: false
+      - name: ccache stats
+        if: ${{ !cancelled() }}
+        run: bash apps/ci/ci-ccache-stats.sh
       - name: Upload server binaries for e2e
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ac-server-ubuntu-24.04-clang-18
           path: |
@@ -82,11 +86,10 @@ jobs:
             compiler:
               CC: gcc-15
               CXX: g++-15
-          - os: ubuntu-26.04
-            compiler:
-              CC: clang-21
-              CXX: clang++-21
+            # The only gcc build of the unit tests, too slow to run on PRs
+            testing: true
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 230
     name: ${{ matrix.os }}-${{ matrix.compiler.CC }}-nopch
     if: github.repository == 'azerothcore/azerothcore-wotlk' && !github.event.pull_request.draft
     steps:
@@ -96,8 +99,32 @@ jobs:
           CC: ${{ matrix.compiler.CC }}
           CXX: ${{ matrix.compiler.CXX }}
           pch: false
-          # On PRs the clang-18 pch build runs the unit tests
-          testing: ${{ github.event_name != 'pull_request' }}
+          testing: ${{ matrix.testing && github.event_name != 'pull_request' }}
+      - name: ccache stats
+        if: ${{ !cancelled() }}
+        run: bash apps/ci/ci-ccache-stats.sh
+
+  # PRs get clang-21 from the pch build. With the run-build label they also get
+  # this one, from the next push on.
+  build-clang-21:
+    name: ubuntu-26.04-clang-21-nopch
+    runs-on: ubuntu-26.04
+    timeout-minutes: 230
+    if: |
+      github.repository == 'azerothcore/azerothcore-wotlk'
+      && !github.event.pull_request.draft
+      && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-build'))
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/linux-build
+        with:
+          CC: clang-21
+          CXX: clang++-21
+          pch: false
+          testing: false
+      - name: ccache stats
+        if: ${{ !cancelled() }}
+        run: bash apps/ci/ci-ccache-stats.sh
 
   e2e:
     name: e2e ${{ inputs.scope || 'full' }}
@@ -117,3 +144,8 @@ jobs:
     with:
       scope: ${{ inputs.scope || 'full' }}
       artifact_run_id: ${{ github.run_id }}
+
+  tools:
+    needs: build-e2e
+    if: github.repository == 'azerothcore/azerothcore-wotlk' && github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/tools_build.yml

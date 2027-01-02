@@ -33,6 +33,16 @@ const uint32 OutdoorPvPHPBuffZones[OutdoorPvPHPBuffZonesNum] =
     AREA_MAGTHERIDONS_LAIR
 };
 
+enum OutdoorPvPHPBroadcastTexts
+{
+    TEXT_OVERLOOK_TAKEN_ALLIANCE    = 14841,
+    TEXT_OVERLOOK_TAKEN_HORDE       = 14842,
+    TEXT_STADIUM_TAKEN_ALLIANCE     = 14843,
+    TEXT_STADIUM_TAKEN_HORDE        = 14844,
+    TEXT_BROKEN_HILL_TAKEN_ALLIANCE = 14845,
+    TEXT_BROKEN_HILL_TAKEN_HORDE    = 14846
+};
+
 enum OutdoorPvPHPSpells
 {
     AlliancePlayerKillReward = 32155,

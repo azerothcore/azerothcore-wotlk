@@ -17,11 +17,13 @@
 
 #include "ChannelMgr.h"
 #include "DBCStores.h"
+#include "DatabaseEnv.h"
 #include "Log.h"
 #include "Player.h"
 #include "StringConvert.h"
 #include "Tokenize.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 ChannelMgr::~ChannelMgr()
 {

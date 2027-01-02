@@ -32,6 +32,7 @@
 #include "DatabaseLoader.h"
 #include "GitRevision.h"
 #include "IoContext.h"
+#include "Log.h"
 #include "MapMgr.h"
 #include "Metric.h"
 #include "ModuleMgr.h"
@@ -51,6 +52,7 @@
 #include "Systemd.h"
 #include "TC9Sidecar.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSessionMgr.h"
 #include "WorldSocket.h"
 #include "WorldSocketMgr.h"
@@ -78,6 +80,14 @@ int m_ServiceStatus = -1;
 
 #include <boost/dll/shared_library.hpp>
 #include <timeapi.h>
+#endif
+
+#ifdef AC_USE_JEMALLOC
+#include <cstddef>
+#include <cstdlib>
+#include <jemalloc/jemalloc.h>
+#include <string_view>
+#include <system_error>
 #endif
 
 #ifndef _ACORE_CORE_CONFIG
@@ -118,6 +128,68 @@ Acore::Net::IpAllowList LoadIpAllowList(std::string const& option);
 void ShutdownCLIThread(std::thread* cliThread);
 void WorldUpdateLoop();
 variables_map GetConsoleArguments(int argc, char** argv, fs::path& configFile, [[maybe_unused]] std::string& cfg_service);
+
+#ifdef AC_USE_JEMALLOC
+namespace
+{
+    bool HasMallocConfKey(std::string_view conf, std::string_view key)
+    {
+        std::size_t pos = 0;
+        while (pos < conf.size())
+        {
+            std::size_t end = conf.find(',', pos);
+            std::string_view token = (end == std::string_view::npos) ? conf.substr(pos) : conf.substr(pos, end - pos);
+            if (token.size() > key.size() && token.starts_with(key) && token[key.size()] == ':')
+                return true;
+
+            if (end == std::string_view::npos)
+                break;
+
+            pos = end + 1;
+        }
+
+        return false;
+    }
+
+    // Enable jemalloc background purging after SetProcessPriority() so background
+    // threads inherit configured CPU affinity and never spawn before main().
+    void EnableJemallocBackgroundThreads(uint32 processorAffinity)
+    {
+        if (char const* envConf = secure_getenv("MALLOC_CONF");
+            envConf && HasMallocConfKey(envConf, "background_thread"))
+            return;
+
+        std::error_code ec;
+        if (fs::path linkTarget = fs::read_symlink("/etc/malloc.conf", ec);
+            !ec && HasMallocConfKey(linkTarget.native(), "background_thread"))
+            return;
+
+        if (malloc_conf && HasMallocConfKey(malloc_conf, "background_thread"))
+            return;
+
+        char const* buildConf = nullptr;
+        std::size_t buildConfLen = sizeof(buildConf);
+        if (mallctl("config.malloc_conf", &buildConf, &buildConfLen, nullptr, 0) == 0 && buildConf &&
+            HasMallocConfKey(buildConf, "background_thread"))
+            return;
+
+        // With per-CPU arenas enabled, jemalloc pins background threads by thread index,
+        // which would override the UseProcessors affinity mask set above.
+        if (processorAffinity > 0)
+        {
+            char const* percpuArena = nullptr;
+            std::size_t percpuArenaLen = sizeof(percpuArena);
+            if (mallctl("opt.percpu_arena", &percpuArena, &percpuArenaLen, nullptr, 0) == 0 && percpuArena &&
+                std::string_view(percpuArena) != "disabled")
+                return;
+        }
+
+        bool enable = true;
+        if (int err = mallctl("background_thread", nullptr, nullptr, &enable, sizeof(enable)); err != 0)
+            LOG_WARN("server.worldserver", "Failed to enable jemalloc background threads (error: {})", err);
+    }
+}
+#endif
 
 /// Launch the Azeroth server
 int main(int argc, char** argv)
@@ -269,7 +341,13 @@ int main(int argc, char** argv)
     }
 
     // Set process priority according to configuration settings
-    SetProcessPriority("server.worldserver", sConfigMgr->GetOption<int32>(CONFIG_PROCESSOR_AFFINITY, 0), sConfigMgr->GetOption<bool>(CONFIG_HIGH_PRIORITY, true));
+    uint32 const processorAffinity = static_cast<uint32>(sConfigMgr->GetOption<int32>(CONFIG_PROCESSOR_AFFINITY, 0));
+    SetProcessPriority("server.worldserver", processorAffinity,
+        sConfigMgr->GetOption<bool>(CONFIG_HIGH_PRIORITY, true));
+
+#ifdef AC_USE_JEMALLOC
+    EnableJemallocBackgroundThreads(processorAffinity);
+#endif
 
     sScriptMgr->SetScriptLoader(AddScripts);
     sScriptMgr->SetModulesLoader(AddModulesScripts);
@@ -293,7 +371,8 @@ int main(int argc, char** argv)
     std::shared_ptr<void> sessionEndHandle(nullptr, [](void*) { sWorld->SaveSessionEnd(true); });
 
     // set server offline (not connectable)
-    LoginDatabase.DirectExecute("UPDATE realmlist SET flag = (flag & ~{}) | {} WHERE id = '{}'", REALM_FLAG_OFFLINE, REALM_FLAG_VERSION_MISMATCH, realm.Id.Realm);
+    LoginDatabase.DirectExecute("UPDATE realmlist SET flag = (flag & ~{}) | {}, population = 0 WHERE id = '{}'",
+        REALM_FLAG_OFFLINE, REALM_FLAG_VERSION_MISMATCH, realm.Id.Realm);
 
     LoadRealmInfo(*ioContext);
 
@@ -382,9 +461,10 @@ int main(int argc, char** argv)
     });
 
     // Set server online (allow connecting now)
-    LoginDatabase.DirectExecute("UPDATE realmlist SET flag = flag & ~{}, population = 0 WHERE id = '{}'", REALM_FLAG_VERSION_MISMATCH, realm.Id.Realm);
+    LoginDatabase.DirectExecute("UPDATE realmlist SET flag = flag & ~{}, population = 0 WHERE id = '{}'",
+        REALM_FLAG_VERSION_MISMATCH | REALM_FLAG_OFFLINE, realm.Id.Realm);
     realm.PopulationLevel = 0.0f;
-    realm.Flags = RealmFlags(realm.Flags & ~uint32(REALM_FLAG_VERSION_MISMATCH));
+    realm.Flags = RealmFlags(realm.Flags & ~uint32(REALM_FLAG_VERSION_MISMATCH | REALM_FLAG_OFFLINE));
 
     // Start the freeze check callback cycle in 5 seconds (cycle itself is 1 sec)
     std::shared_ptr<FreezeDetector> freezeDetector;
@@ -428,8 +508,10 @@ int main(int argc, char** argv)
     sScriptMgr->OnShutdown();
 
     // set server offline
-    if (!sConfigMgr->GetOption<bool>("Network.UseSocketActivation", false))
-        LoginDatabase.DirectExecute("UPDATE realmlist SET flag = flag | {} WHERE id = '{}'", REALM_FLAG_OFFLINE, realm.Id.Realm);
+    // Goes through the queue, so that it comes after the last periodic update
+    uint32 const offlineFlag = sConfigMgr->GetOption<bool>("Network.UseSocketActivation", false) ? 0 : REALM_FLAG_OFFLINE;
+    LoginDatabase.Execute("UPDATE realmlist SET flag = flag | {}, population = 0 WHERE id = '{}'",
+        offlineFlag, realm.Id.Realm);
 
     LOG_INFO("server.worldserver", "Halting process...");
 

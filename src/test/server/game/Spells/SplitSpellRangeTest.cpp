@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "DBCStores.h"
 #include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
 #include "gtest/gtest.h"

@@ -17,18 +17,25 @@
 
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
+#include "Define.h"
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/GuildScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "Unit.h"
+#include "UpdateFields.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 // After game headers: IntegrationTestFixture.h pulls in using namespace testing (clashes with Field).
 #include "IntegrationTestFixture.h"
+#include "TestPlayer.h"
+#include "gtest/gtest.h"
 #include <algorithm>
 #include <string>
 #include <string_view>
@@ -250,6 +257,18 @@ protected:
         return item;
     }
 
+    // The same item, moved from the backpack to an equipment slot with one point of durability left.
+    Item* EquipNearlyBroken(uint8 slot)
+    {
+        Item* item = AddDamagedChest(TEST_REPAIR_MAX_DURABILITY - 1);
+        if (!item)
+            return nullptr;
+
+        Tester->RemoveItem(item->GetBagSlot(), item->GetSlot(), false);
+        Tester->VisualizeItem(slot, item);
+        return item;
+    }
+
     RepairTestGuild* CreateGuild(uint64 bankMoney, uint32 repairPerDay)
     {
         auto* guild = new RepairTestGuild(bankMoney);
@@ -305,7 +324,7 @@ TEST_F(PlayerDurabilityRepairTest, DiscountedRepairCostRoundsToNearest)
 // Rate.RepairCost scales the price the client shows: 838 x 2.
 TEST_F(PlayerDurabilityRepairTest, RepairCostRateAppliesToClientPrice)
 {
-    ON_CALL(*GetWorldMock(), getRate(RATE_REPAIRCOST)).WillByDefault(Return(2.0f));
+    ON_CALL(*GetWorldMock(), getFloatConfig(RATE_REPAIRCOST)).WillByDefault(Return(2.0f));
     Item* chest = AddDamagedChest(2);
     ASSERT_NE(chest, nullptr);
 
@@ -401,4 +420,53 @@ TEST_F(PlayerDurabilityRepairTest, GuildRepairOneItemSavesBankDebitWithRepairedI
     }
 
     EXPECT_EQ(bankBatches, 1u);
+}
+
+// The client hides a weapon whose visible entry is negative.
+TEST_F(PlayerDurabilityRepairTest, BrokenWeaponIsHiddenUntilRepaired)
+{
+    ChestTemplate.Class = ITEM_CLASS_WEAPON;
+    ChestTemplate.SubClass = ITEM_SUBCLASS_WEAPON_SWORD;
+    ChestTemplate.InventoryType = INVTYPE_WEAPON;
+    Item* weapon = EquipNearlyBroken(EQUIPMENT_SLOT_MAINHAND);
+    ASSERT_NE(weapon, nullptr);
+    EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID), int32(TEST_REPAIR_ITEM_ENTRY));
+
+    Tester->DurabilityPointsLoss(weapon, 1);
+    ASSERT_TRUE(weapon->IsBroken());
+    EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID), -int32(TEST_REPAIR_ITEM_ENTRY));
+
+    Tester->DurabilityRepair(weapon->GetPos(), false, 1.0f, false);
+    EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID), int32(TEST_REPAIR_ITEM_ENTRY));
+}
+
+TEST_F(PlayerDurabilityRepairTest, BrokenArmorIsMarkedUntilRepaired)
+{
+    Item* chest = EquipNearlyBroken(EQUIPMENT_SLOT_CHEST);
+    ASSERT_NE(chest, nullptr);
+
+    Tester->DurabilityPointsLoss(chest, 1);
+    ASSERT_TRUE(chest->IsBroken());
+    EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_5_ENTRYID), -int32(TEST_REPAIR_ITEM_ENTRY));
+
+    Tester->DurabilityRepair(chest->GetPos(), false, 1.0f, false);
+    EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_5_ENTRYID), int32(TEST_REPAIR_ITEM_ENTRY));
+}
+
+// An item that is not stored yet reports the head slot, for example when a spell transforms a broken weapon.
+TEST_F(PlayerDurabilityRepairTest, BreakingUnstoredItemKeepsVisibleHelm)
+{
+    ChestTemplate.StatsCount = 1;
+    ChestTemplate.ItemStat[0] = { ITEM_MOD_STAMINA, 22 };
+    float const staminaBefore = Tester->GetFlatModifierValue(UNIT_MOD_STAT_STAMINA, BASE_VALUE);
+    Tester->SetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID, 12345);
+    Item* item = Item::CreateItem(TEST_REPAIR_ITEM_ENTRY, 1, Tester);
+    ASSERT_NE(item, nullptr);
+
+    Tester->DurabilityLoss(item, 1.0);
+    EXPECT_TRUE(item->IsBroken());
+    EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID), 12345);
+    EXPECT_FLOAT_EQ(Tester->GetFlatModifierValue(UNIT_MOD_STAT_STAMINA, BASE_VALUE), staminaBefore);
+
+    item->SetState(ITEM_REMOVED, Tester); // deletes the unsaved item
 }

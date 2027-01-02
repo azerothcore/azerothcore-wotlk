@@ -30,6 +30,7 @@ enum BattlefieldHook
     BATTLEFIELDHOOK_BEFORE_INVITE_PLAYER_TO_WAR,   // 4 - fires in InvitePlayerToWar before InvitedPlayers insert
     BATTLEFIELDHOOK_ON_WAR_END,                    // 5 - fires in EndBattle before OnBattleEnd(), while PlayersInWar is still populated
     BATTLEFIELDHOOK_ON_PLAYER_KILL,                // 6 - fires in HandleKill for every player-kills-player event
+    BATTLEFIELDHOOK_ON_WAR_START,                  // 7 - fires at end of StartBattle, after OnBattleStart()
     BATTLEFIELDHOOK_END
 };
 
@@ -91,8 +92,8 @@ public:
     virtual void OnBattlefieldBeforeInvitePlayerToWar(Battlefield* /*bf*/, Player* /*player*/) { }
 
     /**
-     * @brief Called in EndBattle() after OnBattleEnd() completes, before the timer is reset.
-     * All core PlayersInWar/InvitedPlayers structures have already been cleared.
+     * @brief Called in EndBattle() before OnBattleEnd(), while PlayersInWar and
+     * InvitedPlayers are still populated.
      * Modules that maintain their own per-war player tracking should use this hook
      * to perform end-of-war cleanup (e.g. restoring cross-faction disguises).
      *
@@ -111,6 +112,17 @@ public:
      * @param victim The player who was killed
      */
     virtual void OnBattlefieldPlayerKill(Battlefield* /*bf*/, Player* /*killer*/, Player* /*victim*/) { }
+
+    /**
+     * @brief Called at the end of StartBattle(), once the war is active and fully set up.
+     * Players have only been invited at this point, so PlayersInWar is still empty;
+     * use OnBattlefieldPlayerJoinWar to act on each player joining the war.
+     * Not called when a war is skipped (battlefield disabled or too many sessions),
+     * although OnBattlefieldWarEnd still is.
+     *
+     * @param bf The Battlefield instance
+     */
+    virtual void OnBattlefieldWarStart(Battlefield* /*bf*/) { }
 };
 
 #endif // SCRIPT_OBJECT_BATTLEFIELD_SCRIPT_H_

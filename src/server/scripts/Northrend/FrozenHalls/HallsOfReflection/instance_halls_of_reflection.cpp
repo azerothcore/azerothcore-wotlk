@@ -15,12 +15,13 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "halls_of_reflection.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Transport.h"
 #include "TransportMgr.h"
 #include "WorldStateDefines.h"
-#include "halls_of_reflection.h"
+#include "WorldStatePackets.h"
 #include <algorithm>
 #include <cstring>
 #include <iterator>
@@ -225,6 +226,12 @@ public:
         _outroTimer = 0;
         _outroStep = OUTRO_NONE;
         _gunshipGuid.Clear();
+    }
+
+    void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override
+    {
+        packet.Worldstates.emplace_back(WORLD_STATE_HALLS_OF_REFLECTION_WAVES_ENABLED, _waveNumber ? 1 : 0);
+        packet.Worldstates.emplace_back(WORLD_STATE_HALLS_OF_REFLECTION_WAVE_COUNT, _waveNumber);
     }
 
     bool IsEncounterInProgress() const override

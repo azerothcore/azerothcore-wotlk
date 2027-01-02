@@ -17,8 +17,10 @@
 
 #include "AchievementCriteriaScript.h"
 #include "CreatureScript.h"
+#include "GameEventMgr.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
@@ -56,6 +58,8 @@ enum Spells
     SPELL_CYCLONE_STRIKE                    = 56855,
     SPELL_LIGHTNING_BOLT                    = 56891,
     SPELL_THUNDERSHOCK                      = 56926,
+
+    SPELL_WEAR_CHRISTMAS_HAT                = 61400,
 };
 
 enum Events
@@ -174,6 +178,9 @@ struct boss_jedoga_shadowseeker : public BossAI
 
         _Reset();
         events.SetPhase(PHASE_NORMAL);
+
+        if (IsHolidayActive(HOLIDAY_FEAST_OF_WINTER_VEIL) && !me->HasAura(SPELL_WEAR_CHRISTMAS_HAT))
+            me->AddAura(SPELL_WEAR_CHRISTMAS_HAT, me);
 
         DespawnOOCSummons();
         std::list<TempSummon*> tempOOCSummons;

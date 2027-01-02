@@ -19,6 +19,11 @@
 #define __PLAYER_TAXI_H__
 
 #include "DBCStructure.h"
+#include "SharedDefines.h"
+#include <deque>
+#include <iosfwd>
+#include <string>
+#include <string_view>
 
 class ByteBuffer;
 
@@ -59,6 +64,7 @@ public:
     }
 
     void AppendTaximaskTo(ByteBuffer& data, bool all);
+    [[nodiscard]] TaxiMask const& GetTaxiMask() const { return m_taximask; }
 
     // Destinations
     bool LoadTaxiDestinationsFromString(std::string const& values, TeamId teamId);

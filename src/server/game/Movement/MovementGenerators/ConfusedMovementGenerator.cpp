@@ -18,6 +18,7 @@
 #include "ConfusedMovementGenerator.h"
 #include "Creature.h"
 #include "MapMgr.h"
+#include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "Player.h"
 #include "Transport.h"

@@ -19,10 +19,13 @@
 #define AZEROTHCORE_ITEM_H
 
 #include "Common.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "Object.h"
+#include <ctime>
+#include <string>
 
 class SpellInfo;
 class Bag;
@@ -317,6 +320,7 @@ public:
 
     // spell charges (signed but stored as unsigned)
     [[nodiscard]] int32 GetSpellCharges(uint8 index/*0..5*/ = 0) const { return GetInt32Value(ITEM_FIELD_SPELL_CHARGES + index); }
+    [[nodiscard]] int32 GetOnUseSpellCharges() const;
     void  SetSpellCharges(uint8 index/*0..5*/, int32 value) { SetInt32Value(ITEM_FIELD_SPELL_CHARGES + index, value); }
     [[nodiscard]] uint32 GetSellPrice() const; // what a vendor pays for one, before the repair cost
 

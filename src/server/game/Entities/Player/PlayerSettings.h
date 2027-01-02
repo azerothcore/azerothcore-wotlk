@@ -18,6 +18,11 @@
 #ifndef _PLAYER_SETTINGS_H
 #define _PLAYER_SETTINGS_H
 #include "DatabaseEnvFwd.h"
+#include "Define.h"
+#include "ObjectGuid.h"
+#include <map>
+#include <string>
+#include <vector>
 
 class Player;
 

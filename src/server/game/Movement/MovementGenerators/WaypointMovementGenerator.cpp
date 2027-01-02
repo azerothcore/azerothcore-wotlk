@@ -25,10 +25,12 @@
 #include "MoveSplineInit.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "SmartScriptMgr.h"
 #include "Spell.h"
 #include "Transport.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 inline G3D::Vector3 PositionToVector3(Position const& p) { return { p.GetPositionX(), p.GetPositionY(), p.GetPositionZ() }; }
 
@@ -65,7 +67,8 @@ void WaypointMovementGenerator<Creature>::DoInitialize(Creature* creature)
         {
             default:
             case PathSource::WAYPOINT_MGR:
-                i_path = sWaypointMgr->GetPath(_pathId);
+                _sharedPath = sWaypointMgr->GetSharedPath(_pathId);
+                i_path = _sharedPath.get();
                 break;
             case PathSource::SMART_WAYPOINT_MGR:
                 i_path = sSmartWaypointMgr->GetPath(_pathId);
@@ -712,7 +715,7 @@ void FlightPathMovementGenerator::DoFinalize(Player* player)
         player->StopMoving();
 
         // When the player reaches the last flight point, teleport to destination taxi node location
-        player->SetFallInformation(GameTime::GetGameTime().count(), player->GetPositionZ());
+        player->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), player->GetPositionZ());
     }
 
     player->RemovePlayerFlag(PLAYER_FLAGS_TAXI_BENCHMARK);
@@ -823,7 +826,7 @@ void FlightPathMovementGenerator::DoEventIfAny(Player* player, TaxiPathNodeEntry
     if (uint32 eventid = departure ? node->departureEventID : node->arrivalEventID)
     {
         LOG_DEBUG("maps.script", "Taxi {} event {} of node {} of path {} for player {}", departure ? "departure" : "arrival", eventid, node->index, node->path, player->GetName());
-        player->GetMap()->ScriptsStart(sEventScripts, eventid, player, player);
+        player->GetMap()->TriggerEvent(eventid, player, player);
     }
 }
 

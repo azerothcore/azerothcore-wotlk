@@ -18,8 +18,10 @@
 #include "Chat.h"
 #include "CommandScript.h"
 #include "Common.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "GitRevision.h"
+#include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
 #include "ModuleMgr.h"
@@ -33,6 +35,7 @@
 #include "UpdateTime.h"
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
+#include "WorldConfig.h"
 #include "WorldSessionMgr.h"
 #include <boost/version.hpp>
 #include <filesystem>

@@ -19,11 +19,16 @@
 #include "AreaTriggerScript.h"
 #include "CellImpl.h"
 #include "CombatAI.h"
+#include "Creature.h"
 #include "CreatureGroups.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "GameObjectScript.h"
-#include "GridNotifiersImpl.h"
+#include "GridNotifiers.h"
 #include "Log.h"
+#include "Map.h"
+#include "Object.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "PassiveAI.h"
 #include "Player.h"
@@ -32,6 +37,7 @@
 #include "SpellAuras.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
+#include "Unit.h"
 #include "Vehicle.h"
 #include "WaypointMgr.h"
 #include <list>
@@ -831,7 +837,7 @@ class spell_q12237_rescue_villager : public SpellScript
 
         if (result != SPELL_CAST_OK)
         {
-            Spell::SendCastResult(owner, GetSpellInfo(), 0, result, extension);
+            SetCustomCastResultMessage(extension);
             return result;
         }
 
@@ -876,7 +882,7 @@ class spell_q12237_drop_off_villager : public SpellScript
 
         if (result != SPELL_CAST_OK)
         {
-            Spell::SendCastResult(master, GetSpellInfo(), 0, result, extension);
+            SetCustomCastResultMessage(extension);
             return result;
         }
 

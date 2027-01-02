@@ -16,6 +16,8 @@
  */
 
 #include "DisableMgr.h"
+#include "DBCStores.h"
+#include "DatabaseEnv.h"
 #include "GameEventMgr.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvP.h"
@@ -26,6 +28,7 @@
 #include "Tokenize.h"
 #include "VMapMgr2.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 DisableMgr::DisableMap DisableMgr::m_DisableMap;
 
@@ -100,7 +103,7 @@ void DisableMgr::AddDisable(DisableType type, uint32 entry, uint8 flags, std::st
 {
     if (type >= MAX_DISABLE_TYPES)
     {
-        LOG_ERROR("disables", "AddDisable: Invalid type {} specified for entry {}, skipped.", type);
+        LOG_ERROR("disables", "AddDisable: Invalid type {} specified for entry {}, skipped.", type, entry);
         return;
     }
 

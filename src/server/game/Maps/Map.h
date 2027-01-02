@@ -19,8 +19,8 @@
 #define ACORE_MAP_H
 
 #include "Cell.h"
-#include "DBCStructure.h"
 #include "DataMap.h"
+#include "DBCStructure.h"
 #include "Define.h"
 #include "DynamicTree.h"
 #include "EventProcessor.h"
@@ -40,10 +40,15 @@
 #include "Timer.h"
 #include <array>
 #include <bitset>
+#include <boost/version.hpp>
+#if BOOST_VERSION >= 108100
+#include <boost/unordered/unordered_flat_map.hpp>
+#endif
 #include <list>
 #include <memory>
 #include <set>
 #include <shared_mutex>
+#include <unordered_map>
 
 class Unit;
 class WorldPacket;
@@ -169,6 +174,7 @@ class Map : public GridRefMgr<MapGridType>
 {
     friend class MapReference;
     friend class GridObjectLoader;
+    friend class Object;
     friend struct Cell;
 public:
     Map(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _parent = nullptr);
@@ -198,6 +204,11 @@ public:
     void MarkNearbyCellsOf(WorldObject* obj);
 
     virtual void Update(const uint32, const uint32, bool thread = true);
+    // False only when Update() with a zero t_diff would do nothing
+    [[nodiscard]] virtual bool HasPartialUpdateWork() const
+    {
+        return HavePlayers() || Events.HasEvents() || !i_objectsForDelayedVisibility.empty();
+    }
 
     [[nodiscard]] float GetVisibilityRange() const { return m_VisibleDistance; }
     void SetVisibilityRange(float range) { m_VisibleDistance = range; }
@@ -247,12 +258,17 @@ public:
     [[nodiscard]] float GetHeight(Position const& pos, bool checkVMap = true, float maxSearchDist = DEFAULT_HEIGHT_SEARCH) const { return GetHeight(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), checkVMap, maxSearchDist); }
     [[nodiscard]] float GetGridHeight(float x, float y) const;
     [[nodiscard]] float GetMinHeight(float x, float y) const;
+    [[nodiscard]] float GetMaxHeight(float x, float y) const;
+    [[nodiscard]] bool IsImpassable(float x, float y, float z) const;
+    // Moves the destination back to the last clear point before an impassable chunk, returns true if it was moved
+    bool StopBeforeImpassable(float startX, float startY, float startZ, float& destX, float& destY, float& destZ) const;
     Transport* GetTransportForPos(uint32 phase, float x, float y, float z, WorldObject* worldobject = nullptr);
 
     void GetFullTerrainStatusForPosition(uint32 phaseMask, float x, float y, float z, float collisionHeight, PositionFullTerrainStatus& data, Optional<uint8> reqLiquidType = {});
     LiquidData const GetLiquidData(uint32 phaseMask, float x, float y, float z, float collisionHeight, Optional<uint8> ReqLiquidType);
 
-    [[nodiscard]] bool GetAreaInfo(uint32 phaseMask, float x, float y, float z, uint32& mogpflags, int32& adtId, int32& rootId, int32& groupId) const;
+    [[nodiscard]] bool GetAreaInfo(uint32 phaseMask, float x, float y, float z, uint32& mogpflags,
+        int32& adtId, int32& rootId, int32& groupId, float* floorZ = nullptr) const;
     [[nodiscard]] uint32 GetAreaId(uint32 phaseMask, float x, float y, float z) const;
     [[nodiscard]] uint32 GetZoneId(uint32 phaseMask, float x, float y, float z) const;
     void GetZoneAndAreaId(uint32 phaseMask, uint32& zoneid, uint32& areaid, float x, float y, float z) const;
@@ -350,6 +366,10 @@ public:
     void ScriptsStart(std::map<uint32, std::multimap<uint32, ScriptInfo> > const& scripts, uint32 id, Object* source, Object* target);
     void ScriptCommandStart(ScriptInfo const& script, uint32 delay, Object* source, Object* target);
 
+    // Runs everything scripted for an event of a gameobject, a spell effect or a taxi path node.
+    // target is what the event happened to, invoker is what caused it. One of them can be nullptr, asserts if both are.
+    void TriggerEvent(uint32 eventId, WorldObject* invoker, WorldObject* target);
+
     CreatureGroupHolderType CreatureGroupHolder;
 
     void UpdateIteratorBack(Player* player);
@@ -367,6 +387,7 @@ public:
     Transport* GetTransport(ObjectGuid const& guid);
     DynamicObject* GetDynamicObject(ObjectGuid const& guid);
     Pet* GetPet(ObjectGuid const& guid);
+    [[nodiscard]] Player* GetPlayer(ObjectGuid const& guid) const;
 
     MapStoredObjectTypesContainer& GetObjectsStore() { return _objectsStore; }
 
@@ -507,7 +528,7 @@ public:
     void DeleteCorpseData();
     void AddCorpse(Corpse* corpse);
     void RemoveCorpse(Corpse* corpse);
-    Corpse* ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia = false);
+    Corpse* ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia = false, bool leaveBones = true);
     void RemoveOldCorpses();
 
     static void DeleteRespawnTimesInDB(uint16 mapId, uint32 instanceId);
@@ -596,6 +617,8 @@ public:
 
 private:
 
+    [[nodiscard]] uint32 ResolveAreaId(uint32 phaseMask, float x, float y, float z, VMAP::AreaAndLiquidData const& staticVmapData, GridTerrainData* gmap) const;
+
     template<class T> void InitializeObject(T* obj);
     void AddCreatureToMoveList(Creature* c);
     void RemoveCreatureFromMoveList(Creature* c);
@@ -681,6 +704,9 @@ private:
     void _AddObjectToUpdateList(WorldObject* obj);
     void _RemoveObjectFromUpdateList(WorldObject* obj);
 
+    void AddPlayerToStore(Player* player);
+    void RemovePlayerFromStore(Player* player);
+
     std::unordered_map<ObjectGuid::LowType /*dbGUID*/, time_t> _creatureRespawnTimes;
     std::unordered_set<ObjectGuid::LowType> _forcedCreatureRespawns;
     std::unordered_map<ObjectGuid::LowType /*dbGUID*/, time_t> _goRespawnTimes;
@@ -733,6 +759,13 @@ private:
 
     std::map<HighGuid, std::unique_ptr<ObjectGuidGeneratorBase>> _guidGenerators;
     MapStoredObjectTypesContainer _objectsStore;
+#if BOOST_VERSION >= 108100
+    using PlayersByGuidMap = boost::unordered_flat_map<ObjectGuid, Player*, std::hash<ObjectGuid>>;
+#else
+    using PlayersByGuidMap = std::unordered_map<ObjectGuid, Player*>;
+#endif
+    mutable std::shared_mutex _playersLock;
+    PlayersByGuidMap _playersByGuid;
     CreatureBySpawnIdContainer _creatureBySpawnIdStore;
     GameObjectBySpawnIdContainer _gameobjectBySpawnIdStore;
     std::unordered_map<uint32/*gridId*/, std::unordered_set<Corpse*>> _corpsesByGrid;

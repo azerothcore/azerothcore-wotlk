@@ -16,35 +16,41 @@
  */
 
 #include "AreaDefines.h"
+#include "BattlegroundMgr.h"
 #include "CellImpl.h"
 #include "Chat.h"
 #include "CombatAI.h"
+#include "Creature.h"
 #include "CreatureScript.h"
 #include "CreatureTextMgr.h"
 #include "DBCStores.h"
 #include "GameEventMgr.h"
+#include "GameObject.h"
 #include "GameTime.h"
+#include "GossipDef.h"
 #include "GridNotifiers.h"
+#include "Map.h"
+#include "Object.h"
+#include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "PassiveAI.h"
 #include "Pet.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
 #include "SmartAI.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
 #include "TaskScheduler.h"
+#include "Unit.h"
 #include "WaypointMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldState.h"
 #include "WorldStateDefines.h"
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 enum elderClearwater
 {
@@ -324,23 +330,39 @@ struct npc_training_dummy : NullCreatureAI
         if (!attacker || damageType == DOT)
             return;
 
-        _combatTimer[attacker->GetGUID()] = 5s;
+        RefreshCombatTimer(attacker);
+    }
 
-        // Pet attacks engage the owner via propagation without firing
-        // JustEnteredCombat here, so track the owner's timer too.
-        if (Unit* owner = attacker->GetCharmerOrOwner())
-            if (me->GetCombatManager().IsInCombatWith(owner))
-                _combatTimer[owner->GetGUID()] = 5s;
+    void SpellHit(Unit* caster, SpellInfo const* spellInfo) override
+    {
+        // Harmful spells without direct damage never reach the timer in DamageTaken
+        if (!caster || spellInfo->IsPositive())
+            return;
+
+        RefreshCombatTimer(caster);
     }
 
     void UpdateAI(uint32 diff) override
     {
         for (auto itr = _combatTimer.begin(); itr != _combatTimer.end();)
         {
-            itr->second -= Milliseconds(diff);
+            // The 5 seconds only start once the attacker stops channeling on the dummy
+            Unit* attacker = ObjectAccessor::GetUnit(*me, itr->first);
+            if (attacker && attacker->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT) == me->GetGUID())
+            {
+                itr->second = 5s;
+
+                // A pet's channel holds its owner too. Only update an existing timer: adding one could invalidate itr
+                if (Unit* owner = attacker->GetCharmerOrOwner())
+                    if (auto ownerItr = _combatTimer.find(owner->GetGUID()); ownerItr != _combatTimer.end())
+                        ownerItr->second = 5s;
+            }
+            else
+                itr->second -= Milliseconds(diff);
+
             if (itr->second <= 0s)
             {
-                // The attacker has not dealt any damage to the dummy for over 5 seconds. End combat.
+                // Nothing has refreshed the attacker's timer for 5 seconds. End combat.
                 auto const& pveRefs = me->GetCombatManager().GetPvECombatRefs();
                 auto it = pveRefs.find(itr->first);
                 if (it != pveRefs.end())
@@ -354,6 +376,17 @@ struct npc_training_dummy : NullCreatureAI
     }
 
 private:
+    void RefreshCombatTimer(Unit* attacker)
+    {
+        _combatTimer[attacker->GetGUID()] = 5s;
+
+        // Pet attacks engage the owner via propagation without firing
+        // JustEnteredCombat here, so track the owner's timer too.
+        if (Unit* owner = attacker->GetCharmerOrOwner())
+            if (me->GetCombatManager().IsInCombatWith(owner))
+                _combatTimer[owner->GetGUID()] = 5s;
+    }
+
     std::unordered_map<ObjectGuid, Milliseconds> _combatTimer;
 };
 
@@ -1919,6 +1952,7 @@ public:
                 break;
         }
 
+        sBattlegroundMgr->RemovePlayerFromAllQueues(player, PVP_QUEUE_REMOVAL_XP_GAIN);
         player->PlayerTalkClass->SendCloseGossip();
         return true;
     }

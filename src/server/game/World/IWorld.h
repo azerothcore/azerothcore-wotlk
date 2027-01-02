@@ -24,12 +24,13 @@
 #include "ObjectGuid.h"
 #include "Optional.h"
 #include "SharedDefines.h"
-#include "WorldConfig.h"
 #include <unordered_map>
 
 class WorldPacket;
 class WorldSession;
 class Player;
+
+enum ServerConfigs : uint32;
 
 /// Storage class for commands issued for delayed execution
 struct AC_GAME_API CliCommandHolder
@@ -106,8 +107,6 @@ public:
     [[nodiscard]] virtual Optional<PreviousSessionInfo> const& GetPreviousSessionInfo() const = 0;
     [[nodiscard]] virtual uint32 GetLifetimeMaxPlayerCount() const = 0;
     virtual void Update(uint32 diff) = 0;
-    virtual void setRate(ServerConfigs index, float value) = 0;
-    [[nodiscard]] virtual float getRate(ServerConfigs index) const = 0;
     virtual void setBoolConfig(ServerConfigs index, bool value) = 0;
     [[nodiscard]] virtual bool getBoolConfig(ServerConfigs index) const = 0;
     virtual void setFloatConfig(ServerConfigs index, float value) = 0;

@@ -24,6 +24,7 @@
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
@@ -86,7 +87,7 @@ bool ArenaSpectator::SpectatePlayer(ChatHandler* handler, Player* spectate)
         return true;
     }
 
-    if (player->IsBeingTeleported() || !player->IsInWorld())
+    if (player->GetMovementMgr().IsBeingTeleported() || !player->IsInWorld())
         errors.push_back("Can't use while being teleported.");
 
     if (!player->FindMap() || player->FindMap()->Instanceable())
@@ -181,7 +182,7 @@ bool ArenaSpectator::SpectatePlayer(ChatHandler* handler, Player* spectate)
     player->SetPendingSpectatorForBG(spectate->GetBattlegroundId());
     player->SetBattlegroundId(spectate->GetBattlegroundId(), spectate->GetBattlegroundTypeId(), PLAYER_MAX_BATTLEGROUND_QUEUES, false, false, TEAM_NEUTRAL);
     player->SetEntryPoint();
-    player->TeleportTo(spectate->GetMapId(), spectate->GetPositionX(), spectate->GetPositionY(), z, spectate->GetOrientation(), TELE_TO_GM_MODE);
+    player->GetMovementMgr().TeleportTo(spectate->GetMapId(), spectate->GetPositionX(), spectate->GetPositionY(), z, spectate->GetOrientation(), TELE_TO_GM_MODE);
 
     return true;
 }
@@ -200,7 +201,7 @@ bool ArenaSpectator::HandleSpectatorWatchCommand(ChatHandler* handler, std::stri
         return true;
 
     Player* spectate = ObjectAccessor::FindPlayerByName(name);
-    if (!spectate || !spectate->IsAlive() || spectate->IsSpectator() || spectate->GetGUID() == player->GetGUID() || !spectate->IsInWorld() || !spectate->FindMap() || spectate->IsBeingTeleported() || spectate->FindMap() != player->FindMap() || !bg->IsPlayerInBattleground(spectate->GetGUID()))
+    if (!spectate || !spectate->IsAlive() || spectate->IsSpectator() || spectate->GetGUID() == player->GetGUID() || !spectate->IsInWorld() || !spectate->FindMap() || spectate->GetMovementMgr().IsBeingTeleported() || spectate->FindMap() != player->FindMap() || !bg->IsPlayerInBattleground(spectate->GetGUID()))
         return true;
 
     if (WorldObject* o = player->GetViewpoint())

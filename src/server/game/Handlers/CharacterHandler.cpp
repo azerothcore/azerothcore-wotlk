@@ -15,10 +15,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "AccountFlags.h"
 #include "AccountMgr.h"
 #include "AreaDefines.h"
 #include "ArenaTeamMgr.h"
 #include "AuctionHouseMgr.h"
+#include "Bag.h"
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
 #include "CalendarMgr.h"
@@ -27,12 +29,17 @@
 #include "Chat.h"
 #include "Common.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
+#include "GameGraveyard.h"
 #include "GameTime.h"
 #include "GitRevision.h"
+#include "GossipDef.h"
 #include "Group.h"
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "InstanceSaveMgr.h"
+#include "Item.h"
+#include "ItemTemplate.h"
 #include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
@@ -44,6 +51,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "PlayerDump.h"
+#include "PlayerMovementMgr.h"
 #include "QueryHolder.h"
 #include "RaceMgr.h"
 #include "RBAC.h"
@@ -56,14 +64,21 @@
 #include "SpellAuras.h"
 #include "StringConvert.h"
 #include "TC9Sidecar.h"
+#include "TemporarySummon.h"
 #include "Tokenize.h"
+#include "Totem.h"
 #include "Transport.h"
+#include "Unit.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
+#include <array>
 #include <limits>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -396,6 +411,13 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
         }
     }
 
+    if (!Player::ValidateAppearance(createInfo->Race, createInfo->Class, createInfo->Gender,
+        createInfo->HairStyle, createInfo->HairColor, createInfo->Face, createInfo->FacialHair, createInfo->Skin, true))
+    {
+        SendCharCreate(CHAR_CREATE_FAILED);
+        return;
+    }
+
     // prevent character creating with invalid name
     if (!normalizePlayerName(createInfo->Name))
     {
@@ -536,6 +558,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
                 Field* field = result->Fetch();
                 uint8 accRace = field[1].Get<uint8>();
+                haveSameRace = (createInfo->Race == accRace);
 
                 if (checkDeathKnightReqs)
                 {
@@ -831,14 +854,14 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
             }
 
             uint8 limitA = 10, limitB = 10, limitC = 10; // pussywizard: this somehow froze (probably, ahh crash logs ...), and while (far) have never frozen in LogoutPlayer o_O maybe it's the combination of while(far); while(near);
-            while (sess->GetPlayer() && (sess->GetPlayer()->IsBeingTeleportedFar() || (sess->GetPlayer()->IsInWorld() && sess->GetPlayer()->IsBeingTeleportedNear())))
+            while (sess->GetPlayer() && (sess->GetPlayer()->GetMovementMgr().IsBeingTeleportedFar() || (sess->GetPlayer()->IsInWorld() && sess->GetPlayer()->GetMovementMgr().IsBeingTeleportedNear())))
             {
                 if (limitA == 0 || --limitA == 0)
                 {
                     LOG_INFO("misc", "HandlePlayerLoginOpcode A");
                     break;
                 }
-                while (sess->GetPlayer() && sess->GetPlayer()->IsBeingTeleportedFar())
+                while (sess->GetPlayer() && sess->GetPlayer()->GetMovementMgr().IsBeingTeleportedFar())
                 {
                     if (limitB == 0 || --limitB == 0)
                     {
@@ -847,7 +870,7 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
                     }
                     sess->HandleMoveWorldportAck();
                 }
-                while (sess->GetPlayer() && sess->GetPlayer()->IsInWorld() && sess->GetPlayer()->IsBeingTeleportedNear())
+                while (sess->GetPlayer() && sess->GetPlayer()->IsInWorld() && sess->GetPlayer()->GetMovementMgr().IsBeingTeleportedNear())
                 {
                     if (limitC == 0 || --limitC == 0)
                     {
@@ -865,14 +888,14 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
             }
 
             // The new client has no teleport to ack
-            p->SetNearTeleportAckOverdue(false);
+            p->GetMovementMgr().SetNearTeleportAckOverdue(false);
 
             sess->SetPlayer(nullptr);
             SetPlayer(p);
             p->SetSession(this);
             delete p->PlayerTalkClass;
             p->PlayerTalkClass = new PlayerMenu(p->GetSession());
-            HandlePlayerLoginToCharInWorld(p);
+            HandlePlayerLoginToCharInWorld(p, sess);
             return;
         }
     }
@@ -1001,9 +1024,11 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     {
         AreaTriggerTeleport const* at = sObjectMgr->GetGoBackTrigger(pCurrChar->GetMapId());
         if (at)
-            pCurrChar->TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, pCurrChar->GetOrientation());
+            pCurrChar->GetMovementMgr().TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, pCurrChar->GetOrientation());
+        else if (GraveyardStruct const* graveyard = pCurrChar->GetReleaseGraveyard(false)) // no exit trigger, e.g. The Eye of Eternity
+            pCurrChar->GetMovementMgr().TeleportTo(graveyard->Map, graveyard->x, graveyard->y, graveyard->z, pCurrChar->GetOrientation());
         else
-            pCurrChar->TeleportTo(pCurrChar->m_homebindMapId, pCurrChar->m_homebindX, pCurrChar->m_homebindY, pCurrChar->m_homebindZ, pCurrChar->GetOrientation());
+            pCurrChar->GetMovementMgr().TeleportTo(pCurrChar->m_homebindMapId, pCurrChar->m_homebindX, pCurrChar->m_homebindY, pCurrChar->m_homebindZ, pCurrChar->GetOrientation());
 
         // Probably a hackfix, but currently the best workaround to prevent character names showing as Unknown after teleport out from instances at login.
         pCurrChar->GetSession()->SendNameQueryOpcode(pCurrChar->GetGUID());
@@ -1058,6 +1083,9 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
 
     // Place character in world (and load zone) before some object loading
     pCurrChar->LoadCorpse(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_CORPSE_LOCATION));
+
+    int32 corpseReclaimDelay = pCurrChar->CalculateCorpseReclaimDelay(true);
+    pCurrChar->SendCorpseReclaimDelay(corpseReclaimDelay > 0 ? uint32(corpseReclaimDelay) : 0);
 
     // Set FFA PvP for non GM in non-rest mode
     if (sWorld->IsFFAPvPRealm() && !pCurrChar->IsGameMaster() && !pCurrChar->HasPlayerFlag(PLAYER_FLAGS_RESTING))
@@ -1235,10 +1263,42 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     METRIC_EVENT("player_events", "Login", pCurrChar->GetName());
 }
 
-void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
+void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSession* oldSession /*= nullptr*/)
 {
     ChatHandler chH = ChatHandler(this);
     m_playerLoading = true;
+
+    // Keep per-character account data and tutorial flags from the disconnected session
+    if (oldSession && oldSession != this)
+    {
+        for (uint32 i = 0; i < NUM_ACCOUNT_DATA_TYPES; ++i)
+        {
+            if (PER_CHARACTER_CACHE_MASK & (1 << i))
+            {
+                m_accountData[i] = oldSession->m_accountData[i];
+                _lastAccountDataUploadTime[i].reset();
+            }
+        }
+
+        bool tutorialsDiffer = false;
+        for (uint8 i = 0; i < MAX_ACCOUNT_TUTORIAL_VALUES; ++i)
+        {
+            if (m_Tutorials[i] != oldSession->m_Tutorials[i])
+            {
+                m_Tutorials[i] = oldSession->m_Tutorials[i];
+                tutorialsDiffer = true;
+            }
+        }
+
+        if (tutorialsDiffer)
+            SendTutorialsData();
+
+        if (oldSession->m_TutorialsChanged)
+        {
+            m_TutorialsChanged = true;
+            oldSession->m_TutorialsChanged = false;
+        }
+    }
 
     // Exit vehicle on reconnect - the client has fully reset so
     // the player can no longer control the vehicle. Without this
@@ -1250,10 +1310,16 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     // The attack goes on, but the client has forgotten its swing error
     pCurrChar->ResetSwingErrorMsg();
 
+    // The new client doesn't show the homebind timer: UpdateHomebindTime restarts and sends it
+    if (!pCurrChar->m_InstanceValid)
+        pCurrChar->m_HomebindTimer = 0;
+
     // The client starts in the normal phase, and the phase auras aren't loaded again
     if (pCurrChar->GetPhaseMask() != PHASEMASK_NORMAL)
         SendSetPhaseShift(pCurrChar->GetPhaseMask());
 
+    // The client can still have the raid difficulty of another character
+    pCurrChar->SetStoredRaidDifficulty(Difficulty(MAX_DIFFICULTY));
     pCurrChar->SendDungeonDifficulty(false);
 
     WorldPacket data(SMSG_LOGIN_VERIFY_WORLD, 20);
@@ -1282,19 +1348,34 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
         LOG_DEBUG("network.opcode", "WORLD: Sent server info");
     }
 
+    if (!sToCloud9Sidecar->ClusterModeEnabled())
+    {
+        if (Guild* guild = pCurrChar->GetGuild())
+            guild->SendLoginInfo(this, true);
+    }
+
     data.Initialize(SMSG_LEARNED_DANCE_MOVES, 4 + 4);
     data << uint32(0);
     data << uint32(0);
     SendPacket(&data);
 
+    // The client clears weapon and armor proficiencies on entering the world
+    if (uint32 weaponProficiency = pCurrChar->GetWeaponProficiency())
+        pCurrChar->SendProficiency(ITEM_CLASS_WEAPON, weaponProficiency);
+
+    if (uint32 armorProficiency = pCurrChar->GetArmorProficiency())
+        pCurrChar->SendProficiency(ITEM_CLASS_ARMOR, armorProficiency);
+
     // Xinef: fix possible problem with flag UNIT_FLAG_STUNNED added during logout
     if (pCurrChar->HasUnitState(UNIT_STATE_LOGOUT_TIMER))
     {
         pCurrChar->SetRooted(false, true, true);
-        pCurrChar->RemoveUnitFlag(UNIT_FLAG_STUNNED);
+
+        if (!pCurrChar->HasUnitState(UNIT_STATE_STUNNED))
+            pCurrChar->RemoveUnitFlag(UNIT_FLAG_STUNNED);
     }
 
-    if (pCurrChar->GetPendingFlightChange() <= pCurrChar->GetMapChangeOrderCounter())
+    if (pCurrChar->GetMovementMgr().GetPendingFlightChange() <= pCurrChar->GetMovementMgr().GetMapChangeOrderCounter())
     {
         if (!pCurrChar->HasIncreaseMountedFlightSpeedAura() && !pCurrChar->HasFlyAura())
             pCurrChar->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_CAN_FLY);
@@ -1302,17 +1383,38 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
 
     pCurrChar->SendInitialPacketsBeforeAddToMap();
 
+    // The player gets a fresh list of all objects on the next visibility update. Cleared before SendInitSelf, which
+    // would create a totem on a transport too early
+    pCurrChar->GetObjectVisibilityContainer().CleanVisibilityReferences();
+
     // necessary actions from AddPlayerToMap:
     pCurrChar->GetMap()->SendInitTransports(pCurrChar);
     pCurrChar->GetMap()->SendInitSelf(pCurrChar);
 
-    // If we are logging into an existing player, simply clear visibility references
-    // so player will receive a fresh list of new objects on the next vis update.
-    pCurrChar->GetObjectVisibilityContainer().CleanVisibilityReferences();
+    // The client empties its totem slots when it enters the world, and it needs SMSG_TOTEM_CREATED before the totem
+    for (uint8 slot = SUMMON_SLOT_TOTEM_FIRE; slot < MAX_TOTEM_SLOT; ++slot)
+    {
+        if (!pCurrChar->m_SummonSlot[slot])
+            continue;
+
+        Creature* summon = pCurrChar->GetMap()->GetCreature(pCurrChar->m_SummonSlot[slot]);
+        if (!summon || !summon->IsAlive() || !summon->IsSummon())
+            continue;
+
+        TempSummon* tempSummon = summon->ToTempSummon();
+        uint32 const duration = tempSummon->IsTotem()
+            ? tempSummon->ToTotem()->GetTotemDuration()
+            : tempSummon->GetTimer();
+        if (duration)
+            tempSummon->SendTotemCreated(pCurrChar, duration);
+    }
+
     pCurrChar->UpdateObjectVisibility(false);
 
     pCurrChar->CleanupChannels();
     pCurrChar->SendInitialPacketsAfterAddToMap();
+    int32 corpseReclaimDelay = pCurrChar->CalculateCorpseReclaimDelay(true);
+    pCurrChar->SendCorpseReclaimDelay(corpseReclaimDelay > 0 ? uint32(corpseReclaimDelay) : 0);
     sBattlefieldMgr->SendQueueStatusOnLogin(pCurrChar);
     uint32 currZone, currArea;
     pCurrChar->GetZoneAndAreaId(currZone, currArea);
@@ -1374,8 +1476,17 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     pCurrChar->ContinueTaxiFlight();
 
     // send pet data, action bar, talents, etc.
-    pCurrChar->PetSpellInitialize();
+    if (!pCurrChar->GetCharm())
+        pCurrChar->PetSpellInitialize();
+
     pCurrChar->SendTalentsInfoData(true);
+
+    if (pCurrChar->GetComboPoints() > 0)
+        pCurrChar->SendComboPoints();
+
+    if (Pet* pet = pCurrChar->GetPet())
+        if (pet->GetComboPoints() > 0)
+            pet->SendComboPoints();
 
     // show time before shutdown if shutdown planned.
     if (sWorld->IsShuttingDown())
@@ -1501,13 +1612,12 @@ void WorldSession::HandleCharRenameOpcode(WorldPacket& recvData)
         }
     }
 
-    // Ensure that the character belongs to the current account, that rename at login is enabled
-    // and that there is no character with the desired new name
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_FREE_NAME);
+    // Load the character for this account and check whether the desired new name is already taken
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_RENAME_INFO);
 
-    stmt->SetData(0, renameInfo->Guid.GetCounter());
-    stmt->SetData(1, GetAccountId());
-    stmt->SetData(2, renameInfo->Name);
+    stmt->SetData(0, renameInfo->Name);
+    stmt->SetData(1, renameInfo->Guid.GetCounter());
+    stmt->SetData(2, GetAccountId());
 
     _queryProcessor.AddCallback(CharacterDatabase.AsyncQuery(stmt)
         .WithPreparedCallback(std::bind(&WorldSession::HandleCharRenameCallBack, this, renameInfo, std::placeholders::_1)));
@@ -1542,6 +1652,12 @@ void WorldSession::HandleCharRenameCallBack(std::shared_ptr<CharacterRenameInfo>
         return;
     }
 
+    if (fields[3].Get<uint64>())
+    {
+        SendCharRename(CHAR_CREATE_NAME_IN_USE, renameInfo.get());
+        return;
+    }
+
     atLoginFlags &= ~AT_LOGIN_RENAME;
 
     // Update name and at_login flag in the db
@@ -1569,10 +1685,6 @@ void WorldSession::HandleCharRenameCallBack(std::shared_ptr<CharacterRenameInfo>
 
 void WorldSession::HandleSetPlayerDeclinedNames(WorldPacket& recvData)
 {
-    // pussywizard:
-    if (!sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED))
-        return;
-
     if (PlayerLoading() || GetPlayer())
     {
         recvData.rfinish();
@@ -1583,10 +1695,19 @@ void WorldSession::HandleSetPlayerDeclinedNames(WorldPacket& recvData)
     ObjectGuid guid;
     recvData >> guid;
 
+    // The client asks again until the names are accepted, so accept them without saving them
+    if (!sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED))
+    {
+        recvData.rfinish();
+        SendSetPlayerDeclinedNamesResult(DECLINED_NAMES_RESULT_SUCCESS, guid);
+        return;
+    }
+
     // not accept declined names for unsupported languages
     std::string name;
-    if (!sCharacterCache->GetCharacterNameByGuid(guid, name))
+    if (!IsLegitCharacterForAccount(guid) || !sCharacterCache->GetCharacterNameByGuid(guid, name))
     {
+        recvData.rfinish();
         SendSetPlayerDeclinedNamesResult(DECLINED_NAMES_RESULT_ERROR, guid);
         return;
     }
@@ -1675,6 +1796,13 @@ void WorldSession::HandleAlterAppearance(WorldPacket& recvData)
     if (bs_skinColor && (bs_skinColor->type != 3 || bs_skinColor->race != _player->getRace() || bs_skinColor->gender != _player->getGender()))
         return;
 
+    uint8 const skinColor = bs_skinColor ? bs_skinColor->hair_id
+        : _player->GetByteValue(PLAYER_BYTES, PLAYER_BYTES_OFFSET_SKIN_ID);
+    if (Color > std::numeric_limits<uint8>::max() || !Player::ValidateAppearance(_player->getRace(),
+        _player->getClass(), _player->getGender(), bs_hair->hair_id, Color,
+        _player->GetByteValue(PLAYER_BYTES, PLAYER_BYTES_OFFSET_FACE_ID), bs_facialHair->hair_id, skinColor))
+        return;
+
     GameObject* go = _player->FindNearestGameObjectOfType(GAMEOBJECT_TYPE_BARBER_CHAIR, 5.0f);
     if (!go)
     {
@@ -1721,8 +1849,6 @@ void WorldSession::HandleAlterAppearance(WorldPacket& recvData)
         _player->SetByteValue(PLAYER_BYTES, 0, uint8(bs_skinColor->hair_id));
 
     _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_VISIT_BARBER_SHOP, 1);
-
-    _player->SetStandState(0);                              // stand up
 }
 
 void WorldSession::HandleRemoveGlyph(WorldPacket& recvData)
@@ -1830,6 +1956,14 @@ void WorldSession::HandleCharCustomizeCallback(std::shared_ptr<CharacterCustomiz
     // get the players old (at this moment current) race
     CharacterCacheEntry const* playerData = sCharacterCache->GetCharacterCacheByGuid(customizeInfo->Guid);
     if (!playerData)
+    {
+        SendCharCustomize(CHAR_CREATE_ERROR, customizeInfo.get());
+        return;
+    }
+
+    if (!Player::ValidateAppearance(playerData->Race, playerData->Class, customizeInfo->Gender,
+        customizeInfo->HairStyle, customizeInfo->HairColor, customizeInfo->Face, customizeInfo->FacialHair,
+        customizeInfo->Skin))
     {
         SendCharCustomize(CHAR_CREATE_ERROR, customizeInfo.get());
         return;
@@ -1999,109 +2133,203 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
 {
     LOG_DEBUG("network", "CMSG_EQUIPMENT_SET_USE");
 
-    std::vector<std::unique_ptr<SavedItem>> savedItems;
-    uint8 errorId = 0;
+    std::array<ObjectGuid, EQUIPMENT_SLOT_END> itemGuids;
     for (uint32 i = 0; i < EQUIPMENT_SLOT_END; ++i)
     {
-        ObjectGuid itemGuid;
-        recvData >> itemGuid.ReadAsPacked();
+        recvData >> itemGuids[i].ReadAsPacked();
 
-        uint8 srcbag, srcslot;
+        uint8 srcbag = 0;
+        uint8 srcslot = 0;
         recvData >> srcbag >> srcslot;
 
-        LOG_DEBUG("entities.player.items", "Item {}: srcbag {}, srcslot {}", itemGuid.ToString(), srcbag, srcslot);
+        LOG_DEBUG("entities.player.items", "Item {}: srcbag {}, srcslot {}", itemGuids[i].ToString(), srcbag, srcslot);
+    }
 
-        // check if item slot is set to "ignored" (raw value == 1), must not be unequipped then
-        if (itemGuid.GetRawValue() == 1)
-            continue;
+    struct UnequippedSlot
+    {
+        ObjectGuid itemGuid;
+        uint16 dstpos = 0;
+    };
 
-        // Only equip weapons in combat
-        if (_player->IsInCombat() && i != EQUIPMENT_SLOT_MAINHAND && i != EQUIPMENT_SLOT_OFFHAND &&
-            i != EQUIPMENT_SLOT_RANGED)
+    std::vector<UnequippedSlot> savedItems;
+    std::vector<uint32> slots(EQUIPMENT_SLOT_END);
+    for (uint32 i = 0; i < EQUIPMENT_SLOT_END; ++i)
+        slots[i] = i;
+
+    // Only weapon slots can be changed in combat
+    auto isBlockedInCombat = [this](uint32 slot)
+    {
+        return _player->IsInCombat() && slot != EQUIPMENT_SLOT_MAINHAND && slot != EQUIPMENT_SLOT_OFFHAND &&
+            slot != EQUIPMENT_SLOT_RANGED;
+    };
+
+    auto rollbackSaved = [&]()
+    {
+        for (auto it = savedItems.rbegin(); it != savedItems.rend(); ++it)
+            if (Item* saved = _player->GetItemByGuid(it->itemGuid))
+                _player->SwapItem(saved->GetPos(), it->dstpos);
+    };
+
+    uint8 errorId = 0;
+    // A slot that has to wait for another slot of the set is tried again, as long as the others make progress
+    bool allowDefer = true;
+
+    while (!slots.empty())
+    {
+        std::vector<uint32> left;
+
+        for (uint32 i : slots)
         {
-            Item* uItem = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
-            if ((uItem ? uItem->GetGUID() : ObjectGuid::Empty) != itemGuid)
-                errorId = 1;
+            ObjectGuid const itemGuid = itemGuids[i];
 
-            continue;
-        }
-
-        Item* item = nullptr;
-        if (itemGuid)
-        {
-            item = _player->GetItemByGuid(itemGuid);
-            // the client leaves bank items out unless the bank is open
-            if (!item || (_player->IsBankPos(item->GetPos()) && !CanUseBank()))
-            {
-                errorId = 1;
+            // Raw GUID 1 means the slot is ignored by the set
+            if (itemGuid.GetRawValue() == 1)
                 continue;
-            }
-        }
 
-        uint16 dstpos = i | (INVENTORY_SLOT_BAG_0 << 8);
+            if (isBlockedInCombat(i))
+                continue;
 
-        if (item && item->GetPos() == dstpos)
-            continue;
-
-        InventoryResult msg;
-        Item* uItem = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
-        if (uItem)
-        {
-            if (uItem->IsEquipped())
+            Item* item = nullptr;
+            if (itemGuid)
             {
-                msg = _player->CanUnequipItem(dstpos, true);
-                if (msg != EQUIP_ERR_OK)
+                item = _player->GetItemByGuid(itemGuid);
+                // The client leaves bank items out unless the bank is open
+                if (!item || (_player->IsBankPos(item->GetPos()) && !CanUseBank()))
                 {
-                    _player->SendEquipError(msg, uItem, nullptr);
                     errorId = 1;
                     continue;
                 }
             }
 
-            if (!item)
+            uint16 const dstpos = i | (INVENTORY_SLOT_BAG_0 << 8);
+            if (item && item->GetPos() == dstpos)
+                continue;
+
+            InventoryResult msg;
+            Item* uItem = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
+            bool specialtyBagMismatch = false;
+            if (uItem && item && !item->IsEquipped())
             {
-                ItemPosCountVec sDest;
-                msg = _player->CanStoreItem(NULL_BAG, NULL_SLOT, sDest, uItem, false);
-                if (msg == EQUIP_ERR_OK)
+                uint8 const srcbag = item->GetBagSlot();
+                Bag* srcBagObj = (srcbag != INVENTORY_SLOT_BAG_0) ? _player->GetBagByPos(srcbag) : nullptr;
+                specialtyBagMismatch = srcBagObj && srcBagObj->GetTemplate() && uItem->GetTemplate() &&
+                    !ItemCanGoIntoBag(uItem->GetTemplate(), srcBagObj->GetTemplate());
+            }
+
+            if (uItem)
+            {
+                if ((!item || specialtyBagMismatch) && allowDefer)
                 {
-                    savedItems.emplace_back(std::make_unique<SavedItem>(uItem, dstpos));
-                    _player->RemoveItem(INVENTORY_SLOT_BAG_0, i, true);
-                    _player->StoreItem(sDest, uItem, true);
+                    bool wantedElsewhere = false;
+                    for (uint32 j = 0; j < EQUIPMENT_SLOT_END; ++j)
+                    {
+                        if (j == i || itemGuids[j] != uItem->GetGUID() || isBlockedInCombat(j))
+                            continue;
+
+                        // Waiting only helps when the item in that slot can take this one's place
+                        Item const* other = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, j);
+                        wantedElsewhere = !other || _player->FindEquipSlot(other->GetTemplate(), i, true) != NULL_SLOT;
+                        break;
+                    }
+
+                    if (wantedElsewhere)
+                    {
+                        left.push_back(i);
+                        continue;
+                    }
+                }
+
+                if (uItem->IsEquipped())
+                {
+                    msg = _player->CanUnequipItem(dstpos, true);
+                    if (msg != EQUIP_ERR_OK)
+                    {
+                        _player->SendEquipError(msg, uItem, nullptr);
+                        errorId = 1;
+                        continue;
+                    }
+                }
+
+                if (!item)
+                {
+                    ItemPosCountVec sDest;
+                    msg = _player->CanStoreItem(NULL_BAG, NULL_SLOT, sDest, uItem, false);
+                    if (msg == EQUIP_ERR_OK)
+                    {
+                        ObjectGuid const uGuid = uItem->GetGUID();
+                        _player->RemoveItem(INVENTORY_SLOT_BAG_0, i, true);
+                        // StoreItem deletes uItem on a stack merge; only record it when it stayed its own item
+                        if (_player->StoreItem(sDest, uItem, true) == uItem)
+                            savedItems.push_back({ uGuid, dstpos });
+
+                        _player->UpdateTitansGrip();
+                    }
+                    else
+                    {
+                        errorId = 4;
+                        rollbackSaved();
+                        left.clear();
+                        break;
+                    }
+
+                    continue;
+                }
+            }
+
+            if (item)
+            {
+                if (!item->IsEquipped())
+                {
+                    uint16 candidatePos = 0;
+                    uint32 limitCategory = 0;
+                    msg = _player->CanEquipItem(static_cast<uint8>(i), candidatePos, item, true, true, &limitCategory);
+                    if (msg != EQUIP_ERR_OK)
+                    {
+                        bool const deferrable = msg == EQUIP_ERR_ITEM_UNIQUE_EQUIPABLE ||
+                            msg == EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED ||
+                            msg == EQUIP_ERR_CANT_EQUIP_WITH_TWOHANDED ||
+                            (i == EQUIPMENT_SLOT_OFFHAND && msg == EQUIP_ERR_ITEM_CANT_BE_EQUIPPED);
+                        if (allowDefer && deferrable)
+                        {
+                            left.push_back(i);
+                            continue;
+                        }
+
+                        _player->SendEquipError(msg, item, nullptr, 0, limitCategory);
+                        errorId = 1;
+                        continue;
+                    }
+                }
+
+                if (specialtyBagMismatch)
+                {
+                    msg = SwapEquipItem(item, dstpos, true);
+                    if (msg == EQUIP_ERR_INVENTORY_FULL)
+                    {
+                        errorId = 4;
+                        rollbackSaved();
+                        left.clear();
+                        break;
+                    }
+
+                    if (msg != EQUIP_ERR_OK)
+                        errorId = 1;
                 }
                 else
-                {
-                    errorId = 4;
-                    for (uint8_t j = 0; j < savedItems.size(); ++j)
-                    {
-                        _player->SwapItem(savedItems[j].get()->item->GetPos(), savedItems[j].get()->dstpos);
-                    }
-                    break;
-                }
-
-                continue;
+                    _player->SwapItem(item->GetPos(), dstpos);
             }
         }
 
-        if (item)
-        {
-            if (!item->IsEquipped())
-            {
-                uint16 _candidatePos;
-                uint32 limitCategory = 0;
-                msg = _player->CanEquipItem(NULL_SLOT, _candidatePos, item, true, true, &limitCategory);
-                if (msg != EQUIP_ERR_OK)
-                {
-                    _player->SendEquipError(msg, item, nullptr, 0, limitCategory);
-                    errorId = 1;
-                    continue;
-                }
-            }
+        allowDefer = left.size() < slots.size();
+        slots = std::move(left);
+    }
 
-            _player->SwapItem(item->GetPos(), dstpos);
-            Item* equipped = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
-            if (!equipped || equipped->GetGUID() != itemGuid)
-                errorId = 1;
-        }
+    // A later slot can take an item off again, for example a two-handed weapon the shield
+    for (uint32 i = 0; i < EQUIPMENT_SLOT_END && !errorId; ++i)
+    {
+        Item const* equipped = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
+        if (itemGuids[i].GetRawValue() != 1 && (equipped ? equipped->GetGUID() : ObjectGuid::Empty) != itemGuids[i])
+            errorId = 1;
     }
 
     WorldPacket data(SMSG_EQUIPMENT_SET_USE_RESULT, 1);
@@ -2261,6 +2489,14 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
 
     if (!sObjectMgr->GetPlayerInfo(factionChangeInfo->Race, playerClass))
     {
+        SendCharFactionChange(CHAR_CREATE_RESTRICTED_RACECLASS, factionChangeInfo.get());
+        return;
+    }
+
+    if (!Player::ValidateAppearance(factionChangeInfo->Race, playerClass, factionChangeInfo->Gender,
+        factionChangeInfo->HairStyle, factionChangeInfo->HairColor, factionChangeInfo->Face,
+        factionChangeInfo->FacialHair, factionChangeInfo->Skin))
+    {
         SendCharFactionChange(CHAR_CREATE_ERROR, factionChangeInfo.get());
         return;
     }
@@ -2332,6 +2568,12 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
     if (factionChangeInfo->FactionChange == (Player::TeamIdForRace(oldRace) == newTeam))
     {
         SendCharFactionChange(factionChangeInfo->FactionChange ? CHAR_CREATE_CHARACTER_SWAP_FACTION : CHAR_CREATE_CHARACTER_RACE_ONLY, factionChangeInfo.get());
+        return;
+    }
+
+    if (factionChangeInfo->Race == oldRace)
+    {
+        SendCharFactionChange(CHAR_CREATE_CHARACTER_CHOOSE_RACE, factionChangeInfo.get());
         return;
     }
 
@@ -2911,10 +3153,10 @@ void WorldSession::SendCharFactionChange(ResponseCodes result, CharacterFactionC
         data << factionChangeInfo->Name;
         data << uint8(factionChangeInfo->Gender);
         data << uint8(factionChangeInfo->Skin);
-        data << uint8(factionChangeInfo->Face);
-        data << uint8(factionChangeInfo->HairStyle);
         data << uint8(factionChangeInfo->HairColor);
+        data << uint8(factionChangeInfo->HairStyle);
         data << uint8(factionChangeInfo->FacialHair);
+        data << uint8(factionChangeInfo->Face);
         data << uint8(factionChangeInfo->Race);
     }
     SendPacket(&data);
@@ -2933,10 +3175,10 @@ void WorldSession::SendCharCustomize(ResponseCodes result, CharacterCustomizeInf
         data << customizeInfo->Name;
         data << uint8(customizeInfo->Gender);
         data << uint8(customizeInfo->Skin);
-        data << uint8(customizeInfo->Face);
-        data << uint8(customizeInfo->HairStyle);
         data << uint8(customizeInfo->HairColor);
+        data << uint8(customizeInfo->HairStyle);
         data << uint8(customizeInfo->FacialHair);
+        data << uint8(customizeInfo->Face);
     }
     SendPacket(&data);
 }

@@ -18,10 +18,13 @@
 #ifndef AZEROTHCORE_CORPSE_H
 #define AZEROTHCORE_CORPSE_H
 
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "GridDefines.h"
 #include "LootMgr.h"
 #include "Object.h"
+#include "ObjectGuid.h"
+#include <ctime>
 
 enum CorpseType
 {
@@ -77,7 +80,7 @@ public:
     void SetCellCoord(CellCoord const& cellCoord) { _cellCoord = cellCoord; }
 
     Loot loot;                                          // remove insignia ONLY at BG
-    Player* lootRecipient;
+    ObjectGuid lootRecipient;
 
     [[nodiscard]] bool IsExpired(time_t t) const;
 

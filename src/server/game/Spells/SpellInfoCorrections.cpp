@@ -929,13 +929,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_ADD_PCT_MODIFIER;
     });
 
-    ApplySpellFix({ 45297, 45284 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->CategoryRecoveryTime = 0;
-        spellInfo->RecoveryTime = 0;
-        spellInfo->AttributesEx6 |= SPELL_ATTR6_IGNORE_CASTER_DAMAGE_MODIFIERS;
-    });
-
     // Improved Earth Shield
     ApplySpellFix({ 51560, 51561 }, [](SpellInfo* spellInfo)
     {
@@ -5247,6 +5240,20 @@ void SpellMgr::LoadSpellInfoCorrections()
     ApplySpellFix({ 54238 }, [](SpellInfo* spellInfo)
     {
         spellInfo->AuraInterruptFlags |= AURA_INTERRUPT_FLAG_CHANGE_MAP;
+    });
+
+    // Create Healthstone (Soulwell)
+    // Cast by the Soulwell, which can't detect invisible players (e.g. during arena preparation)
+    ApplySpellFix({
+        34130,  // Create Master Healthstone
+        34149,  // Create Master Healthstone (Improved Healthstone rank 1)
+        34150,  // Create Master Healthstone (Improved Healthstone rank 2)
+        58890,  // Create Fel Healthstone
+        58896,  // Create Fel Healthstone (Improved Healthstone rank 1)
+        58898   // Create Fel Healthstone (Improved Healthstone rank 2)
+        }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AttributesEx6 |= SPELL_ATTR6_IGNORE_PHASE_SHIFT;
     });
 
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)

@@ -33,6 +33,7 @@
 #include "Language.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "M2Stores.h"
 #include "MapMgr.h"
 #include "ObjectAccessor.h"
@@ -44,6 +45,7 @@
 #include "SpellHistory.h"
 #include "Transport.h"
 #include "Warden.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <fstream>
 #include <map>
@@ -840,7 +842,7 @@ public:
         player->GetSpellHistory()->AddCooldown(spell_id, *item_id, std::chrono::milliseconds(end_time));
 
         WorldPacket data;
-        player->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_NONE, spell_id, end_time);
+        player->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_INCLUDE_EVENT_COOLDOWNS, spell_id, end_time);
         player->SendDirectMessage(&data);
 
         return true;
@@ -967,19 +969,20 @@ public:
 
         // _multiSchoolModifiers
         {
-            auto& mods = mgr._multiSchoolModifiers;
-            handler->PSendSysMessage(" - Multi-school threat modifiers ({} entries):", mods.size());
-            for (auto const& pair : mods)
-                handler->PSendSysMessage(" |-- Mask 0x{:x}: {:.2f}%", uint32(pair.first), pair.second * 100.0f);
+            auto const& mods = mgr._multiSchoolModifiers;
+            handler->PSendSysMessage(" - Multi-school threat modifiers ({} entries):", mods ? mods->size() : 0);
+            if (mods)
+                for (auto const& pair : *mods)
+                    handler->PSendSysMessage(" |-- Mask 0x{:x}: {:.2f}%", uint32(pair.first), pair.second * 100.0f);
         }
 
-        // _redirectInfo
+        // _redirectState->Info
         {
-            auto const& redirectInfo = mgr._redirectInfo;
-            if (redirectInfo.empty())
+            if (!mgr._redirectState || mgr._redirectState->Info.empty())
                 handler->SendSysMessage(" - No redirects being applied");
             else
             {
+                auto const& redirectInfo = mgr._redirectState->Info;
                 handler->PSendSysMessage(" - {:02} redirects being applied:", redirectInfo.size());
                 for (auto const& pair : redirectInfo)
                 {
@@ -989,13 +992,13 @@ public:
             }
         }
 
-        // _redirectRegistry
+        // _redirectState->Registry
         {
-            auto const& redirectRegistry = mgr._redirectRegistry;
-            if (redirectRegistry.empty())
+            if (!mgr._redirectState || mgr._redirectState->Registry.empty())
                 handler->SendSysMessage(" - No redirects are registered");
             else
             {
+                auto const& redirectRegistry = mgr._redirectState->Registry;
                 handler->PSendSysMessage(" - {:02} spells may have redirects registered", redirectRegistry.size());
                 for (auto const& outerPair : redirectRegistry)
                 {
@@ -1055,8 +1058,8 @@ public:
                 else if (ref->IsSuppressed())
                     stateStr = "[suppressed] ";
 
-                handler->PSendSysMessage("   {}.   {}{}   ({})  - threat {}", ++count, stateStr,
-                    owner->GetName(), owner->GetGUID().ToString(), ref->GetThreat());
+                handler->PSendSysMessage("   {}.   {}{}   ({}, SpawnID {})  - threat {}", ++count, stateStr,
+                    owner->GetName(), owner->GetGUID().ToString(), owner->GetSpawnId(), ref->GetThreat());
             }
             else
             {
@@ -1069,16 +1072,18 @@ public:
         // Also show combat refs that may not appear in the threat list
         // (e.g. creatures without threat lists like triggers/environmental hazards)
         handler->PSendSysMessage("Combat refs (InCombat: {} | HasCombat: {})", target->IsInCombat(), target->GetCombatManager().HasCombat());
+        // Pets store their runtime GUID as spawn ID, so print 0 for them
         for (auto const& ref : target->GetCombatManager().GetPvECombatRefs())
         {
             Unit* unit = ref.second->GetOther(target);
-            handler->PSendSysMessage("   [PvE] {} ({}) Entry: {}", unit->GetName(), unit->GetGUID().ToString(),
-                unit->IsCreature() ? unit->ToCreature()->GetEntry() : 0);
+            handler->PSendSysMessage("   [PvE] {} ({}, SpawnID {}) Entry: {}", unit->GetName(), unit->GetGUID().ToString(),
+                unit->IsCreature() && !unit->IsPet() ? unit->ToCreature()->GetSpawnId() : 0, unit->IsCreature() ? unit->ToCreature()->GetEntry() : 0);
         }
         for (auto const& ref : target->GetCombatManager().GetPvPCombatRefs())
         {
             Unit* unit = ref.second->GetOther(target);
-            handler->PSendSysMessage("   [PvP] {} ({})", unit->GetName(), unit->GetGUID().ToString());
+            handler->PSendSysMessage("   [PvP] {} ({}, SpawnID {})", unit->GetName(), unit->GetGUID().ToString(),
+                unit->IsCreature() && !unit->IsPet() ? unit->ToCreature()->GetSpawnId() : 0);
         }
 
         return true;

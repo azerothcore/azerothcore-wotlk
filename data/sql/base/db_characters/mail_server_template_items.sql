@@ -29,7 +29,7 @@ CREATE TABLE `mail_server_template_items` (
   PRIMARY KEY (`id`),
   KEY `fk_mail_template` (`templateID`),
   CONSTRAINT `fk_mail_template` FOREIGN KEY (`templateID`) REFERENCES `mail_server_template` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=11 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -38,6 +38,17 @@ CREATE TABLE `mail_server_template_items` (
 
 LOCK TABLES `mail_server_template_items` WRITE;
 /*!40000 ALTER TABLE `mail_server_template_items` DISABLE KEYS */;
+INSERT INTO `mail_server_template_items` VALUES
+(1,14646,'Alliance',14646,1),
+(2,14647,'Alliance',14647,1),
+(3,14648,'Alliance',14648,1),
+(4,14649,'Horde',14649,1),
+(5,14650,'Horde',14650,1),
+(6,14651,'Horde',14651,1),
+(7,20938,'Horde',20938,1),
+(8,22888,'Alliance',22888,1),
+(9,39713,'Alliance',39713,1),
+(10,39713,'Horde',39713,1);
 /*!40000 ALTER TABLE `mail_server_template_items` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -49,4 +60,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:41:15
+-- Dump completed on 2026-12-27  1:39:37

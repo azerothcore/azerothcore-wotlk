@@ -18,14 +18,24 @@
 #ifndef ACORE_SPELLAURAEFFECTS_H
 #define ACORE_SPELLAURAEFFECTS_H
 
+#include "Define.h"
+#include "Duration.h"
+#include "ObjectGuid.h"
+#include "SharedDefines.h"
+#include "SpellAuraDefines.h"
+#include "SpellAuras.h"
+#include "SpellInfo.h"
+#include "Unit.h"
+#include <list>
+
 class Unit;
 class AuraEffect;
 class Aura;
+class Item;
+class ProcEventInfo;
 class SpellInfo;
-
-#include "Duration.h"
-#include "Spell.h"
-#include "SpellAuras.h"
+struct ChannelTargetData;
+struct SpellModifier;
 
 typedef void(AuraEffect::*pAuraEffectHandler)(AuraApplication const* aurApp, uint8 mode, bool apply) const;
 
@@ -93,7 +103,11 @@ public:
     [[nodiscard]] bool TryConsumeClientPeriodicTrigger(TimePoint now);
 
     bool IsPeriodic() const { return m_isPeriodic; }
-    void SetPeriodic(bool isPeriodic) { m_isPeriodic = isPeriodic; }
+    void SetPeriodic(bool isPeriodic)
+    {
+        m_isPeriodic = isPeriodic;
+        m_base->_SetPeriodicEffect(m_effIndex, isPeriodic);
+    }
     bool IsAffectedOnSpell(SpellInfo const* spell) const;
     bool HasSpellClassMask() const;
 
@@ -355,55 +369,43 @@ namespace Acore
     class AbsorbAuraOrderPred
     {
     public:
-        AbsorbAuraOrderPred() { }
-        bool operator() (AuraEffect* aurEffA, AuraEffect* aurEffB) const
+        AbsorbAuraOrderPred() = default;
+        bool operator()(AuraEffect const* aurEffA, AuraEffect const* aurEffB) const
         {
-            SpellInfo const* spellProtoA = aurEffA->GetSpellInfo();
-            SpellInfo const* spellProtoB = aurEffB->GetSpellInfo();
+            return GetPriority(aurEffA->GetSpellInfo()) < GetPriority(aurEffB->GetSpellInfo());
+        }
 
+    private:
+        static uint8 GetPriority(SpellInfo const* spellProto)
+        {
             // Wards
-            if ((spellProtoA->SpellFamilyName == SPELLFAMILY_MAGE) ||
-                    (spellProtoA->SpellFamilyName == SPELLFAMILY_WARLOCK))
-                if (spellProtoA->GetCategory() == 56)
-                    return true;
-            if ((spellProtoB->SpellFamilyName == SPELLFAMILY_MAGE) ||
-                    (spellProtoB->SpellFamilyName == SPELLFAMILY_WARLOCK))
-                if (spellProtoB->GetCategory() == 56)
-                    return false;
+            if ((spellProto->SpellFamilyName == SPELLFAMILY_MAGE ||
+                 spellProto->SpellFamilyName == SPELLFAMILY_WARLOCK) &&
+                spellProto->GetCategory() == 56)
+                return 0;
 
             // Sacred Shield
-            if (spellProtoA->Id == 58597)
-                return true;
-            if (spellProtoB->Id == 58597)
-                return false;
+            if (spellProto->Id == 58597)
+                return 1;
 
             // Fel Blossom
-            if (spellProtoA->Id == 28527)
-                return true;
-            if (spellProtoB->Id == 28527)
-                return false;
+            if (spellProto->Id == 28527)
+                return 2;
 
             // Divine Aegis
-            if (spellProtoA->Id == 47753)
-                return true;
-            if (spellProtoB->Id == 47753)
-                return false;
+            if (spellProto->Id == 47753)
+                return 3;
 
             // Ice Barrier
-            if (spellProtoA->GetCategory() == 471)
-                return true;
-            if (spellProtoB->GetCategory() == 471)
-                return false;
+            if (spellProto->GetCategory() == 471)
+                return 4;
 
             // Sacrifice
-            if ((spellProtoA->SpellFamilyName == SPELLFAMILY_WARLOCK) &&
-                    (spellProtoA->SpellIconID == 693))
-                return true;
-            if ((spellProtoB->SpellFamilyName == SPELLFAMILY_WARLOCK) &&
-                    (spellProtoB->SpellIconID == 693))
-                return false;
+            if (spellProto->SpellFamilyName == SPELLFAMILY_WARLOCK &&
+                spellProto->SpellIconID == 693)
+                return 5;
 
-            return false;
+            return 6;
         }
     };
 }

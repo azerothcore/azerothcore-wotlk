@@ -29,13 +29,18 @@
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
 #include "SpellDefines.h"
+#include "SpellImmuneStorage.h"
 #include "ThreatManager.h"
 #include "UnitDefines.h"
 #include "UnitUtils.h"
+#include "VisibleAuraStorage.h"
 #include <array>
 #include <boost/container/flat_map.hpp>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <utility>
+#include <vector>
 
 #define WORLD_TRIGGER   12999
 
@@ -75,6 +80,11 @@ class Vehicle;
 class TransportBase;
 class SpellCastTargets;
 class AbstractFollower;
+
+namespace Acore
+{
+    class VisibilityUpdateBatch;
+}
 
 typedef std::list<Unit*> UnitList;
 typedef std::list< std::pair<Aura*, uint8> > DispelChargesList;
@@ -130,7 +140,7 @@ enum UnitModifierFlatType
 {
     BASE_VALUE = 0,
     TOTAL_VALUE = 1,
-    MODIFIER_TYPE_FLAT_END = 3
+    MODIFIER_TYPE_FLAT_END = 2
 };
 
 enum UnitModifierPctType
@@ -511,6 +521,24 @@ struct CalcDamageInfo
     MeleeHitOutcome hitOutCome;  /// @todo: remove this field (need use TargetState)
 };
 
+// A melee swing that waits for its batch boundary (see SpellBatching.h)
+struct BatchedSwing
+{
+    uint32 Id;
+    ObjectGuid VictimGuid;
+    WeaponAttackType AttackType;
+    bool SittingVictim;
+    bool NextSwingQueued;        // a next-swing spell was queued at the swing (dual-wield miss penalty)
+    uint64 SwingTime;            // game time (ms)
+
+    // rolled at the swing, so that a weapon change before the boundary does not change its damage
+    struct
+    {
+        uint32 SchoolMask;
+        uint32 Damage;
+    } Weapon[MAX_ITEM_PROTO_DAMAGES];
+};
+
 // Spell damage info structure based on structure sending in SMSG_SPELLNONMELEEDAMAGELOG opcode
 struct SpellNonMeleeDamage
 {
@@ -692,7 +720,7 @@ public:
     typedef std::list<DiminishingReturn> Diminishing;
     typedef GuidUnorderedSet ComboPointHolderSet;
 
-    typedef std::map<uint8, AuraApplication*> VisibleAuraMap;
+    typedef VisibleAuraStorage VisibleAuraMap;
 
     ~Unit() override;
 
@@ -791,7 +819,10 @@ public:
     void SetExtraUnitMovementFlags(uint16 f) { m_movementInfo.flags2 = f; }
 
     inline bool IsCrowdControlled() const { return HasFlag(UNIT_FIELD_FLAGS, (UNIT_FLAG_CONFUSED | UNIT_FLAG_FLEEING | UNIT_FLAG_STUNNED)); }
-    inline bool IsImmobilizedState() const { return HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED); }
+    inline bool IsImmobilizedState() const
+    {
+        return HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED | UNIT_STATE_LOGOUT_TIMER);
+    }
 
     void SetAnimTier(AnimTier animTier);
 
@@ -966,6 +997,7 @@ public:
     [[nodiscard]] bool IsInDuelWith(Unit const* target) const;
     // Extra attacks and procs of the hit that ended a duel are not part of it, even if the players are enemies
     [[nodiscard]] bool HasJustEndedDuelWith(Unit const* target) const;
+    [[nodiscard]] ObjectGuid GetEndedDuelOpponent() const { return _endedDuelOpponentGuid; }
     void SetEndedDuelOpponent(ObjectGuid const& opponentGuid) { _endedDuelOpponentGuid = opponentGuid; }
     // Whether the units of two players can fight each other now, without a look at stealth or range
     [[nodiscard]] bool CanFightPlayerUnit(Unit const* target) const;
@@ -996,6 +1028,17 @@ public:
     [[nodiscard]] ObjectGuid const& GetLastDamagedTargetGuid() const { return _lastDamagedTargetGuid; }
 
     void AttackerStateUpdate (Unit* victim, WeaponAttackType attType = BASE_ATTACK, bool extra = false, bool ignoreCasting = false);
+    // resolves a player's swing on its batch boundary, unless it was dropped; false: it waits for the next update
+    bool ResolveBatchedSwing(uint32 swingId);
+    // a next-swing spell (Heroic Strike) waits for the swing; one that already swung no longer counts
+    [[nodiscard]] bool HasQueuedNextSwingSpell() const;
+
+    // Hits of this unit that wait for their batch boundary (see SpellBatching.h)
+    void AddBatchedSpell(Spell* spell) { _batchedSpells.push_back(spell); }
+    void RemoveBatchedSpell(Spell* spell) { std::erase(_batchedSpells, spell); }
+    [[nodiscard]] bool HasBatchedSpells() const { return !_batchedSpells.empty(); }
+    void DropBatchedSwings(ObjectGuid victimGuid);
+    void DropBatchedHostileHits();
 
     // Weapons systems
     [[nodiscard]] bool haveOffhandWeapon() const;
@@ -1032,6 +1075,7 @@ public:
     void HandleProcExtraAttackFor(Unit* victim, uint32 count);
     void SetLastExtraAttackSpell(uint32 spellId) { _lastExtraAttackSpell = spellId; }
     [[nodiscard]] uint32 GetLastExtraAttackSpell() const { return _lastExtraAttackSpell; }
+    [[nodiscard]] bool CanProcExtraAttacks(SpellInfo const* spellInfo) const;
     void AddExtraAttacks(uint32 count);
 
     // Combot points system
@@ -1067,17 +1111,7 @@ public:
     [[nodiscard]] bool IsInSanctuary() const { return HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_SANCTUARY); }
     [[nodiscard]] bool IsPvP() const { return HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_PVP); }
     [[nodiscard]] bool IsFFAPvP() const { return HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP); }
-    void SetPvP(bool state)
-    {
-        if (state)
-            SetByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_PVP);
-        else
-            RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_PVP);
-
-        if (IsTotem())
-            for (Unit* controlled : m_Controlled)
-                controlled->SetPvP(state);
-    }
+    void SetPvP(bool state);
     // Sets or removes the flag on this unit and on the creatures that follow its PvP state
     void SetPvPStateFlag(UnitPVPStateFlags flag, bool state);
 
@@ -1286,7 +1320,7 @@ public:
     uint32 CalculateDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, uint8 itemDamagesMask = 0);
     virtual void CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, float& minDamage, float& maxDamage, uint8 damageIndex = 0) = 0;
     void CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType = BASE_ATTACK,
-        const bool sittingVictim = false, Spell* meleeSpell = nullptr);
+        const bool sittingVictim = false, Spell* meleeSpell = nullptr, BatchedSwing const* batchedSwing = nullptr);
     void CalculateSpellDamageTaken(SpellNonMeleeDamage* damageInfo, int32 damage, SpellInfo const* spellInfo, WeaponAttackType attackType = BASE_ATTACK, bool crit = false);
     float CalculateDefaultCoefficient(SpellInfo const* spellInfo, DamageEffectType damagetype) const;
 
@@ -1332,6 +1366,8 @@ public:
 
     [[nodiscard]] Unit* GetCharmer() const;
     [[nodiscard]] Unit* GetCharm() const;
+    // For the group of every player whose party frame shows this unit as the pet
+    void SetGroupPetUpdateFlag(uint32 flag) const;
     [[nodiscard]] Unit* GetCharmerOrOwner() const { return GetCharmerGUID() ? GetCharmer() : GetOwner(); }
     [[nodiscard]] Unit* GetCharmerOrOwnerOrSelf() const
     {
@@ -1381,8 +1417,9 @@ public:
     /*********************************************************/
     /***          METHODS RELATED TO COOLDOWNS             ***/
     /*********************************************************/
-    SpellHistory* GetSpellHistory() { return _spellHistory; }
-    [[nodiscard]] SpellHistory const* GetSpellHistory() const { return _spellHistory; }
+    SpellHistory* GetSpellHistory() { return _spellHistory ? _spellHistory.get() : CreateSpellHistory(); }
+    [[nodiscard]] SpellHistory const* GetSpellHistory() const { return _spellHistory ? _spellHistory.get() : GetEmptySpellHistory(); }
+    [[nodiscard]] bool HasSpellHistory() const { return _spellHistory != nullptr; }
     // lets Update() skip the separately allocated SpellHistory of a unit without cooldowns
     void SetSpellHistoryNeedsUpdate(bool apply) { _spellHistoryNeedsUpdate = apply; }
     [[nodiscard]] bool SpellHistoryNeedsUpdate() const { return _spellHistoryNeedsUpdate; }
@@ -1584,16 +1621,12 @@ public:
     int32 GetMaxPositiveAuraModifierByAffectMask(AuraType auratype, SpellInfo const* affectedSpell) const;
     int32 GetMaxNegativeAuraModifierByAffectMask(AuraType auratype, SpellInfo const* affectedSpell) const;
 
-    VisibleAuraMap const* GetVisibleAuras() { return &m_visibleAuras; }
-    AuraApplication* GetVisibleAura(uint8 slot)
-    {
-        VisibleAuraMap::iterator itr = m_visibleAuras.find(slot);
-        if (itr != m_visibleAuras.end())
-            return itr->second;
-        return nullptr;
-    }
-    void SetVisibleAura(uint8 slot, AuraApplication* aur) { m_visibleAuras[slot] = aur; UpdateAuraForGroup(slot);}
-    void RemoveVisibleAura(uint8 slot) { m_visibleAuras.erase(slot); UpdateAuraForGroup(slot);}
+    [[nodiscard]] VisibleAuraMap const* GetVisibleAuras() const { return &m_visibleAuras; }
+    [[nodiscard]] AuraApplication* GetVisibleAura(uint8 slot) const { return m_visibleAuras.Get(slot); }
+    void SetVisibleAura(uint8 slot, AuraApplication* aur);
+    void RemoveVisibleAura(uint8 slot);
+    void SetVisibleAuraUpdate(uint8 slot) { m_visibleAuras.MarkDirty(slot); }
+    void ClearVisibleAuraUpdate(uint8 slot) { m_visibleAuras.ClearDirty(slot); }
 
     void ModifyAuraState(AuraStateType flag, bool apply);
     uint32 BuildAuraStateUpdateForTarget(Unit* target) const;
@@ -1614,7 +1647,7 @@ public:
     void TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std::list<AuraApplication*>* targetProcAuras, Unit* actionTarget, uint32 typeMaskActor, uint32 typeMaskActionTarget, uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell* spell, DamageInfo* damageInfo, HealInfo* healInfo);
     void TriggerAurasProcOnEvent(ProcEventInfo& eventInfo, AuraApplicationProcContainer& procAuras);
 
-    [[nodiscard]] float GetWeaponProcChance() const;
+    [[nodiscard]] float GetWeaponProcChance(WeaponAttackType attType = BASE_ATTACK) const;
     float GetPPMProcChance(uint32 WeaponSpeed, float PPM,  SpellInfo const* spellProto) const;
 
     /*********************************************************/
@@ -1640,7 +1673,9 @@ public:
 
     // set withDelayed to true to interrupt delayed spells too
     // delayed+channeled spells are always interrupted
-    void InterruptNonMeleeSpells(bool withDelayed, uint32 spellid = 0, bool withInstant = true, bool bySelf = false);
+    // withBatched false: a spell already cast that waits for its spell batch still lands
+    void InterruptNonMeleeSpells(bool withDelayed, uint32 spellid = 0, bool withInstant = true, bool bySelf = false,
+        bool withBatched = true);
 
     // target dependent range checks
     float GetSpellMaxRangeForTarget(Unit const* target, SpellInfo const* spellInfo) const;
@@ -1650,7 +1685,8 @@ public:
     [[nodiscard]] uint32 GetInterruptMask() const { return m_interruptMask; }
     void AddInterruptMask(uint32 mask) { m_interruptMask |= mask; }
     void UpdateInterruptMask();
-    void InterruptSpell(CurrentSpellTypes spellType, bool withDelayed = true, bool withInstant = true, bool bySelf = false);
+    void InterruptSpell(CurrentSpellTypes spellType, bool withDelayed = true, bool withInstant = true,
+        bool bySelf = false, bool withBatched = true);
     bool isSpellBlocked(Unit* victim, SpellInfo const* spellProto, WeaponAttackType attackType = BASE_ATTACK);
     void FinishSpell(CurrentSpellTypes spellType, bool ok = true);
 
@@ -1755,6 +1791,7 @@ public:
     [[nodiscard]] bool IsInFlight()  const { return HasUnitState(UNIT_STATE_IN_FLIGHT); }
     [[nodiscard]] bool IsLevitating() const { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY); }
     [[nodiscard]] bool IsGravityDisabled() const { return _disableGravity; }
+    [[nodiscard]] bool IsFlightEnabled() const { return _canFly; }
     [[nodiscard]] bool IsWalking() const { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING); }
     [[nodiscard]] bool isMoving() const   { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING); }
     [[nodiscard]] bool isTurning() const  { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_TURNING); }
@@ -1774,6 +1811,10 @@ public:
 
     [[nodiscard]] virtual bool CanEnterWater() const = 0;
     [[nodiscard]] virtual bool CanSwim() const;
+    // Client swim state used for water aura interrupts.
+    [[nodiscard]] bool IsDeepEnoughToSwim(LiquidData const& liquidData, float z) const;
+    [[nodiscard]] bool IsSwimmingInClientState(MovementInfo const& movementInfo, LiquidData const& liquidData, float z,
+                                               bool onTransport, bool allowFallingFromWater = true) const;
     [[nodiscard]] bool CanFreeMove() const
     {
         return !HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_IN_FLIGHT |
@@ -2057,6 +2098,7 @@ public:
     [[nodiscard]] float GetCollisionHeight() const override;
     [[nodiscard]] float GetCollisionWidth() const override;
     [[nodiscard]] float GetCollisionRadius() const override;
+    void InvalidateCollisionCache() { _cachedCollisionHeight = -1.0f; _cachedCollisionWidth = -1.0f; }
 
     void UpdateOrientation(float orientation);
 
@@ -2101,6 +2143,8 @@ public:
     void SendSpellBreakLog(ObjectGuid casterGuid, uint32 breakingSpellId, uint32 auraSpellId, bool isHarmful) const;
 
     void SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log, Unit* reflector = nullptr);
+    static void SendSpellNonMeleeDamageLog(SpellNonMeleeDamage const* log, ObjectGuid attackerGuid,
+        Unit* reflector = nullptr);
     void SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 Damage,
         SpellSchoolMask damageSchoolMask, uint32 AbsorbedDamage, uint32 Resist, bool isPeriodic, uint32 Blocked,
         bool CriticalHit = false, bool Split = false);
@@ -2119,7 +2163,9 @@ public:
     void SendClearTarget();
 
     // Misc functions
-    void ExecuteDelayedUnitRelocationEvent();
+    void ExecuteDelayedUnitRelocationEvent(Acore::VisibilityUpdateBatch* batch = nullptr,
+                                           std::vector<Creature*>* relocatedCreatures = nullptr,
+                                           std::vector<Player*>* relocatedPlayers = nullptr);
     void ExecuteDelayedUnitAINotifyEvent();
 
     void BuildHeartBeatMsg(WorldPacket* data) const;
@@ -2147,9 +2193,8 @@ public:
 
     float m_modAttackSpeedPct[3];
 
-    typedef std::unordered_multimap<uint32 /*type*/, uint32 /*spellId*/> SpellImmuneContainer;
-    SpellImmuneContainer m_spellImmune[MAX_SPELL_IMMUNITY];
-    uint32 m_lastSanctuaryTime;
+    SpellImmuneStorage m_spellImmune;
+    uint64 m_lastSanctuaryTime;
 
     // Spell id and effect index, resolved through SpellMgr on use: `.reload spell_pet_auras` frees every PetAura
     typedef std::set<std::pair<uint32 /*spellId*/, uint8 /*effIndex*/>> PetAuraSet;
@@ -2174,6 +2219,8 @@ public:
 
     // Movement info
     Movement::MoveSpline* movespline;
+
+    void BuildUpdate(UpdateDataMapType& data_map) override;
 
 protected:
     explicit Unit();
@@ -2222,22 +2269,22 @@ protected:
     typedef std::list<DynamicObject*> DynObjectList;
     DynObjectList m_dynObj;
 
+    // Hot spell/aura update state checked every tick in Unit::_UpdateSpells
+    Spell* m_currentSpells[CURRENT_MAX_SPELL];
+    AuraMap m_ownedAuras;
+    VisibleAuraMap m_visibleAuras;
+    AuraList m_removedAuras;
     typedef GuidList GameObjectList;
     GameObjectList m_gameObj;
-    uint32 m_transform;
-
-    Spell* m_currentSpells[CURRENT_MAX_SPELL];
-
-    AuraMap m_ownedAuras;
-    AuraApplicationMap m_appliedAuras;
-    AuraList m_removedAuras;
-    std::vector<Aura*> m_auraUpdateSnapshot; // _UpdateSpells scratch buffer
-    uint32 m_removedAurasCount;
 
 private:
     ModAuraStorage _modAuras;
 
 protected:
+    AuraApplicationMap m_appliedAuras;
+    uint32 m_transform;
+    uint32 m_removedAurasCount;
+
     AuraList m_scAuras;                        // casted singlecast auras
     AuraApplicationList m_interruptableAuras;  // auras which have interrupt mask applied on unit
     AuraStateAurasMap m_auraStateAuras;        // Used for improve performance of aura state checks on aura apply/remove
@@ -2247,7 +2294,6 @@ protected:
     float m_auraPctModifiersGroup[UNIT_MOD_END][MODIFIER_TYPE_PCT_END];
     float m_weaponDamage[MAX_ATTACK][MAX_WEAPON_DAMAGE_RANGE][MAX_ITEM_PROTO_DAMAGES];
     bool m_canModifyStats;
-    VisibleAuraMap m_visibleAuras;
 
     float m_speed_rate[MAX_MOVE_TYPE];
 
@@ -2278,6 +2324,22 @@ protected:
     bool _instantCast;
 
 private:
+    void QueueBatchedSwing(Unit const* victim, WeaponAttackType attType, bool sittingVictim, bool nextSwingQueued);
+    // the hit roll, absorbs and the swing shown; its damage and procs follow in FinishMeleeHit
+    void StartMeleeHit(Unit* victim, CalcDamageInfo& damageInfo, WeaponAttackType attType, bool sittingVictim,
+        Spell* meleeSpell = nullptr, BatchedSwing const* batchedSwing = nullptr);
+    void FinishMeleeHit(CalcDamageInfo& damageInfo);
+
+    std::vector<AuraApplication*> _procAuras;
+    uint32 _procFlagsMask = 0;
+    uint32 _procAurasGeneration = 0;
+    bool _hasProcCooldownOnFailure = false;
+
+    void SyncProcAuras();
+    void RebuildProcAuras(uint32 generation);
+    void UpdateProcFlagsMask();
+    void GetProcAurasTriggeredOnEvent(AuraApplicationProcContainer& aurasTriggeringProc, std::list<AuraApplication*>* procAuras, ProcEventInfo eventInfo, TimePoint& cachedNow, bool& hasNow);
+
     // Legacy proc handlers removed - all procs now use AuraScripts and spell_proc table
     bool HandleAuraRaidProcFromChargeWithValue(AuraEffect* triggeredByAura);
     bool HandleAuraRaidProcFromCharge(AuraEffect* triggeredByAura);
@@ -2290,9 +2352,13 @@ private:
     [[nodiscard]] float GetCombatRatingReduction(CombatRating cr) const;
     [[nodiscard]] uint32 GetCombatRatingDamageReduction(CombatRating cr, float rate, float cap, uint32 damage) const;
 
-    void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target,
-        uint32 visibleFlag);
-    void InvalidateValuesUpdateCache() { _valuesUpdateCache.clear(); }
+    void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers const& posPointers, uint32 posOffset,
+        Player* target, uint32 visibleFlag);
+    void InvalidateValuesUpdateCache()
+    {
+        if (!_valuesUpdateCache.empty())
+            _valuesUpdateCache.clear();
+    }
 
     [[nodiscard]] float processDummyAuras(float TakenTotalMod) const;
 
@@ -2306,7 +2372,9 @@ private:
     //TimeTrackerSmall m_movesplineTimer;
     bool _flightSplineSyncDue = false;                  // set by Heartbeat(), sent after the spline update
     bool _disableGravity = false;                       // server-set gravity state for client-controlled units
+    bool _canFly = false;                               // server-set flight state for client-controlled units
     bool _spellHistoryNeedsUpdate = false;
+    mutable float _cachedCollisionHeight = -1.0f;
 
     Diminishing m_Diminishing;
 
@@ -2314,6 +2382,7 @@ private:
 
     Unit* m_comboTarget;
     int8 m_comboPoints;
+    mutable float _cachedCollisionWidth = -1.0f;
     std::unordered_set<Unit*> m_ComboPointHolders;
 
     bool m_cleanupDone; // lock made to not add stuff after cleanup before delete
@@ -2325,14 +2394,22 @@ private:
     bool _vehicleExitVoluntary{false}; // set by ExitVehicle while the CONTROL_VEHICLE aura removal runs _ExitVehicle
 
     uint32 _lastExtraAttackSpell;
+    std::vector<Spell*> _batchedSpells;
+    std::vector<BatchedSwing> _batchedSwings;
+    uint32 _lastBatchedSwingId{0};
+    uint64 _lastBatchedSwingTime{0}; // game time a batched swing last resolved
+    std::optional<bool> _batchedSwingNextSwingQueued; // set while a batched swing resolves
     std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
     ObjectGuid _lastDamagedTargetGuid;
     ObjectGuid _endedDuelOpponentGuid; ///< set until the next update when a duel ends
     std::optional<float> _displayScale; ///< scale passed with the current display, empty = native scale
 
-    SpellHistory* _spellHistory;
+    SpellHistory* CreateSpellHistory();
+    [[nodiscard]] static SpellHistory const* GetEmptySpellHistory();
 
-    typedef std::unordered_map<uint64 /*visibleFlag(uint32) + updateType(uint8)*/, BuildValuesCachedBuffer>  ValuesUpdateCache;
+    std::unique_ptr<SpellHistory> _spellHistory;
+
+    typedef std::vector<std::pair<uint64 /*visibleFlag(uint32) + updateType(uint8)*/, BuildValuesCachedBuffer>> ValuesUpdateCache;
     ValuesUpdateCache _valuesUpdateCache;
 
     float _attackPowerModPos[2]{}; // 0 = melee, 1 = ranged

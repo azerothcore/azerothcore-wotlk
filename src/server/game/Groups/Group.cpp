@@ -21,28 +21,39 @@
 #include "ArenaTeamMgr.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
+#include "ByteBuffer.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
+#include "DBCStructure.h"
 #include "GameTime.h"
 #include "GroupMgr.h"
 #include "InstanceSaveMgr.h"
 #include "LFG.h"
 #include "LFGMgr.h"
 #include "Log.h"
+#include "LootStore.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "TC9Sidecar.h"
+#include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <cstddef>
+#include <shared_mutex>
+#include <vector>
 
 namespace
 {
@@ -80,6 +91,30 @@ void NotifyRolledItemRemoved(Roll const& roll, Loot& loot)
         loot.NotifyQuestItemRemoved(roll.itemSlot - loot.items.size());
     else
         loot.NotifyItemRemoved(roll.itemSlot);
+}
+
+std::vector<Player*> CollectMasterLootCandidates(Group const* group, WorldObject const* lootedObject)
+{
+    std::vector<Player*> looters;
+    for (GroupReference const* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* looter = itr->GetSource();
+        if (group->IsMasterLootCandidate(looter, lootedObject))
+            looters.push_back(looter);
+    }
+
+    return looters;
+}
+
+WorldPacket BuildMasterLootListPacket(std::vector<Player*> const& looters)
+{
+    WorldPacket data(SMSG_LOOT_MASTER_LIST, 1 + looters.size() * sizeof(ObjectGuid));
+    data << uint8(looters.size());
+
+    for (Player const* looter : looters)
+        data << looter->GetGUID();
+
+    return data;
 }
 }
 
@@ -657,12 +692,6 @@ bool Group::AddMember(Player* player, uint8 roles /* = 0 */)
     // if the same group invites the player back, cancel the homebind timer
     _cancelHomebindIfInstance(player);
 
-    if (!isRaidGroup())                                      // reset targetIcons for non-raid-groups
-    {
-        for (uint8 i = 0; i < TARGETICONCOUNT; ++i)
-            m_targetIcons[i].Clear();
-    }
-
     if (!isBGGroup() && !isBFGroup())
     {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_GROUP_MEMBER);
@@ -848,21 +877,20 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
             // so their removal packets must not be delegated to the group service.
             if (!sToCloud9Sidecar->ClusterModeEnabled() || isBGGroup() || isBFGroup())
             {
-                WorldPacket data;
-
-                if (method == GROUP_REMOVEMETHOD_KICK || method == GROUP_REMOVEMETHOD_KICK_LFG)
-                {
-                    data.Initialize(SMSG_GROUP_UNINVITE, 0);
-                    player->GetSession()->SendPacket(&data);
-                }
-
                 // The player may still be in a group: the battleground or battlefield raid when removed from the
-                // original group, or the original group when removed from the raid. Send it instead of an empty
-                // list, which would clear that group on the client
+                // original group, or the original group when removed from the raid. Send it instead of an uninvite
+                // or empty list, which would clear that group on the client
                 if (Group* group = player->GetGroup())
                     group->SendUpdateToPlayer(player->GetGUID());
                 else
                 {
+                    WorldPacket data;
+                    if (method == GROUP_REMOVEMETHOD_KICK || method == GROUP_REMOVEMETHOD_KICK_LFG)
+                    {
+                        data.Initialize(SMSG_GROUP_UNINVITE, 0);
+                        player->GetSession()->SendPacket(&data);
+                    }
+
                     // Do we really need to send this opcode?
                     data.Initialize(SMSG_GROUP_LIST, 1 + 1 + 1 + 1 + 8 + 4 + 4 + 8);
                     data << uint8(0x10) << uint8(0) << uint8(0) << uint8(0);
@@ -1013,7 +1041,6 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
         CountTheRoll(RollId.begin());
 
     Player* player;
-    uint32 instanceId = 0;
 
     for (member_citerator citr = m_memberSlots.begin(); citr != m_memberSlots.end(); ++citr)
     {
@@ -1023,11 +1050,6 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
         }
 
         player = ObjectAccessor::FindConnectedPlayer(citr->guid);
-
-        if (player && !instanceId && !isBGGroup() && !isBFGroup())
-        {
-            instanceId = player->GetInstanceId();
-        }
 
         _homebindIfInstance(player);
         if (!isBGGroup() && !isBFGroup())
@@ -1053,20 +1075,19 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
         if (isRaidGroup())
             player->UpdateForQuestWorldObjects();
 
-        WorldPacket data;
-        if (!hideDestroy)
-        {
-            data.Initialize(SMSG_GROUP_DESTROYED, 0);
-            player->SendDirectMessage(&data);
-        }
-
-        //we already removed player from group and in player->GetGroup() is his original group, send update
+        // The player may still belong to another group (original group after a BG/BF raid ends, or BG/BF raid after
+        // the original group ends). Refresh only this player and skip SMSG_GROUP_DESTROYED so the client keeps it.
         if (Group* group = player->GetGroup())
-        {
-            group->SendUpdate();
-        }
+            group->SendUpdateToPlayer(player->GetGUID());
         else
         {
+            WorldPacket data;
+            if (!hideDestroy)
+            {
+                data.Initialize(SMSG_GROUP_DESTROYED, 0);
+                player->SendDirectMessage(&data);
+            }
+
             data.Initialize(SMSG_GROUP_LIST, 1 + 1 + 1 + 1 + 8 + 4 + 4 + 8);
             data << uint8(0x10) << uint8(0) << uint8(0) << uint8(0);
             data << m_guid << uint32(m_counter) << uint32(0) << uint64(0);
@@ -1096,9 +1117,6 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
         stmt->SetData(0, GetGUID().GetCounter());
         CharacterDatabase.Execute(stmt);
     }
-
-    // Cleaning up instance saved data for gameobjects when a group is disbanded
-    sInstanceSaveMgr->DeleteInstanceSavedData(instanceId);
 
     sGroupMgr->RemoveGroup(this);
     delete this;
@@ -1387,7 +1405,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
                 r->totalPlayersRolling++;
 
                 RollVote vote = NOT_EMITED_YET;
-                if (!CanRollOnItem(*i, member, loot, itemSlot))
+                if (member->GetPassOnGroupLoot() || !CanRollOnItem(*i, member, loot, itemSlot))
                 {
                     vote = PASS;
                     ++r->totalPass;
@@ -1431,7 +1449,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
                 if (!playerToRoll || !playerToRoll->GetSession())
                     continue;
 
-                bool canLoot = playerToRoll->IsAtGroupRewardDistance(lootedObject);
+                bool canLoot = playerToRoll->IsAtLootRewardDistance(lootedObject);
                 if (!canLoot && !lootedObject->GetAllowedLooters().empty())
                     canLoot = lootedObject->HasAllowedLooter(playerToRoll->GetGUID());
 
@@ -1487,7 +1505,11 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
             if (!playerToRoll || !playerToRoll->GetSession())
                 continue;
 
-            if (playerToRoll->IsAtGroupRewardDistance(lootedObject))
+            bool canLoot = playerToRoll->IsAtLootRewardDistance(lootedObject);
+            if (!canLoot && !lootedObject->GetAllowedLooters().empty())
+                canLoot = lootedObject->HasAllowedLooter(playerToRoll->GetGUID());
+
+            if (canLoot)
             {
                 r->totalPlayersRolling++;
 
@@ -1527,6 +1549,15 @@ bool Group::IsMasterLootCandidate(Player const* player, WorldObject const* lootS
     return !lootSource->GetAllowedLooters().empty() && lootSource->HasAllowedLooter(player->GetGUID());
 }
 
+void Group::SendMasterLootList(Player* player, WorldObject const* lootedObject) const
+{
+    if (!player || !lootedObject)
+        return;
+
+    WorldPacket data = BuildMasterLootListPacket(CollectMasterLootCandidates(this, lootedObject));
+    player->SendDirectMessage(&data);
+}
+
 void Group::MasterLoot(Loot* loot, WorldObject* pLootedObject)
 {
     LOG_DEBUG("network", "Group::MasterLoot (SMSG_LOOT_MASTER_LIST, 330)");
@@ -1547,26 +1578,11 @@ void Group::MasterLoot(Loot* loot, WorldObject* pLootedObject)
         i->is_blocked = !i->is_underthreshold;
     }
 
-    std::vector<Player*> looters;
-    for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
-    {
-        Player* looter = itr->GetSource();
-        if (IsMasterLootCandidate(looter, pLootedObject))
-            looters.push_back(looter);
-    }
-
-    WorldPacket data(SMSG_LOOT_MASTER_LIST, 1 + looters.size() * (1 + 8));
-    data << uint8(looters.size());
+    std::vector<Player*> looters = CollectMasterLootCandidates(this, pLootedObject);
+    WorldPacket data = BuildMasterLootListPacket(looters);
 
     for (Player* looter : looters)
-    {
-        data << looter->GetGUID();
-    }
-
-    for (Player* looter : looters)
-    {
         looter->SendDirectMessage(&data);
-    }
 }
 
 bool Group::CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choice, Optional<uint32> itemSlot)
@@ -1697,20 +1713,37 @@ void Group::RemovePlayerFromRolls(ObjectGuid guid)
             continue;
         }
 
-        if (itr2->second == GREED || itr2->second == DISENCHANT)
-            --roll->totalGreed;
-        else if (itr2->second == NEED)
-            --roll->totalNeed;
-        else if (itr2->second == PASS)
-            --roll->totalPass;
-
-        if (itr2->second != NOT_VALID)
-            --roll->totalPlayersRolling;
-
-        roll->playerVote.erase(itr2);
-
         Loot* loot = roll->getLoot();
         bool const hasItems = loot && (!loot->items.empty() || !loot->quest_items.empty());
+
+        // Keep the leaver in the roll as passed so the end of the roll still reaches them
+        switch (itr2->second)
+        {
+            case NOT_EMITED_YET:
+                itr2->second = PASS;
+                ++roll->totalPass;
+                if (hasItems)
+                    SendLootRoll(roll->lootedGUID, guid, 128, ROLL_PASS, *roll);
+
+                break;
+            case NEED:
+                --roll->totalNeed;
+                itr2->second = PASS;
+                ++roll->totalPass;
+                break;
+            case GREED:
+            case DISENCHANT:
+                --roll->totalGreed;
+                itr2->second = PASS;
+                ++roll->totalPass;
+                break;
+            case PASS:
+                break;
+            case NOT_VALID:
+                ++it;
+                continue;
+        }
+
         if (!loot || (hasItems && roll->totalPass + roll->totalNeed + roll->totalGreed >= roll->totalPlayersRolling))
         {
             CountTheRoll(it);
@@ -1781,7 +1814,10 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         AllowedLooterSet looters = item->GetAllowedLooters();
                         Item* _item = player->StoreNewItem(dest, roll->itemid, true, item->randomPropertyId, looters);
                         if (_item)
+                        {
+                            player->SendNewItem(_item, item->count, false, false, true);
                             sScriptMgr->OnPlayerGroupRollRewardItem(player, _item, item->count, NEED, roll);
+                        }
                         player->UpdateLootAchievements(item, roll->getLoot());
                     }
                     else
@@ -1862,7 +1898,10 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                             AllowedLooterSet looters = item->GetAllowedLooters();
                             Item* _item = player->StoreNewItem(dest, roll->itemid, true, item->randomPropertyId, looters);
                             if (_item)
+                            {
+                                player->SendNewItem(_item, item->count, false, false, true);
                                 sScriptMgr->OnPlayerGroupRollRewardItem(player, _item, item->count, GREED, roll);
+                            }
                             player->UpdateLootAchievements(item, roll->getLoot());
                         }
                         else
@@ -1891,22 +1930,28 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(roll->itemid);
                         player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CAST_SPELL, 13262); // Disenchant
 
-                        ItemPosCountVec dest;
-                        InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, roll->itemid, item->count);
+                        Loot loot;
+                        loot.FillLoot(pProto->DisenchantID, LootTemplates_Disenchant, player, true);
 
-                        if (msg == EQUIP_ERR_OK)
+                        uint32 maxSlot = loot.GetMaxSlotInLootFor(player);
+                        for (uint32 i = 0; i < maxSlot; ++i)
                         {
-                            player->AutoStoreLoot(pProto->DisenchantID, LootTemplates_Disenchant, true);
-                        }
-                        else
-                        {
-                            Loot loot;
-                            loot.FillLoot(pProto->DisenchantID, LootTemplates_Disenchant, player, true);
+                            LootItem* lootItem = loot.LootItemInSlot(i, player);
+                            if (!lootItem)
+                                continue;
 
-                            uint32 max_slot = loot.GetMaxSlotInLootFor(player);
-                            for(uint32 i = 0; i < max_slot; i++)
+                            // Check space per material so enchanting bags and partial stacks work
+                            ItemPosCountVec dest;
+                            InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest,
+                                lootItem->itemid, lootItem->count);
+                            if (msg == EQUIP_ERR_OK)
                             {
-                                LootItem* lootItem = loot.LootItemInSlot(i, player);
+                                Item* pItem = player->StoreNewItem(dest, lootItem->itemid, true,
+                                    lootItem->randomPropertyId);
+                                player->SendNewItem(pItem, lootItem->count, false, false, true);
+                            }
+                            else
+                            {
                                 player->SendEquipError(msg, nullptr, nullptr, lootItem->itemid);
                                 player->SendItemRetrievalMail(lootItem->itemid, lootItem->count);
                             }
@@ -1992,6 +2037,51 @@ void Group::SendTargetIconList(WorldSession* session)
     session->SendPacket(&data);
 }
 
+namespace
+{
+    void WriteGroupListHeader(WorldPacket& data, uint8 groupType, Group::MemberSlot const& slot,
+        bool lfgGroup, uint8 lfgStatus, uint32 lfgDungeon, ObjectGuid groupGuid, uint32 counter,
+        uint32 otherMemberCount)
+    {
+        data << uint8(groupType);                           // group type (flags in 3.3)
+        data << uint8(slot.group);
+        data << uint8(slot.flags);
+        data << uint8(slot.roles);
+        if (lfgGroup)
+        {
+            data << uint8(lfgStatus);                       // FIXME - Dungeon save status? 2 = done
+            data << uint32(lfgDungeon);
+        }
+
+        data << groupGuid;
+        data << uint32(counter);                            // 3.3, value increases every time this packet gets sent
+        data << uint32(otherMemberCount);
+    }
+
+    void WriteGroupListTrailer(WorldPacket& data, ObjectGuid leaderGuid, uint32 otherMemberCount,
+        LootMethod lootMethod, ObjectGuid masterLooterGuid, ItemQualities lootThreshold,
+        Difficulty dungeonDifficulty, Difficulty raidDifficulty)
+    {
+        data << leaderGuid;                                 // leader guid
+
+        if (otherMemberCount)
+        {
+            data << uint8(lootMethod);                      // loot method
+
+            if (lootMethod == MASTER_LOOT)
+                data << masterLooterGuid;                   // master looter guid
+            else
+                data << uint64(0);                          // looter guid
+
+            data << uint8(lootThreshold);                   // loot threshold
+            data << uint8(dungeonDifficulty);               // Dungeon Difficulty
+            data << uint8(raidDifficulty);                  // Raid Difficulty
+            // 3.3 Dynamic Raid Difficulty - 0 normal/1 heroic
+            data << uint8(raidDifficulty >= RAID_DIFFICULTY_10MAN_HEROIC);
+        }
+    }
+}
+
 void Group::SendUpdate()
 {
     if (sToCloud9Sidecar->ClusterModeEnabled() && !this->isBFGroup() && !this->isBGGroup())
@@ -2000,94 +2090,207 @@ void Group::SendUpdate()
         return;
     }
 
-    for (member_witerator witr = m_memberSlots.begin(); witr != m_memberSlots.end(); ++witr)
-        SendUpdateToPlayer(witr->guid, &(*witr));
+    std::size_t const memberCount = m_memberSlots.size();
+    if (!memberCount)
+        return;
+
+    struct ResolvedMember
+    {
+        MemberSlot const* slot;
+        Player* player;
+        uint8 onlineState;
+    };
+
+    std::vector<ResolvedMember> resolved;
+    resolved.reserve(memberCount);
+
+    uint8 const pvpFlag = (isBGGroup() || isBFGroup()) ? MEMBER_STATUS_PVP : 0;
+    bool hasRecipient = false;
+    {
+        std::shared_lock<std::shared_mutex> lock(*HashMapHolder<Player>::GetLock());
+        HashMapHolder<Player>::MapType const& players = ObjectAccessor::GetPlayers();
+        for (MemberSlot const& slot : m_memberSlots)
+        {
+            auto itr = players.find(slot.guid);
+            Player* member = (itr != players.end()) ? itr->second : nullptr;
+            if (member && member->GetGroup() == this)
+                hasRecipient = true;
+
+            uint8 onlineState = (member && !member->GetSession()->PlayerLogout())
+                ? MEMBER_STATUS_ONLINE
+                : MEMBER_STATUS_OFFLINE;
+            resolved.push_back({ &slot, member, static_cast<uint8>(onlineState | pvpFlag) });
+        }
+    }
+
+    if (!hasRecipient)
+        return;
+
+    bool const lfgGroup = isLFGGroup();
+    uint8 const lfgStatus = lfgGroup
+        ? (sLFGMgr->GetState(m_guid) == lfg::LFG_STATE_FINISHED_DUNGEON ? 2 : 0)
+        : 0;
+    uint32 const lfgDungeon = lfgGroup ? sLFGMgr->GetDungeon(m_guid) : 0;
+    uint32 const otherMemberCount = static_cast<uint32>(memberCount - 1);
+
+    ByteBuffer memberRecords;
+    std::vector<std::size_t> memberOffsets;
+    if (memberCount > 1)
+    {
+        memberOffsets.reserve(memberCount + 1);
+        memberRecords.reserve(memberCount * (13 + 8 + 1 + 1 + 1 + 1));
+        for (ResolvedMember const& member : resolved)
+        {
+            memberOffsets.push_back(memberRecords.wpos());
+            memberRecords << member.slot->name;
+            memberRecords << member.slot->guid;
+            memberRecords << uint8(member.onlineState);
+            memberRecords << uint8(member.slot->group);
+            memberRecords << uint8(member.slot->flags);
+            memberRecords << uint8(member.slot->roles);
+        }
+
+        memberOffsets.push_back(memberRecords.wpos());
+    }
+
+    std::size_t const maxPacketSize = 1 + 1 + 1 + 1 + (lfgGroup ? 5 : 0) + 8 + 4 + 4
+        + memberRecords.size() + 8 + (memberCount > 1 ? 1 + 8 + 1 + 1 + 1 + 1 : 0);
+    WorldPacket data(SMSG_GROUP_LIST, maxPacketSize);
+
+    for (std::size_t i = 0; i < memberCount; ++i)
+    {
+        Player* player = resolved[i].player;
+        if (!player || player->GetGroup() != this)
+            continue;
+
+        data.clear();
+        WriteGroupListHeader(data, m_groupType, *resolved[i].slot, lfgGroup, lfgStatus, lfgDungeon,
+            m_guid, m_counter++, otherMemberCount);
+
+        if (memberCount > 1)
+        {
+            std::size_t const startOffset = memberOffsets[i];
+            std::size_t const endOffset = memberOffsets[i + 1];
+            if (startOffset > 0)
+                data.append(memberRecords.contents(), startOffset);
+
+            if (endOffset < memberRecords.size())
+                data.append(memberRecords.contents() + endOffset, memberRecords.size() - endOffset);
+        }
+
+        WriteGroupListTrailer(data, m_leaderGuid, otherMemberCount, m_lootMethod, m_masterLooterGuid,
+            m_lootThreshold, m_dungeonDifficulty, m_raidDifficulty);
+
+        player->SendDirectMessage(&data);
+    }
 }
 
 void Group::SendUpdateToPlayer(ObjectGuid playerGUID, MemberSlot* slot)
 {
-    Player* player = ObjectAccessor::FindConnectedPlayer(playerGUID);
+    Player* player = nullptr;
+    std::vector<uint8> onlineStates;
+    uint8 const pvpFlag = (isBGGroup() || isBFGroup()) ? MEMBER_STATUS_PVP : 0;
 
-    if (!player || player->GetGroup() != this)
-        return;
-
-    // if MemberSlot wasn't provided
-    if (!slot)
     {
-        member_witerator witr = _getMemberWSlot(playerGUID);
+        std::shared_lock<std::shared_mutex> lock(*HashMapHolder<Player>::GetLock());
+        HashMapHolder<Player>::MapType const& players = ObjectAccessor::GetPlayers();
 
-        if (witr == m_memberSlots.end()) // if there is no MemberSlot for such a player
+        auto playerItr = players.find(playerGUID);
+        if (playerItr == players.end())
             return;
 
-        slot = &(*witr);
+        player = playerItr->second;
+        if (!player || player->GetGroup() != this)
+            return;
+
+        // if MemberSlot wasn't provided
+        if (!slot)
+        {
+            member_witerator witr = _getMemberWSlot(playerGUID);
+
+            if (witr == m_memberSlots.end()) // if there is no MemberSlot for such a player
+                return;
+
+            slot = &(*witr);
+        }
+
+        onlineStates.reserve(m_memberSlots.size());
+        for (MemberSlot const& memberSlot : m_memberSlots)
+        {
+            if (slot->guid == memberSlot.guid)
+            {
+                onlineStates.push_back(0);
+                continue;
+            }
+
+            auto memberItr = players.find(memberSlot.guid);
+            Player* member = (memberItr != players.end()) ? memberItr->second : nullptr;
+            uint8 onlineState = (member && !member->GetSession()->PlayerLogout())
+                ? MEMBER_STATUS_ONLINE
+                : MEMBER_STATUS_OFFLINE;
+            onlineStates.push_back(static_cast<uint8>(onlineState | pvpFlag));
+        }
     }
 
-    WorldPacket data(SMSG_GROUP_LIST, (1 + 1 + 1 + 1 + 1 + 4 + 8 + 4 + 4 + (GetMembersCount() - 1) * (13 + 8 + 1 + 1 + 1 + 1) + 8 + 1 + 8 + 1 + 1 + 1 + 1));
-    data << uint8(m_groupType);                         // group type (flags in 3.3)
-    data << uint8(slot->group);
-    data << uint8(slot->flags);
-    data << uint8(slot->roles);
-    if (isLFGGroup())
-    {
-        data << uint8(sLFGMgr->GetState(m_guid) == lfg::LFG_STATE_FINISHED_DUNGEON ? 2 : 0); // FIXME - Dungeon save status? 2 = done
-        data << uint32(sLFGMgr->GetDungeon(m_guid));
-    }
+    uint32 const otherMemberCount = GetMembersCount() - 1;
+    bool const lfgGroup = isLFGGroup();
+    uint8 const lfgStatus = lfgGroup
+        ? (sLFGMgr->GetState(m_guid) == lfg::LFG_STATE_FINISHED_DUNGEON ? 2 : 0)
+        : 0;
+    uint32 const lfgDungeon = lfgGroup ? sLFGMgr->GetDungeon(m_guid) : 0;
 
-    data << m_guid;
-    data << uint32(m_counter++);                        // 3.3, value increases every time this packet gets sent
-    data << uint32(GetMembersCount() - 1);
-    for (member_citerator citr = m_memberSlots.begin(); citr != m_memberSlots.end(); ++citr)
+    WorldPacket data(SMSG_GROUP_LIST,
+        1 + 1 + 1 + 1 + (lfgGroup ? 5 : 0) + 8 + 4 + 4 + otherMemberCount * (13 + 8 + 1 + 1 + 1 + 1)
+        + 8 + (otherMemberCount ? 1 + 8 + 1 + 1 + 1 + 1 : 0));
+    WriteGroupListHeader(data, m_groupType, *slot, lfgGroup, lfgStatus, lfgDungeon,
+        m_guid, m_counter++, otherMemberCount);
+
+    std::size_t idx = 0;
+    for (member_citerator citr = m_memberSlots.begin(); citr != m_memberSlots.end(); ++citr, ++idx)
     {
         if (slot->guid == citr->guid)
             continue;
 
-        Player* member = ObjectAccessor::FindConnectedPlayer(citr->guid);
-
-        uint8 onlineState = (member && !member->GetSession()->PlayerLogout()) ? MEMBER_STATUS_ONLINE : MEMBER_STATUS_OFFLINE;
-        onlineState = onlineState | ((isBGGroup() || isBFGroup()) ? MEMBER_STATUS_PVP : 0);
-
         data << citr->name;
         data << citr->guid;                             // guid
-        data << uint8(onlineState);                     // online-state
+        data << uint8(onlineStates[idx]);               // online-state
         data << uint8(citr->group);                     // groupid
         data << uint8(citr->flags);                     // See enum GroupMemberFlags
         data << uint8(citr->roles);                     // Lfg Roles
     }
 
-    data << m_leaderGuid;                               // leader guid
-
-    if (GetMembersCount() - 1)
-    {
-        data << uint8(m_lootMethod);                    // loot method
-
-        if (m_lootMethod == MASTER_LOOT)
-            data << m_masterLooterGuid;                 // master looter guid
-        else
-            data << uint64(0);                          // looter guid
-
-        data << uint8(m_lootThreshold);                 // loot threshold
-        data << uint8(m_dungeonDifficulty);             // Dungeon Difficulty
-        data << uint8(m_raidDifficulty);                // Raid Difficulty
-        data << uint8(m_raidDifficulty >= RAID_DIFFICULTY_10MAN_HEROIC);    // 3.3 Dynamic Raid Difficulty - 0 normal/1 heroic
-    }
+    WriteGroupListTrailer(data, m_leaderGuid, otherMemberCount, m_lootMethod, m_masterLooterGuid,
+        m_lootThreshold, m_dungeonDifficulty, m_raidDifficulty);
 
     player->SendDirectMessage(&data);
 }
 
 void Group::UpdatePlayerOutOfRange(Player* player)
 {
-    if (!player || !player->IsInWorld())
+    if (!player || !player->IsInWorld() || player->GetGroupUpdateFlag() == GROUP_UPDATE_FLAG_NONE)
         return;
 
     WorldPacket data;
-    player->GetSession()->BuildPartyMemberStatsChangedPacket(player, &data);
+    bool packetBuilt = false;
 
     for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
     {
         Player* member = itr->GetSource();
-        if (member && (!member->IsInMap(player) || !member->IsWithinDist(player, member->GetSightRange(player), false)))
+        if (member && member != player &&
+            (!member->IsInMap(player) || !member->IsWithinDist(player, member->GetSightRange(player), false)))
+        {
+            if (!packetBuilt)
+            {
+                player->GetSession()->BuildPartyMemberStatsChangedPacket(player, &data);
+                packetBuilt = true;
+            }
+
             member->SendDirectMessage(&data);
+        }
     }
+
+    if (!packetBuilt)
+        SyncSentPartyAuras(player);
 }
 
 void Group::BroadcastPacket(WorldPacket const* packet, bool ignorePlayersInBGRaid, int group, ObjectGuid ignore)
@@ -2140,22 +2343,9 @@ bool Group::SameSubGroup(Player const* member1, Player const* member2) const
         return member1->GetSubGroup() == member2->GetSubGroup();
 }
 
-// Allows setting sub groups both for online or offline members
-void Group::ChangeMembersGroup(ObjectGuid guid, uint8 group)
+Player* Group::ChangeMemberSubGroup(member_witerator slot, uint8 group, CharacterDatabaseTransaction trans)
 {
-    // Only raid groups have sub groups
-    if (!isRaidGroup())
-        return;
-
-    // Check if player is really in the raid
-    member_witerator slot = _getMemberWSlot(guid);
-    if (slot == m_memberSlots.end())
-        return;
-
-    // Abort if the player is already in the target sub group
-    uint8 prevSubGroup = GetMemberGroup(guid);
-    if (prevSubGroup == group)
-        return;
+    uint8 prevSubGroup = slot->group;
 
     // Update the player slot with the new sub group setting
     slot->group = group;
@@ -2166,30 +2356,88 @@ void Group::ChangeMembersGroup(ObjectGuid guid, uint8 group)
     // ..and decrease the counter of the previous one
     SubGroupCounterDecrease(prevSubGroup);
 
-    // Preserve new sub group in database for non-raid groups
+    // Preserve new sub group in database for non-BG/BF groups
     if (!isBGGroup() && !isBFGroup())
     {
-        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_MEMBER_SUBGROUP);
+        CharacterDatabasePreparedStatement* stmt =
+            CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_MEMBER_SUBGROUP);
 
         stmt->SetData(0, group);
-        stmt->SetData(1, guid.GetCounter());
+        stmt->SetData(1, slot->guid.GetCounter());
 
-        CharacterDatabase.Execute(stmt);
+        CharacterDatabase.ExecuteOrAppend(trans, stmt);
     }
 
     // In case the moved player is online, update the player object with the new sub group references
-    if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
+    if (Player* player = ObjectAccessor::FindConnectedPlayer(slot->guid))
     {
         if (player->GetGroup() == this)
         {
             player->GetGroupRef().setSubGroup(group);
-            player->UpdateGroupVisibility();
+            return player;
         }
-        else // If player is in BG raid, it is possible that he is also in normal raid - and that normal raid is stored in m_originalGroup reference
-            player->GetOriginalGroupRef().setSubGroup(group);
+
+        // If player is in a BG raid, their normal raid is stored in m_originalGroup
+        player->GetOriginalGroupRef().setSubGroup(group);
     }
 
+    return nullptr;
+}
+
+// Allows setting sub groups both for online or offline members
+void Group::ChangeMembersGroup(ObjectGuid guid, uint8 group)
+{
+    // Only raid groups have sub groups
+    if (!isRaidGroup() || group >= MAX_RAID_SUBGROUPS)
+        return;
+
+    // Check if player is really in the raid
+    member_witerator slot = _getMemberWSlot(guid);
+    if (slot == m_memberSlots.end())
+        return;
+
+    // Abort if the player is already in the target sub group
+    if (slot->group == group)
+        return;
+
+    if (Player* player = ChangeMemberSubGroup(slot, group))
+        player->UpdateGroupVisibility();
+
     // Broadcast the changes to the group
+    SendUpdate();
+}
+
+void Group::SwapMembersGroup(ObjectGuid guid1, ObjectGuid guid2)
+{
+    if (!isRaidGroup())
+        return;
+
+    member_witerator slot1 = _getMemberWSlot(guid1);
+    member_witerator slot2 = _getMemberWSlot(guid2);
+    if (slot1 == m_memberSlots.end() || slot2 == m_memberSlots.end())
+        return;
+
+    uint8 group1 = slot1->group;
+    uint8 group2 = slot2->group;
+    if (group1 == group2 || group1 >= MAX_RAID_SUBGROUPS || group2 >= MAX_RAID_SUBGROUPS)
+        return;
+
+    CharacterDatabaseTransaction trans;
+    if (!isBGGroup() && !isBFGroup())
+        trans = CharacterDatabase.BeginTransaction();
+
+    Player* player1 = ChangeMemberSubGroup(slot1, group2, trans);
+    Player* player2 = ChangeMemberSubGroup(slot2, group1, trans);
+
+    if (trans)
+        CharacterDatabase.CommitTransaction(trans);
+
+    if (player1)
+        player1->UpdateGroupVisibility();
+
+    if (player2)
+        player2->UpdateGroupVisibility();
+
     SendUpdate();
 }
 
@@ -2266,8 +2514,21 @@ void Group::UpdateLooterGuid(WorldObject* pLootedObject, bool ifneed)
     }
 }
 
-GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* bgTemplate, BattlegroundQueueTypeId bgQueueTypeId, uint32 MinPlayerCount, uint32 /*MaxPlayerCount*/, bool isRated, uint32 arenaSlot)
+GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* bgTemplate,
+    BattlegroundQueueTypeId bgQueueTypeId, uint32 MinPlayerCount, uint32 /*MaxPlayerCount*/, bool isRated,
+    uint32 arenaSlot, ObjectGuid* blockerGuid /*= nullptr*/)
 {
+    auto fail = [blockerGuid](GroupJoinBattlegroundResult result, ObjectGuid guid)
+    {
+        if (blockerGuid)
+            *blockerGuid = guid;
+
+        return result;
+    };
+
+    if (blockerGuid)
+        *blockerGuid = ObjectGuid::Empty;
+
     // check if this group is LFG group
     if (isLFGGroup())
         return ERR_LFG_CANT_USE_BATTLEGROUND;
@@ -2287,10 +2548,15 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
 
     PvPDifficultyEntry const* bracketEntry = GetBattlegroundBracketByLevel(bgTemplate->GetMapId(), reference->GetLevel());
     if (!bracketEntry)
-        return ERR_BATTLEGROUND_JOIN_FAILED;
+        return fail(ERR_BATTLEGROUND_JOIN_FAILED, reference->GetGUID());
 
-    uint32 arenaTeamId = reference->GetArenaTeamId(arenaSlot);
-    TeamId teamId = reference->GetTeamId();
+    // The member that differs from the leader is the one to name, not the first one of the list
+    Player* leader = ObjectAccessor::FindConnectedPlayer(GetLeaderGUID());
+    if (!leader || leader->GetGroup() != this)
+        leader = reference;
+
+    uint32 arenaTeamId = leader->GetArenaTeamId(arenaSlot);
+    TeamId teamId = leader->GetTeamId();
 
     BattlegroundQueueTypeId bgQueueTypeIdRandom = BattlegroundMgr::BGQueueTypeId(BATTLEGROUND_RB, 0);
 
@@ -2305,15 +2571,15 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
             return ERR_BATTLEGROUND_JOIN_FAILED;
 
         if (!sScriptMgr->CanGroupJoinBattlegroundQueue(this, member, bgTemplate, MinPlayerCount, isRated, arenaSlot))
-            return ERR_BATTLEGROUND_JOIN_FAILED;
+            return fail(ERR_BATTLEGROUND_JOIN_FAILED, member->GetGUID());
 
         // don't allow cross-faction groups to join queue
         if (member->GetTeamId() != teamId && !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP))
-            return ERR_BATTLEGROUND_JOIN_TIMED_OUT;
+            return fail(ERR_BATTLEGROUND_JOIN_TIMED_OUT, member->GetGUID());
 
         // don't let join rated matches if the arena team id doesn't match
         if (isRated && member->GetArenaTeamId(arenaSlot) != arenaTeamId)
-            return ERR_BATTLEGROUND_JOIN_FAILED;
+            return fail(ERR_BATTLEGROUND_JOIN_FAILED, member->GetGUID());
 
         // not in the same battleground level braket, don't let join
         PvPDifficultyEntry const* memberBracketEntry = GetBattlegroundBracketByLevel(bracketEntry->mapId, member->GetLevel());
@@ -2331,7 +2597,7 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
 
         // pussywizard: prevent joining when any member is in bg/arena
         if (member->InBattleground())
-            return ERR_BATTLEGROUND_JOIN_FAILED;
+            return fail(ERR_BATTLEGROUND_JOIN_FAILED, member->GetGUID());
 
         // pussywizard: check for free slot, this is actually ensured before calling this function, but just in case
         if (!member->HasFreeBattlegroundQueueId())
@@ -2339,7 +2605,7 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
 
         // don't let join if someone from the group is already in that bg queue
         if (member->InBattlegroundQueueForBattlegroundQueueType(bgQueueTypeId))
-            return ERR_BATTLEGROUND_JOIN_FAILED;
+            return fail(ERR_BATTLEGROUND_JOIN_FAILED, member->GetGUID());
 
         // don't let join if someone from the group is in bg queue random
         if (member->InBattlegroundQueueForBattlegroundQueueType(bgQueueTypeIdRandom))
@@ -2354,7 +2620,7 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
             return ERR_GROUP_JOIN_BATTLEGROUND_FAIL;
 
         if (!member->GetBGAccessByLevel(bgTemplate->GetBgTypeID()))
-            return ERR_BATTLEGROUND_JOIN_TIMED_OUT;
+            return fail(ERR_BATTLEGROUND_JOIN_TIMED_OUT, member->GetGUID());
 
         if (member->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME)) // Assumed to only apply to full restriction rather than partial
             return ERR_GROUP_JOIN_BATTLEGROUND_FAIL; // ERR_ARENA_EXPIRED_CAIS does not seem to be a result, so using this error instead
@@ -2382,13 +2648,13 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
                     if (queue.GetPlayerGroupInfoData(teamMember->GetGUID(), &ginfo))
                     {
                         if (ginfo.IsRated)
-                            return ERR_BATTLEGROUND_JOIN_FAILED;
+                            return fail(ERR_BATTLEGROUND_JOIN_FAILED, teamMember->GetGUID());
                     }
                 }
                 //are they currently in an arena match?
                 Battleground* bg = teamMember->GetBattleground(false);
                 if (bg && bg->isRated() && bg->GetMinPlayersPerTeam() == MinPlayerCount)
-                    return ERR_BATTLEGROUND_JOIN_FAILED;
+                    return fail(ERR_BATTLEGROUND_JOIN_FAILED, teamMember->GetGUID());
             }
         }
     }
@@ -2454,7 +2720,8 @@ void Group::SetRaidDifficulty(Difficulty difficulty)
     {
         Player* player = itr->GetSource();
         player->SetRaidDifficulty(difficulty);
-        player->SendRaidDifficulty(true);
+        bool isDynamicDifficulty = player->FindMap() && player->GetMap()->GetEntry()->IsDynamicDifficultyMap();
+        player->SendRaidDifficulty(!isDynamicDifficulty);
     }
 }
 
@@ -2468,7 +2735,7 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
     {
         for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
             if (Player* member = itr->GetSource())
-                member->CancelSummonTo(save->GetMapId(), save->GetInstanceId());
+                member->GetMovementMgr().CancelSummonTo(save->GetMapId(), save->GetInstanceId());
     };
 
     switch (method)
@@ -2497,8 +2764,6 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
                     {
                         leader->SendResetInstanceFailed(INSTANCE_RESET_FAILED, instanceSave->GetMapId());
                     }
-
-                    sInstanceSaveMgr->DeleteInstanceSavedData(instanceSave->GetInstanceId());
                 }
                 for (std::vector<InstanceSave*>::const_iterator itr = toUnbind.begin(); itr != toUnbind.end(); ++itr)
                     sInstanceSaveMgr->UnbindAllFor(*itr);
@@ -2526,8 +2791,6 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
                     {
                         leader->SendResetInstanceFailed(INSTANCE_RESET_FAILED, instanceSave->GetMapId());
                     }
-
-                    sInstanceSaveMgr->DeleteInstanceSavedData(instanceSave->GetInstanceId());
                 }
                 for (std::vector<InstanceSave*>::const_iterator itr = toUnbind.begin(); itr != toUnbind.end(); ++itr)
                     sInstanceSaveMgr->UnbindAllFor(*itr);
@@ -2757,23 +3020,27 @@ void Group::SetBattlefieldGroup(Battlefield* bg)
 
 void Group::SetGroupMemberFlag(ObjectGuid guid, bool apply, GroupMemberFlags flag)
 {
-    // Assistants, main assistants and main tanks are only available in raid groups
-    if (!isRaidGroup())
+    // Assistants are only available in raid groups
+    if (flag == MEMBER_FLAG_ASSISTANT && !isRaidGroup())
         return;
 
-    // Check if player is really in the raid
+    // Check if player is really in the group
     member_witerator slot = _getMemberWSlot(guid);
     if (slot == m_memberSlots.end())
         return;
 
-    // Do flag specific actions, e.g ensure uniqueness
+    // A member can hold at most one of Main Tank or Main Assist
     switch (flag)
     {
         case MEMBER_FLAG_MAINASSIST:
-            RemoveUniqueGroupMemberFlag(MEMBER_FLAG_MAINASSIST);         // Remove main assist flag from current if any.
+            if (apply)
+                ToggleGroupMemberFlag(slot, MEMBER_FLAG_MAINTANK, false);
+
             break;
         case MEMBER_FLAG_MAINTANK:
-            RemoveUniqueGroupMemberFlag(MEMBER_FLAG_MAINTANK);           // Remove main tank flag from current if any.
+            if (apply)
+                ToggleGroupMemberFlag(slot, MEMBER_FLAG_MAINASSIST, false);
+
             break;
         case MEMBER_FLAG_ASSISTANT:
             break;
@@ -2785,12 +3052,15 @@ void Group::SetGroupMemberFlag(ObjectGuid guid, bool apply, GroupMemberFlags fla
     ToggleGroupMemberFlag(slot, flag, apply);
 
     // Preserve the new setting in the db
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_MEMBER_FLAG);
+    if (!isBGGroup() && !isBFGroup())
+    {
+        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_MEMBER_FLAG);
 
-    stmt->SetData(0, slot->flags);
-    stmt->SetData(1, guid.GetCounter());
+        stmt->SetData(0, slot->flags);
+        stmt->SetData(1, guid.GetCounter());
 
-    CharacterDatabase.Execute(stmt);
+        CharacterDatabase.Execute(stmt);
+    }
 
     // Broadcast the changes to the group
     SendUpdate();
@@ -2880,9 +3150,32 @@ void Group::SubGroupCounterDecrease(uint8 subgroup)
 
 void Group::RemoveUniqueGroupMemberFlag(GroupMemberFlags flag)
 {
+    CharacterDatabaseTransaction trans;
+    bool const persist = !isBGGroup() && !isBFGroup();
+
     for (member_witerator itr = m_memberSlots.begin(); itr != m_memberSlots.end(); ++itr)
+    {
         if (itr->flags & flag)
+        {
             itr->flags &= ~flag;
+            if (persist)
+            {
+                if (!trans)
+                    trans = CharacterDatabase.BeginTransaction();
+
+                CharacterDatabasePreparedStatement* stmt =
+                    CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_MEMBER_FLAG);
+
+                stmt->SetData(0, itr->flags);
+                stmt->SetData(1, itr->guid.GetCounter());
+
+                trans->Append(stmt);
+            }
+        }
+    }
+
+    if (trans)
+        CharacterDatabase.CommitTransaction(trans);
 }
 
 void Group::ToggleGroupMemberFlag(member_witerator slot, uint8 flag, bool apply)

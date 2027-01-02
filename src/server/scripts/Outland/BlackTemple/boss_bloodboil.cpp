@@ -17,9 +17,10 @@
 
 #include "CreatureScript.h"
 #include "ScriptedCreature.h"
+#include "Spell.h"
+#include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "black_temple.h"
-#include "SpellScript.h"
 
 enum Says
 {

@@ -16,12 +16,14 @@
  */
 
 #include "PlayerCommand.h"
+#include "DBCStores.h"
 #include "Group.h"
 #include "InstanceSaveMgr.h"
 #include "Language.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "RBAC.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -103,7 +105,7 @@ bool Acore::PlayerCommand::SummonOnlinePlayer(ChatHandler* handler, Player* targ
     if (handler->HasLowerSecurity(target))
         return false;
 
-    if (target->IsBeingTeleported())
+    if (target->GetMovementMgr().IsBeingTeleported())
     {
         handler->SendErrorMessage(LANG_IS_TELEPORTED, nameLink);
         return false;
@@ -144,10 +146,10 @@ bool Acore::PlayerCommand::SummonOnlinePlayer(ChatHandler* handler, Player* targ
         target->CleanupAfterTaxiFlight();
     }
     else
-        target->SaveRecallPosition();
+        target->GetMovementMgr().SaveRecallPosition();
 
     float x, y, z;
     summoner->GetClosePoint(x, y, z, target->GetObjectSize());
-    target->TeleportTo(summoner->GetMapId(), x, y, z, target->GetOrientation(), 0, summoner);
+    target->GetMovementMgr().TeleportTo(summoner->GetMapId(), x, y, z, target->GetOrientation(), 0, summoner);
     return true;
 }

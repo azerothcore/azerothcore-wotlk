@@ -25,6 +25,7 @@
 #include "SRP6.h"
 #include "ScriptMgr.h"
 #include "Util.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include <utf8.h>
 

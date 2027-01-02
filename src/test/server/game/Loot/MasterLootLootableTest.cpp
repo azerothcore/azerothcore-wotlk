@@ -17,10 +17,10 @@
 
 #include "Group.h"
 #include "GroupMgr.h"
-#include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "ObjectMgr.h"
+#include "IntegrationTestFixture.h"
 #include <memory>
 #include <vector>
 

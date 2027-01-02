@@ -105,6 +105,7 @@ void TradeData::SetMoney(uint32 money)
         info.Status = TRADE_STATUS_CLOSE_WINDOW;
         info.Result = EQUIP_ERR_NOT_ENOUGH_MONEY;
         _player->GetSession()->SendTradeStatus(info);
+        _player->TradeCancel(false);                        // deletes this
         return;
     }
 

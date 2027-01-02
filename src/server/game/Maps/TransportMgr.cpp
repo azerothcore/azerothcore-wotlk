@@ -17,6 +17,7 @@
 
 #include "TransportMgr.h"
 #include "Config.h"
+#include "DatabaseEnv.h"
 #include "InstanceScript.h"
 #include "MapMgr.h"
 #include "MoveSpline.h"
@@ -24,6 +25,8 @@
 #include "QueryResult.h"
 #include "TaskScheduler.h"
 #include "Transport.h"
+#include "World.h"
+#include "WorldConfig.h"
 #include <chrono>
 
 TransportTemplate::~TransportTemplate()

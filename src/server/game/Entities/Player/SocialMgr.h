@@ -18,14 +18,17 @@
 #ifndef __ACORE_SOCIALMGR_H
 #define __ACORE_SOCIALMGR_H
 
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "ObjectGuid.h"
 #include <map>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 
 class Player;
 class WorldPacket;
+class WorldSession;
 
 enum FriendStatus
 {
@@ -124,6 +127,9 @@ class PlayerSocial
         PlayerSocialMap m_playerSocialMap;
         ObjectGuid m_playerGUID;
 };
+
+// Whether one of the two accounts was recruited by the other one (Refer-a-Friend). Both sessions must exist.
+bool AreAccountsRafLinked(WorldSession const* first, WorldSession const* second);
 
 class SocialMgr
 {
