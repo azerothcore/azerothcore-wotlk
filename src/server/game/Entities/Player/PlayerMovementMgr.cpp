@@ -43,6 +43,7 @@
 #include "SpellDefines.h"
 #include "Timer.h"
 #include "Transport.h"
+#include "Unit.h"
 #include "UnitDefines.h"
 #include "UpdateFields.h"
 #include "World.h"
@@ -658,4 +659,19 @@ void PlayerMovementMgr::ResyncCanFlyToClient()
     bool const enable = *_pendingCanFlyResync;
     _pendingCanFlyResync.reset();
     _player.SetCanFly(enable);
+}
+
+void PlayerMovementMgr::ClearStaleMovementFlags()
+{
+    if (!_player.HasWaterWalkAura() && !_player.HasGhostAura() && !_player.GetCommandStatus(CHEAT_WATERWALK))
+        _player.m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WATERWALKING);
+
+    if (!_player.HasFeatherFallAura())
+        _player.m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_FALLING_SLOW);
+
+    if (!_player.HasHoverAura())
+        _player.m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_HOVER);
+
+    if (!_player.IsGravityDisabled())
+        _player.m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY);
 }

@@ -161,6 +161,9 @@ void WorldSession::HandleMoveWorldportAck()
         return;
     }
 
+    // Drop flags that no longer have a backing aura or state before relocating and sending the initial update
+    GetPlayer()->GetMovementMgr().ClearStaleMovementFlags();
+
     float z = loc.GetPositionZ() + GetPlayer()->GetHoverHeight();
     GetPlayer()->Relocate(loc.GetPositionX(), loc.GetPositionY(), z, loc.GetOrientation());
 
