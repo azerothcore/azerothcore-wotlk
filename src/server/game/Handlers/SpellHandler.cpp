@@ -486,16 +486,30 @@ void WorldSession::HandleOpenWrappedItemCallback(uint8 bagIndex, uint8 slot, Obj
         return;
     }
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-
     Field* fields = result->Fetch();
     uint32 entry = fields[0].Get<uint32>();
     uint32 flags = fields[1].Get<uint32>();
 
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(entry);
+    if (!proto)
+        return;
+
+    InventoryResult msg = GetPlayer()->CanTakeMoreSimilarItems(entry, item->GetCount());
+    if (msg != EQUIP_ERR_OK)
+    {
+        GetPlayer()->SendEquipError(msg, item, nullptr, entry);
+        return;
+    }
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+
     item->SetGuidValue(ITEM_FIELD_GIFTCREATOR, ObjectGuid::Empty);
     item->SetEntry(entry);
     item->SetUInt32Value(ITEM_FIELD_FLAGS, flags);
-    item->SetUInt32Value(ITEM_FIELD_MAXDURABILITY, item->GetTemplate()->MaxDurability);
+    item->SetUInt32Value(ITEM_FIELD_MAXDURABILITY, proto->MaxDurability);
+
+    if (item->IsRefundable())
+        item->SetNotRefundable(GetPlayer(), false, &trans);
 
     item->SetState(ITEM_CHANGED, GetPlayer());
     GetPlayer()->SaveInventoryAndGoldToDB(trans);

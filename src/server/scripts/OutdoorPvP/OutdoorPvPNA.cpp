@@ -288,11 +288,15 @@ bool OutdoorPvPNA::SetupOutdoorPvP()
     return true;
 }
 
-void OutdoorPvPNA::HandlePlayerEnterZone(Player* player, uint32 zone)
+void OutdoorPvPNA::ApplyZoneBuff(Player* player) const
 {
-    // add buffs
     if (player->GetTeamId() == m_obj->GetControllingFaction())
         player->CastSpell(player, NA_CAPTURE_BUFF, true);
+}
+
+void OutdoorPvPNA::HandlePlayerEnterZone(Player* player, uint32 zone)
+{
+    ApplyZoneBuff(player);
     OutdoorPvP::HandlePlayerEnterZone(player, zone);
 }
 
@@ -301,6 +305,12 @@ void OutdoorPvPNA::HandlePlayerLeaveZone(Player* player, uint32 zone)
     // remove buffs
     player->RemoveAurasDueToSpell(NA_CAPTURE_BUFF);
     OutdoorPvP::HandlePlayerLeaveZone(player, zone);
+}
+
+void OutdoorPvPNA::HandlePlayerResurrects(Player* player, uint32 zone)
+{
+    ApplyZoneBuff(player);
+    OutdoorPvP::HandlePlayerResurrects(player, zone);
 }
 
 void OutdoorPvPNA::FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet)

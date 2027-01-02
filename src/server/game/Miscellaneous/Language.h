@@ -1366,6 +1366,11 @@ enum AcoreStrings : uint32
     LANG_CHANNEL_OWNER_NOBODY            = 35503,
     LANG_CHANNEL_OWNER_NOT_FOUND         = 35504,
 
-    LANG_RACIAL_LANGUAGE_UNIVERSAL       = 35505
+    LANG_RACIAL_LANGUAGE_UNIVERSAL       = 35505,
+
+    // Game events in .npc info and .gobject info
+    LANG_SPAWNINFO_EVENT_SPAWNED         = 35506,
+    LANG_SPAWNINFO_EVENT_REMOVED         = 35507,
+    LANG_SPAWNINFO_EVENT_SPAWN_COUNT     = 35508
 };
 #endif
