@@ -50,8 +50,14 @@ public:
             { "write",          HandlePDumpWriteCommand, rbac::RBAC_PERM_COMMAND_PDUMP_WRITE, Console::Yes }
         };
 
+        static ChatCommandTable characterDeletedAccountCommandTable =
+        {
+            { "list",           HandleCharacterDeletedAccountListCommand, rbac::RBAC_PERM_COMMAND_CHARACTER_DELETED_LIST, Console::Yes }
+        };
+
         static ChatCommandTable characterDeletedCommandTable =
         {
+            { "account",        characterDeletedAccountCommandTable },
             { "delete",         HandleCharacterDeletedDeleteCommand,   rbac::RBAC_PERM_COMMAND_CHARACTER_DELETED_DELETE,  Console::Yes },
             { "list",           HandleCharacterDeletedListCommand,     rbac::RBAC_PERM_COMMAND_CHARACTER_DELETED_LIST,    Console::Yes },
             { "restore",        HandleCharacterDeletedRestoreCommand,  rbac::RBAC_PERM_COMMAND_CHARACTER_DELETED_RESTORE, Console::Yes },
@@ -106,6 +112,35 @@ public:
     static constexpr std::size_t MAX_DELETED_CHAR_RESULTS = 50;
 
     /**
+    * Adds the characters of a CHAR_SEL_CHAR_DEL_INFO* query result to the list
+    *
+    * @param foundList a reference to an std::list which will be filled with info data
+    * @param result    the query result, can be null
+    */
+    static void AddDeletedCharacters(DeletedInfoList& foundList, PreparedQueryResult result)
+    {
+        if (!result)
+            return;
+
+        do
+        {
+            Field* fields = result->Fetch();
+
+            DeletedInfo info;
+
+            info.lowGuid    = fields[0].Get<uint32>();
+            info.name       = fields[1].Get<std::string>();
+            info.accountId  = fields[2].Get<uint32>();
+
+            // account name will be empty for nonexisting account
+            AccountMgr::GetName(info.accountId, info.accountName);
+            info.deleteDate = time_t(fields[3].Get<uint32>());
+            info.level      = fields[4].Get<uint8>();
+            foundList.push_back(info);
+        } while (result->NextRow());
+    }
+
+    /**
     * Collects all GUIDs (and related info) from deleted characters which are still in the database.
     *
     * @param foundList    a reference to an std::list which will be filled with info data
@@ -144,25 +179,7 @@ public:
             result = CharacterDatabase.Query(stmt);
         }
 
-        if (result)
-        {
-            do
-            {
-                Field* fields = result->Fetch();
-
-                DeletedInfo info;
-
-                info.lowGuid    = fields[0].Get<uint32>();
-                info.name       = fields[1].Get<std::string>();
-                info.accountId  = fields[2].Get<uint32>();
-
-                // account name will be empty for nonexisting account
-                AccountMgr::GetName(info.accountId, info.accountName);
-                info.deleteDate = time_t(fields[3].Get<uint32>());
-                info.level      = fields[4].Get<uint8>();
-                foundList.push_back(info);
-            } while (result->NextRow());
-        }
+        AddDeletedCharacters(foundList, result);
 
         return true;
     }
@@ -204,6 +221,23 @@ public:
 
         if (!handler->GetSession())
             handler->SendSysMessage(LANG_CHARACTER_DELETED_LIST_BAR);
+    }
+
+    /**
+    * Shows at most MAX_DELETED_CHAR_RESULTS of the found characters and tells if there are more, expected non empty list
+    *
+    * @param foundList contains a list with the found deleted characters, cut to the shown ones
+    */
+    static void HandleCharacterDeletedLimitedListHelper(DeletedInfoList& foundList, ChatHandler* handler)
+    {
+        bool truncated = foundList.size() > MAX_DELETED_CHAR_RESULTS;
+        if (truncated)
+            foundList.resize(MAX_DELETED_CHAR_RESULTS);
+
+        HandleCharacterDeletedListHelper(foundList, handler);
+
+        if (truncated)
+            handler->SendSysMessage(LANG_CHARACTER_DELETED_LIST_LIMIT);
     }
 
     /**
@@ -632,15 +666,40 @@ public:
             return false;
         }
 
-        bool truncated = foundList.size() > MAX_DELETED_CHAR_RESULTS;
-        if (truncated)
-            foundList.resize(MAX_DELETED_CHAR_RESULTS);
+        HandleCharacterDeletedLimitedListHelper(foundList, handler);
+        return true;
+    }
 
-        HandleCharacterDeletedListHelper(foundList, handler);
+    /**
+    * Handles the '.character deleted account list' command, which shows the deleted characters of one account
+    *
+    * @see HandleCharacterDeletedLimitedListHelper
+    * @see HandleCharacterDeletedListCommand
+    *
+    * @param account the account name or id, the id may be of a removed account as its deleted characters stay in the database
+    */
+    static bool HandleCharacterDeletedAccountListCommand(ChatHandler* handler, Variant<AccountIdentifier, uint32> account)
+    {
+        uint32 accountId = *account;
 
-        if (truncated)
-            handler->SendSysMessage(LANG_CHARACTER_DELETED_LIST_LIMIT);
+        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_DEL_INFO_BY_ACCOUNT_LIMIT);
+        stmt->SetData(0, accountId);
 
+        DeletedInfoList foundList;
+        AddDeletedCharacters(foundList, CharacterDatabase.Query(stmt));
+
+        if (foundList.empty())
+        {
+            // a plain id means that no account has this name or id
+            if (account.holds_alternative<uint32>())
+                handler->SendErrorMessage(LANG_CMDPARSER_ACCOUNT_ID_NO_EXIST, accountId);
+            else
+                handler->SendErrorMessage(LANG_CHARACTER_DELETED_LIST_EMPTY);
+
+            return false;
+        }
+
+        HandleCharacterDeletedLimitedListHelper(foundList, handler);
         return true;
     }
 
