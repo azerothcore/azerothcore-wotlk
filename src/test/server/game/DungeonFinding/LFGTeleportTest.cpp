@@ -20,6 +20,9 @@
 #include "GameTime.h"
 #include "Group.h"
 #include "LFGMgr.h"
+#include "MotionMaster.h"
+#include "MoveSpline.h"
+#include "MovementGenerator.h"
 #include "Object.h"
 #include "ObjectGuid.h"
 #include "Opcodes.h"
@@ -28,6 +31,7 @@
 #include "Position.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
+#include "Unit.h"
 #include "UnitDefines.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -210,4 +214,38 @@ TEST_F(LFGTeleportTest, JumpingPlayerAboveJumpStartIsRefused)
     ASSERT_EQ(LfgTeleportPacketCapture::DeniedReasons.size(), 1u);
     EXPECT_EQ(LfgTeleportPacketCapture::DeniedReasons[0], uint32(lfg::LFG_TELEPORTERROR_FALLING));
     EXPECT_FALSE(Traveller->GetMovementMgr().IsBeingTeleportedFar());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(LFGTeleportTest, ServerJumpRefusesTeleportUntilEnded)
+{
+    if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
+        (new IdleMovementFactory())->RegisterSelf();
+
+    Traveller->GetMotionMaster()->Initialize();
+    Traveller->GetMotionMaster()->MoveJump(10.0f, 0.0f, JUMP_START_Z, 10.0f, 10.0f);
+    ASSERT_TRUE(Traveller->IsOnParabolicSpline());
+
+    sLFGMgr->TeleportPlayer(Traveller, false);
+
+    ASSERT_EQ(LfgTeleportPacketCapture::DeniedReasons.size(), 1u);
+    EXPECT_EQ(LfgTeleportPacketCapture::DeniedReasons[0], uint32(lfg::LFG_TELEPORTERROR_FALLING));
+    EXPECT_FALSE(Traveller->GetMovementMgr().IsBeingTeleportedFar());
+
+    LfgTeleportPacketCapture::DeniedReasons.clear();
+    Traveller->movespline->updateState(Traveller->movespline->Duration() + 1);
+    Traveller->DisableSpline();
+    Traveller->GetMotionMaster()->UpdateMotion(0);
+    ASSERT_TRUE(Traveller->movespline->Finalized());
+    ASSERT_FALSE(Traveller->IsOnParabolicSpline());
+
+    sLFGMgr->TeleportPlayer(Traveller, false);
+
+    EXPECT_TRUE(LfgTeleportPacketCapture::DeniedReasons.empty());
+    EXPECT_TRUE(Traveller->GetMovementMgr().IsBeingTeleportedFar());
+    WorldLocation const& dest = Traveller->GetMovementMgr().GetTeleportDest();
+    EXPECT_EQ(dest.GetMapId(), 0u);
+    EXPECT_FLOAT_EQ(dest.GetPositionX(), DEST_X);
+    EXPECT_FLOAT_EQ(dest.GetPositionY(), DEST_Y);
+    EXPECT_FLOAT_EQ(dest.GetPositionZ(), DEST_Z);
 }

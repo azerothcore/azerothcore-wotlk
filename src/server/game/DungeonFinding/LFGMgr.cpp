@@ -2468,7 +2468,7 @@ namespace lfg
         {
             error = LFG_TELEPORTERROR_PLAYER_DEAD;
         }
-        else if (player->Unit::IsFalling() || player->HasUnitState(UNIT_STATE_JUMPING))
+        else if (player->Unit::IsFalling() || player->IsOnParabolicSpline() || player->HasUnitState(UNIT_STATE_JUMPING))
         {
             error = LFG_TELEPORTERROR_FALLING;
         }
