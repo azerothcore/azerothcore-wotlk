@@ -383,18 +383,18 @@ uint32 BattlegroundMgr::CreateClientVisibleInstanceId(BattlegroundTypeId bgTypeI
     // the optimalization would be to use as bitmask std::vector<uint32> - but that would only make code unreadable
 
     BattlegroundClientIdsContainer& clientIds = bgDataStore[bgTypeId]._ClientBattlegroundIds[bracket_id];
-    uint32 lastId = 0;
+    uint32 nextId = 1;
 
-    for (BattlegroundClientIdsContainer::const_iterator itr = clientIds.begin(); itr != clientIds.end();)
+    for (uint32 id : clientIds)
     {
-        if ((++lastId) != *itr) // if there is a gap between the ids, we will break..
+        if (nextId != id)
             break;
 
-        lastId = *itr;
+        ++nextId;
     }
 
-    clientIds.emplace(++lastId);
-    return lastId;
+    clientIds.emplace(nextId);
+    return nextId;
 }
 
 // create a new battleground that will really be used to play
