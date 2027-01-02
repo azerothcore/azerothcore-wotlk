@@ -1933,10 +1933,13 @@ public:
     void SetRank(uint8 rankId) { SetUInt32Value(PLAYER_GUILDRANK, rankId); }
     [[nodiscard]] uint8 GetRank() const { return uint8(GetUInt32Value(PLAYER_GUILDRANK)); }
     void SetGuildTimestamp(uint32 timestamp) { SetUInt32Value(PLAYER_GUILD_TIMESTAMP, timestamp); }
-    void SetGuildIdInvited(uint32 GuildId) { m_GuildIdInvited = GuildId; }
+    void SetGuildIdInvited(uint32 GuildId) { m_GuildIdInvited = GuildId; _guildInviterGuid.Clear(); }
+    // Call after SetGuildIdInvited with a non-zero guild id; cleared whenever SetGuildIdInvited is called.
+    void SetGuildInviterGuid(ObjectGuid guid) { _guildInviterGuid = m_GuildIdInvited ? guid : ObjectGuid::Empty; }
     [[nodiscard]] uint32 GetGuildId() const { return GetUInt32Value(PLAYER_GUILDID);  }
     [[nodiscard]] Guild* GetGuild() const;
     uint32 GetGuildIdInvited() { return m_GuildIdInvited; }
+    [[nodiscard]] ObjectGuid GetGuildInviterGuid() const { return _guildInviterGuid; }
     static void RemovePetitionsAndSigns(ObjectGuid guid, uint32 type);
 
     // Arena Team
@@ -3073,6 +3076,8 @@ private:
     WorldLocation _corpseLocation;
     bool _resurrectUseTimer = false;
     TimePoint _corpseReclaimAllowedTime = TimePoint::min();
+
+    ObjectGuid _guildInviterGuid;
 
     ObjectGuid _pendingLevelGrantGranter;
     TimePoint _pendingLevelGrantExpireTime = TimePoint::min();
