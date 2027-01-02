@@ -325,11 +325,11 @@ void PlayerMenu::SendQuestGiverQuestList(QEmote const& eEmote, std::string const
         // Check if greeting exists. Blizzlike that some creatures have empty greeting
         if (!questGreeting->Greeting.empty())
         {
+            strGreeting = questGreeting->Greeting[DEFAULT_LOCALE];
             LocaleConstant locale = _session->GetSessionDbLocaleIndex();
-            if (questGreeting->Greeting.size() > size_t(locale))
-                strGreeting = questGreeting->Greeting[locale];
-            else
-                strGreeting = questGreeting->Greeting[DEFAULT_LOCALE];
+
+            if (locale != LOCALE_enUS)
+                ObjectMgr::GetLocaleString(questGreeting->Greeting, locale, strGreeting);
         }
 
         data << strGreeting;
