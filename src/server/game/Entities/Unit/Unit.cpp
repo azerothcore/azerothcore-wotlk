@@ -15464,12 +15464,16 @@ void Unit::SetRooted(bool apply, bool stun, bool logout)
 void Unit::SendMoveRoot(bool apply)
 {
     Player const* client = GetClientControlling();
+    if (client && client != this && client->m_mover != this)
+        client = nullptr;
 
     // Apply flags in-place when unit currently is not controlled by a player
     if (!client)
     {
         if (Player* player = ToPlayer())
             player->GetMovementMgr().OnMoveRootSent(apply, std::nullopt);
+        else if (m_movedByPlayer && m_movedByPlayer->IsPlayer())
+            m_movedByPlayer->ToPlayer()->GetMovementMgr().ClearPendingControlledRoot();
 
         if (apply)
         {
@@ -15494,6 +15498,8 @@ void Unit::SendMoveRoot(bool apply)
     {
         if (Player* player = ToPlayer())
             player->GetMovementMgr().OnMoveRootSent(apply, std::nullopt);
+        else if (client)
+            const_cast<Player*>(client)->GetMovementMgr().ClearPendingControlledRoot();
 
         return;
     }
@@ -15519,6 +15525,8 @@ void Unit::SendMoveRoot(bool apply)
 
         if (Player* player = ToPlayer())
             player->GetMovementMgr().OnMoveRootSent(apply, counter);
+        else
+            const_cast<Player*>(client)->GetMovementMgr().OnControlledMoveRootSent(GetGUID(), apply, counter);
     }
 }
 
@@ -15958,9 +15966,15 @@ void Unit::RemoveCharmedBy(Unit* charmer)
         Player* targetPlayer = ToPlayer();
         targetPlayer->SetClientControl(this, true); // verified
 
-        // A root or stun applied during the charm was not sent to this player as controller; re-send it now
-        if (targetPlayer->IsImmobilizedState() && targetPlayer->GetClientControlling() == targetPlayer)
-            targetPlayer->SendMoveRoot(true);
+        // A root or stun applied during the charm was not sent to this player as controller; re-send it now.
+        // If an unroot sent to the former controller was never confirmed, send it to this player now.
+        if (targetPlayer->IsImmobilizedState())
+        {
+            if (targetPlayer->GetClientControlling() == targetPlayer)
+                targetPlayer->SendMoveRoot(true);
+        }
+        else if (targetPlayer->GetMovementMgr().HasPendingUnroot())
+            targetPlayer->SendMoveRoot(false);
 
         // Re-sync only the speed types that changed during the charm.
         for (uint8 i = MOVE_WALK; i < MAX_MOVE_TYPE; ++i)

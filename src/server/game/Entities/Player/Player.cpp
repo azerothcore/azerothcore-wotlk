@@ -46,6 +46,7 @@
 #include "Corpse.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "CreatureData.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
@@ -13348,12 +13349,28 @@ void Player::SetMover(Unit* target)
         LOG_INFO("misc", "Player::SetMover (B1) - {}, {}, {}, {}, {}, {}, {}, {}", GetGUID().ToString(), GetMapId(), GetInstanceId(), FindMap()->GetId(), IsInWorld() ? 1 : 0, IsDuringRemoveFromWorld() ? 1 : 0, _movementMgr->IsBeingTeleported() ? 1 : 0, isBeingLoaded() ? 1 : 0);
         LOG_INFO("misc", "Player::SetMover (B2) - {}, {}, {}, {}, {}, {}, {}, {}", target->GetGUID().ToString(), target->GetMapId(), target->GetInstanceId(), target->FindMap()->GetId(), target->IsInWorld() ? 1 : 0, target->IsDuringRemoveFromWorld() ? 1 : 0, (target->ToPlayer() && target->ToPlayer()->GetMovementMgr().IsBeingTeleported() ? 1 : 0), target->isBeingLoaded() ? 1 : 0);
     }
+    Unit* oldMover = m_mover;
     m_mover->m_movedByPlayer = nullptr;
-    if (m_mover->IsCreature())
-        m_mover->GetMotionMaster()->Initialize();
-
     m_mover = target;
     m_mover->m_movedByPlayer = this;
+
+    if (oldMover != target)
+    {
+        bool const hadPendingRoot = _movementMgr->ClearPendingControlledRoot(oldMover->GetGUID());
+        if (Creature* oldCreature = oldMover->ToCreature())
+        {
+            if (oldCreature->IsInWorld() && !oldCreature->IsDuringRemoveFromWorld())
+            {
+                bool const rooted = oldCreature->IsImmobilizedState() ||
+                    (oldCreature->GetCreatureTemplate() && oldCreature->GetMovementTemplate().IsRooted());
+                if (rooted ? !oldCreature->HasUnitMovementFlag(MOVEMENTFLAG_ROOT) : hadPendingRoot)
+                    oldCreature->SendMoveRoot(rooted);
+            }
+
+            oldCreature->GetMotionMaster()->Initialize();
+        }
+    }
+
     if (m_mover->IsCreature())
         m_mover->GetMotionMaster()->Initialize();
 }

@@ -1857,6 +1857,7 @@ public:
     void ResumeMovement(uint32 timer = 0, uint8 slot = 0);
 
     void SetControlled(bool apply, UnitState state, Unit* source = nullptr, bool isFear = false);
+    void SendMoveRoot(bool state);
     void DisableRotate(bool apply);
     void DisableSpline();
 
@@ -2242,7 +2243,6 @@ protected:
     void UpdateFearAndConfuseFlags();
     void SetStunned(bool apply);
     void SetRooted(bool apply, bool stun = false, bool logout = false);
-    void SendMoveRoot(bool state);
 
     //----------- Protected variables ----------//
     UnitAI* i_AI;
