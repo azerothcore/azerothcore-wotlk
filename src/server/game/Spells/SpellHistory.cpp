@@ -824,20 +824,18 @@ bool SpellHistory::HasItemCooldown(uint32 spellId, uint32 itemId) const
 
 uint32 SpellHistory::GetRemainingCooldown(SpellInfo const* spellInfo, uint32 itemId /*= 0*/) const
 {
-    Clock::time_point end;
-    if (CooldownEntry const* entry = FindSpellCooldown(spellInfo->Id, itemId))
-        end = entry->CooldownEnd;
-    else if (CooldownEntry const* categoryEntry = GetBlockingCategoryCooldown(spellInfo, itemId))
-        end = categoryEntry->CategoryEnd;
-    else
-        return 0;
-
     Clock::time_point now = GameTime::GetSystemTime();
-    if (end < now)
+    Clock::time_point end = now;
+    if (CooldownEntry const* entry = FindSpellCooldown(spellInfo->Id, itemId))
+        end = std::max(end, entry->CooldownEnd);
+
+    if (CooldownEntry const* categoryEntry = GetBlockingCategoryCooldown(spellInfo, itemId))
+        end = std::max(end, categoryEntry->CategoryEnd);
+
+    if (end <= now)
         return 0;
 
-    Clock::duration remaining = end - now;
-    return uint32(std::chrono::duration_cast<std::chrono::milliseconds>(remaining).count());
+    return uint32(std::chrono::duration_cast<std::chrono::milliseconds>(end - now).count());
 }
 
 uint32 SpellHistory::GetRemainingCooldown(uint32 spellId) const

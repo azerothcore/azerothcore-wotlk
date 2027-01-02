@@ -12232,6 +12232,34 @@ void Player::ApplyEquipCooldown(Item* pItem)
             itemAura->AddProcCooldown(cooldownStart + procEntry->Cooldown);
     };
 
+    auto applyUseCooldown = [this, pItem](SpellInfo const* spellInfo, uint32 spellId, bool perItemCooldown)
+    {
+        SpellHistory* history = GetSpellHistory();
+        if (spellInfo && history->GetRemainingCooldown(spellInfo, pItem->GetEntry()) > 30 * IN_MILLISECONDS)
+            return;
+
+        // Keep any active category cooldown on this entry when extending a shorter cooldown to 30s
+        SpellHistory::Clock::time_point const now = GameTime::GetSystemTime();
+        uint32 categoryId = 0;
+        SpellHistory::Clock::time_point categoryEnd = now;
+        SpellHistory::SpellCooldownKey const key{ spellId, perItemCooldown ? pItem->GetEntry() : 0 };
+        auto const& cooldowns = history->GetSpellCooldowns();
+        if (auto itr = cooldowns.find(key); itr != cooldowns.end()
+            && itr->second.CategoryId && itr->second.CategoryEnd > now)
+        {
+            categoryId = itr->second.CategoryId;
+            categoryEnd = itr->second.CategoryEnd;
+        }
+
+        history->AddCooldown(spellId, pItem->GetEntry(), now + 30s, categoryId, categoryEnd, false, perItemCooldown);
+        history->AnnounceToSpectators(key, 30 * IN_MILLISECONDS);
+
+        WorldPacket data(SMSG_ITEM_COOLDOWN, 12);
+        data << pItem->GetGUID();
+        data << spellId;
+        SendDirectMessage(&data);
+    };
+
     for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
     {
         _Spell const& spellData = pItem->GetTemplate()->Spells[i];
@@ -12256,23 +12284,11 @@ void Player::ApplyEquipCooldown(Item* pItem)
         if (spellData.SpellCooldown <= 3000 && spellData.SpellCategoryCooldown <= 3000 && (!spellInfo || (spellInfo->RecoveryTime <= 3000 && spellInfo->CategoryRecoveryTime <= 3000)))
             continue;
 
-        // Don't replace longer cooldowns by equip cooldown if we have any.
-        if (spellInfo && GetSpellHistory()->HasItemCooldown(spellData.SpellId, pItem->GetEntry())
-            && GetSpellHistory()->GetRemainingCooldown(spellInfo, pItem->GetEntry()) > 30 * IN_MILLISECONDS)
-            continue;
-
         // xinef: dont apply eqiup cooldown for spells with this attribute
         if (spellInfo && spellInfo->HasAttribute(SPELL_ATTR0_NOT_IN_COMBAT_ONLY_PEACEFUL))
             continue;
 
-        GetSpellHistory()->AddCooldown(spellData.SpellId, pItem->GetEntry(), 30s);
-        GetSpellHistory()->AnnounceToSpectators(SpellHistory::SpellCooldownKey{ uint32(spellData.SpellId), 0 },
-            30 * IN_MILLISECONDS);
-
-        WorldPacket data(SMSG_ITEM_COOLDOWN, 12);
-        data << pItem->GetGUID();
-        data << uint32(spellData.SpellId);
-        SendDirectMessage(&data);
+        applyUseCooldown(spellInfo, uint32(spellData.SpellId), false);
     }
 
     // Enchantment equip spells are not included in the item template spell list.
@@ -12304,19 +12320,7 @@ void Player::ApplyEquipCooldown(Item* pItem)
             if (spellInfo->RecoveryTime <= 3000 && spellInfo->CategoryRecoveryTime <= 3000)
                 continue;
 
-            // never shorten a longer cooldown this item entry already has
-            if (GetSpellHistory()->HasCooldown(spellInfo->Id, pItem->GetEntry())
-                && GetSpellHistory()->GetRemainingCooldown(spellInfo, pItem->GetEntry()) > 30 * IN_MILLISECONDS)
-                continue;
-
-            GetSpellHistory()->AddCooldown(spellInfo->Id, pItem->GetEntry(), 30s, true);
-            GetSpellHistory()->AnnounceToSpectators(SpellHistory::SpellCooldownKey{ spellInfo->Id, pItem->GetEntry() },
-                30 * IN_MILLISECONDS);
-
-            WorldPacket data(SMSG_ITEM_COOLDOWN, 12);
-            data << pItem->GetGUID();
-            data << uint32(spellInfo->Id);
-            SendDirectMessage(&data);
+            applyUseCooldown(spellInfo, spellInfo->Id, true);
         }
     }
 }
