@@ -17,14 +17,18 @@
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "DBCStores.h"
+#include "MotionMaster.h"
 #include "MovementGenerator.h"
+#include "MoveSpline.h"
 #include "Opcodes.h"
 #include "PlayerMovementMgr.h"
 #include "ScriptDefines/MovementHandlerScript.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
 #include "Transport.h"
+#include "UnitDefines.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -1585,6 +1589,90 @@ TEST_F(MovementValidationTest, KnockBackAckAcceptedOnceForItsKnockback)
 
     EXPECT_TRUE(PlayerA->SentPackets().empty());
     EXPECT_FALSE(PlayerA->GetMovementMgr().CanTeleport());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, KnockbackStopsChargeAndAcceptsAck)
+{
+    PlayerA->GetMotionMaster()->Initialize();
+    float const chargeDestX = StartPos.GetPositionX() + 20.0f;
+    PlayerA->GetMotionMaster()->MoveCharge(chargeDestX, StartPos.GetPositionY(), StartPos.GetPositionZ(),
+        SPEED_CHARGE, EVENT_CHARGE);
+    ASSERT_EQ(PlayerA->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED), POINT_MOTION_TYPE);
+    ASSERT_FALSE(PlayerA->movespline->Finalized());
+    ASSERT_TRUE(PlayerA->HasUnitState(UNIT_STATE_CHARGING));
+
+    int32 const halfDuration = PlayerA->movespline->Duration() / 2;
+    ASSERT_GT(halfDuration, 0);
+    PlayerA->movespline->updateState(halfDuration);
+    ASSERT_TRUE(PlayerA->movespline->HasStarted());
+    ASSERT_FALSE(PlayerA->movespline->Finalized());
+    Movement::Location const midPos = PlayerA->movespline->ComputePosition();
+    ASSERT_GT(midPos.x, StartPos.GetPositionX());
+    ASSERT_LT(midPos.x, chargeDestX);
+
+    PlayerA->ClearSentPackets();
+    PlayerA->GetMovementMgr().SetCanTeleport(false);
+    PlayerA->KnockbackFrom(StartPos.GetPositionX() - 5.0f, StartPos.GetPositionY(), 15.0f, 10.0f);
+    uint32 const counter = PlayerA->GetSession()->GetOrderCounter() - 1;
+
+    EXPECT_TRUE(PlayerA->movespline->Finalized());
+    EXPECT_NEAR(PlayerA->GetPositionX(), midPos.x, 0.01f);
+    EXPECT_EQ(PlayerA->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED), NULL_MOTION_TYPE);
+    EXPECT_FALSE(PlayerA->HasUnitState(UNIT_STATE_CHARGING | UNIT_STATE_ROAMING | UNIT_STATE_ROAMING_MOVE));
+    EXPECT_FALSE(PlayerA->HasUnitMovementFlag(
+        MOVEMENTFLAG_SPLINE_ENABLED | MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD));
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), SMSG_MONSTER_MOVE);
+
+    // A speed change after the knockback must not restart the ended charge
+    PlayerA->ClearSentPackets();
+    PlayerA->GetMotionMaster()->propagateSpeedChange();
+    PlayerA->GetMotionMaster()->UpdateMotion(50);
+    EXPECT_TRUE(PlayerA->movespline->Finalized());
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    Position const launchPos(midPos.x + 1.0f, StartPos.GetPositionY(), StartPos.GetPositionZ(),
+        StartPos.GetOrientation());
+    WorldPacket ack = BuildKnockBackAckPacket(PlayerA->GetGUID(), counter, launchPos);
+    PlayerA->GetSession()->HandleMoveKnockBackAck(ack);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_KNOCK_BACK);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), launchPos.GetPositionX());
+    EXPECT_TRUE(PlayerA->GetMovementMgr().CanTeleport());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, KnockbackSameTickStopsPrePathedCharge)
+{
+    PlayerA->GetMotionMaster()->Initialize();
+    float const chargeDestX = StartPos.GetPositionX() + 20.0f;
+    PlayerA->GetMotionMaster()->MoveCharge(chargeDestX, StartPos.GetPositionY(), StartPos.GetPositionZ(),
+        SPEED_CHARGE, EVENT_CHARGE_PREPATH);
+    ASSERT_FALSE(PlayerA->movespline->HasStarted());
+    ASSERT_FALSE(PlayerA->movespline->Finalized());
+    ASSERT_TRUE(PlayerA->HasUnitState(UNIT_STATE_CHARGING));
+
+    PlayerA->ClearSentPackets();
+    PlayerA->KnockbackFrom(StartPos.GetPositionX() - 5.0f, StartPos.GetPositionY(), 15.0f, 10.0f);
+    uint32 const counter = PlayerA->GetSession()->GetOrderCounter() - 1;
+
+    EXPECT_TRUE(PlayerA->movespline->Finalized());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_EQ(PlayerA->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED), NULL_MOTION_TYPE);
+    EXPECT_FALSE(PlayerA->HasUnitState(UNIT_STATE_CHARGING | UNIT_STATE_ROAMING | UNIT_STATE_ROAMING_MOVE));
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), SMSG_MONSTER_MOVE);
+
+    PlayerA->ClearSentPackets();
+    WorldPacket ack = BuildKnockBackAckPacket(PlayerA->GetGUID(), counter, NearbyPos);
+    PlayerA->GetSession()->HandleMoveKnockBackAck(ack);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_KNOCK_BACK);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
 }
 
 // cppcheck-suppress syntaxError
