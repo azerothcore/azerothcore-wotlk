@@ -981,19 +981,25 @@ int32 Player::getMaxTimer(MirrorTimerType timer)
     switch (timer)
     {
         case FATIGUE_TIMER:
+            if ((!IsAlive() && !HasPlayerFlag(PLAYER_FLAGS_GHOST)) || HasSpiritOfRedemptionAura())
+                return DISABLED_MIRROR_TIMER;
+
             return MINUTE * IN_MILLISECONDS;
         case BREATH_TIMER:
             {
-                if (!IsAlive() || HasWaterBreathingAura() || GetSession()->GetSecurity() >= AccountTypes(sWorld->getIntConfig(CONFIG_DISABLE_BREATHING)))
+                if (!IsAlive() || HasSpiritOfRedemptionAura() || HasWaterBreathingAura() ||
+                    GetSession()->GetSecurity() >= AccountTypes(sWorld->getIntConfig(CONFIG_DISABLE_BREATHING)))
                     return DISABLED_MIRROR_TIMER;
+
                 int32 UnderWaterTime = sWorld->getIntConfig(CONFIG_WATER_BREATH_TIMER);
                 UnderWaterTime *= GetTotalAuraMultiplier(SPELL_AURA_MOD_WATER_BREATHING);
                 return UnderWaterTime;
             }
         case FIRE_TIMER:
             {
-                if (!IsAlive())
+                if (!IsAlive() || HasSpiritOfRedemptionAura())
                     return DISABLED_MIRROR_TIMER;
+
                 return 2020;
             }
         default:
@@ -1017,18 +1023,24 @@ void Player::HandleDrowning(uint32 time_diff)
         }
         else                                                              // If activated - do tick
         {
-            m_MirrorTimer[BREATH_TIMER] -= time_diff;
-            // Timer limit - need deal damage
-            if (m_MirrorTimer[BREATH_TIMER] < 0)
+            // Resync before ticking so a damage tick does not drop a stop or refresh
+            if (!(m_MirrorTimerFlagsLast & UNDERWATER_INWATER))
+                SendMirrorTimer(BREATH_TIMER, getMaxTimer(BREATH_TIMER),
+                    std::max(m_MirrorTimer[BREATH_TIMER], int32(0)), -1);
+
+            if (m_MirrorTimer[BREATH_TIMER] != DISABLED_MIRROR_TIMER)
             {
-                m_MirrorTimer[BREATH_TIMER] += 1 * IN_MILLISECONDS;
-                // Calculate and deal damage
-                /// @todo: Check this formula
-                uint32 damage = GetMaxHealth() / 5 + urand(0, GetLevel() - 1);
-                EnvironmentalDamage(DAMAGE_DROWNING, damage);
+                m_MirrorTimer[BREATH_TIMER] -= time_diff;
+                // Timer limit - need deal damage
+                if (m_MirrorTimer[BREATH_TIMER] < 0)
+                {
+                    m_MirrorTimer[BREATH_TIMER] += 1 * IN_MILLISECONDS;
+                    // Calculate and deal damage
+                    /// @todo: Check this formula
+                    uint32 damage = GetMaxHealth() / 5 + urand(0, GetLevel() - 1);
+                    EnvironmentalDamage(DAMAGE_DROWNING, damage);
+                }
             }
-            else if (!(m_MirrorTimerFlagsLast & UNDERWATER_INWATER))      // Update time in client if need
-                SendMirrorTimer(BREATH_TIMER, getMaxTimer(BREATH_TIMER), m_MirrorTimer[BREATH_TIMER], -1);
         }
     }
     else if (m_MirrorTimer[BREATH_TIMER] != DISABLED_MIRROR_TIMER)        // Regen timer
@@ -1053,21 +1065,26 @@ void Player::HandleDrowning(uint32 time_diff)
         }
         else
         {
-            m_MirrorTimer[FATIGUE_TIMER] -= time_diff;
-            // Timer limit - need deal damage or teleport ghost to graveyard
-            if (m_MirrorTimer[FATIGUE_TIMER] < 0)
+            if (!(m_MirrorTimerFlagsLast & UNDERWATER_INDARKWATER))
+                SendMirrorTimer(FATIGUE_TIMER, getMaxTimer(FATIGUE_TIMER),
+                    std::max(m_MirrorTimer[FATIGUE_TIMER], int32(0)), -1);
+
+            if (m_MirrorTimer[FATIGUE_TIMER] != DISABLED_MIRROR_TIMER)
             {
-                m_MirrorTimer[FATIGUE_TIMER] += 1 * IN_MILLISECONDS;
-                if (IsAlive())                                            // Calculate and deal damage
+                m_MirrorTimer[FATIGUE_TIMER] -= time_diff;
+                // Timer limit - need deal damage or teleport ghost to graveyard
+                if (m_MirrorTimer[FATIGUE_TIMER] < 0)
                 {
-                    uint32 damage = GetMaxHealth() / 5 + urand(0, GetLevel() - 1);
-                    EnvironmentalDamage(DAMAGE_EXHAUSTED, damage);
+                    m_MirrorTimer[FATIGUE_TIMER] += 1 * IN_MILLISECONDS;
+                    if (IsAlive())                                            // Calculate and deal damage
+                    {
+                        uint32 damage = GetMaxHealth() / 5 + urand(0, GetLevel() - 1);
+                        EnvironmentalDamage(DAMAGE_EXHAUSTED, damage);
+                    }
+                    else if (HasPlayerFlag(PLAYER_FLAGS_GHOST))       // Teleport ghost to graveyard
+                        RepopAtGraveyard();
                 }
-                else if (HasPlayerFlag(PLAYER_FLAGS_GHOST))       // Teleport ghost to graveyard
-                    RepopAtGraveyard();
             }
-            else if (!(m_MirrorTimerFlagsLast & UNDERWATER_INDARKWATER))
-                SendMirrorTimer(FATIGUE_TIMER, getMaxTimer(FATIGUE_TIMER), m_MirrorTimer[FATIGUE_TIMER], -1);
         }
     }
     else if (m_MirrorTimer[FATIGUE_TIMER] != DISABLED_MIRROR_TIMER)       // Regen timer
