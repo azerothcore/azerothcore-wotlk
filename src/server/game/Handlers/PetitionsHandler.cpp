@@ -694,11 +694,10 @@ void WorldSession::HandleTurnInPetitionOpcode(WorldPacket& recvData)
         return;
     }
 
-    // Creating the guild/arena team erases the owner's petition from PetitionStore, so don't use it afterwards
+    // Destroying the charter erases the petition from PetitionStore, so copy its fields first
     ObjectGuid ownerGuid = petition->ownerGuid;
     uint8 type = petition->petitionType;
     std::string name = petition->petitionName;
-    uint32 petitionId = petition->petitionId;
 
     // Only the petition owner can turn in the petition
     if (_player->GetGUID() != ownerGuid)
@@ -826,21 +825,6 @@ void WorldSession::HandleTurnInPetitionOpcode(WorldPacket& recvData)
                 arenaTeam->AddMember(itr->first);
             }
     }
-
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PETITION_BY_ID);
-    stmt->SetData(0, petitionId);
-    trans->Append(stmt);
-
-    stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PETITION_SIGNATURE_BY_ID);
-    stmt->SetData(0, petitionId);
-    trans->Append(stmt);
-
-    CharacterDatabase.CommitTransaction(trans);
-
-    // xinef: clear petition store (petition and signatures)
-    sPetitionMgr->RemovePetition(petitionGuid);
 
     // created
     LOG_DEBUG("network", "TURN IN PETITION {}", petitionGuid.ToString());

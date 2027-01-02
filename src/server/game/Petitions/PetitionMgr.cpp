@@ -23,6 +23,7 @@
 #include "Player.h"
 #include "QueryResult.h"
 #include "Timer.h"
+#include <vector>
 
 PetitionMgr::PetitionMgr()
 {
@@ -133,29 +134,44 @@ void PetitionMgr::RemovePetition(ObjectGuid petitionGUID)
 
 void PetitionMgr::RemovePetitionByOwnerAndType(ObjectGuid ownerGuid, uint8 type)
 {
+    std::vector<ObjectGuid> chartersToRemove;
     for (PetitionContainer::iterator itr = PetitionStore.begin(); itr != PetitionStore.end();)
     {
         if (itr->second.ownerGuid == ownerGuid && (!type || type == itr->second.petitionType))
         {
-            // Remove invalid charter item
             if (type == itr->second.petitionType)
-            {
-                if (Player* owner = ObjectAccessor::FindConnectedPlayer(ownerGuid))
-                {
-                    if (Item* item = owner->GetItemByGuid(itr->first))
-                    {
-                        owner->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
-                    }
-                }
-            }
+                chartersToRemove.push_back(itr->first);
 
-            // remove signatures
+            PetitionIdToItemGuid.erase(itr->second.petitionId);
             SignatureStore.erase(itr->first);
             PetitionStore.erase(itr++);
         }
         else
             ++itr;
     }
+
+    if (chartersToRemove.empty())
+        return;
+
+    if (Player* owner = ObjectAccessor::FindConnectedPlayer(ownerGuid))
+    {
+        for (ObjectGuid const& charterGuid : chartersToRemove)
+        {
+            if (Item* item = owner->GetItemByGuid(charterGuid))
+                owner->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+        }
+
+        return;
+    }
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    for (ObjectGuid const& charterGuid : chartersToRemove)
+    {
+        Item::DeleteFromInventoryDB(trans, charterGuid.GetCounter());
+        Item::DeleteFromDB(trans, charterGuid.GetCounter());
+    }
+
+    CharacterDatabase.CommitTransaction(trans);
 }
 
 Petition const* PetitionMgr::GetPetition(ObjectGuid petitionGUID) const
