@@ -392,7 +392,7 @@ TEST(CalendarTimesPackedTimeTest, ReadPackedTimeKeepsSummerHourAndHandlesTransit
     EXPECT_EQ(gapTm.tm_year + 1900, 2027);
     EXPECT_EQ(gapTm.tm_mon + 1, 3);
     EXPECT_EQ(gapTm.tm_mday, 14);
-    EXPECT_NE(gapTm.tm_hour, 2);
+    EXPECT_EQ(gapTm.tm_hour, 3);
     EXPECT_EQ(gapTm.tm_min, 30);
 
     // Repeated fall-back hour (2027-11-07 01:30 in CST6CDT) keeps the local clock time
