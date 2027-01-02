@@ -14,9 +14,12 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
 #include "Spell.h"
+#include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
@@ -34,6 +37,7 @@ constexpr uint32 SPELL_EXECUTE_DAMAGE = 20647;
 constexpr uint32 SPELL_SLAM_DAMAGE = 50783;
 constexpr uint32 SPELL_SHADOW_WORD_PAIN = 589;
 constexpr uint32 SPELL_DARK_PACT = 18220;
+constexpr uint32 SPELL_NITROUS_BOOST = 27746;
 constexpr uint32 SPELL_SCHOOL_IMMUNITY_AURA = 900002;
 
 class SpellCombatLogCapture : public ServerScript
@@ -257,4 +261,33 @@ TEST_F(SpellCombatLogTest, PowerDrainShowsTheGainOnce)
     EXPECT_EQ(Target->GetPower(POWER_MANA), 4700u);
     EXPECT_FLOAT_EQ(mob->TestGetThreatMgr().GetThreat(Caster), 150.0f);
     mob->CleanupCombatState();
+}
+
+// Nitrous Boost drains mana on each tick and must not log a mana gain
+TEST_F(SpellCombatLogTest, NitrousBoostTickDrainsManaWithoutEnergizeLog)
+{
+    Caster->setPowerType(POWER_MANA);
+    Caster->SetMaxPower(POWER_MANA, 60);
+    Caster->SetPower(POWER_MANA, 60);
+
+    Aura* boost = Caster->AddAura(AddSpell(SpellInfoBuilder()
+        .WithId(SPELL_NITROUS_BOOST)
+        .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_PERIODIC_TRIGGER_SPELL)), 0x1, Caster);
+    ASSERT_NE(boost, nullptr);
+    SpellCombatLogCapture::Sent.clear();
+
+    boost->GetEffect(EFFECT_0)->PeriodicTick(boost->GetApplicationOfTarget(Caster->GetGUID()), Caster);
+
+    EXPECT_EQ(Caster->GetPower(POWER_MANA), 50u);
+    EXPECT_TRUE(SpellCombatLogCapture::Get(SMSG_SPELLENERGIZELOG).empty());
+
+    std::vector<WorldPacket> updates = SpellCombatLogCapture::Get(SMSG_POWER_UPDATE);
+    ASSERT_EQ(updates.size(), 1u);
+    ObjectGuid unit;
+    uint8 powerType = 0;
+    uint32 power = 0;
+    updates[0] >> unit.ReadAsPacked() >> powerType >> power;
+    EXPECT_EQ(unit, Caster->GetGUID());
+    EXPECT_EQ(powerType, POWER_MANA);
+    EXPECT_EQ(power, 50u);
 }

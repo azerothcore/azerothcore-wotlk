@@ -6222,12 +6222,10 @@ void AuraEffect::HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster) 
                         // Nitrous Boost
                         case 27746:
                             if (caster && target->GetPower(POWER_MANA) >= 10)
-                            {
                                 target->ModifyPower(POWER_MANA, -10);
-                                target->SendEnergizeSpellLog(caster, 27746, 10, POWER_MANA);
-                            }
                             else
                                 target->RemoveAurasDueToSpell(27746);
+
                             return;
                         // Frost Blast
                         case 27808:

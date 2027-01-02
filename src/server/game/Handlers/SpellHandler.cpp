@@ -937,8 +937,7 @@ void WorldSession::HandleCancelChanneling(WorldPacket& recvData)
 
 void WorldSession::HandleTotemDestroyed(WorldPackets::Totem::TotemDestroyed& totemDestroyed)
 {
-    // ignore for remote control state
-    if (_player->m_mover != _player)
+    if (_player->IsCharmed())
         return;
 
     if (totemDestroyed.Slot >= MAX_TOTEM_SLOT - SUMMON_SLOT_TOTEM_FIRE)
