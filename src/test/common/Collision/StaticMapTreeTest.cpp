@@ -247,6 +247,14 @@ TEST(StaticMapTreeTest, NonTiledMapPreservesTreeOrderForUnsortedSpawnIds)
     VMAP::StaticMapTree tree(mapId, dir.Dst.string());
     ASSERT_TRUE(tree.InitMap("999.vmtree"));
 
+    VMAP::ModelInstance* models = nullptr;
+    uint32 count = 0;
+    tree.GetModelInstances(models, count);
+    ASSERT_EQ(count, 2u);
+    ASSERT_NE(models, nullptr);
+    EXPECT_EQ(models[0].ID, 10u);
+    EXPECT_EQ(models[1].ID, 20u);
+
     EXPECT_FALSE(tree.isInLineOfSight(
         G3D::Vector3(GLOBAL_WMO_OFFSET - 5.0f, GLOBAL_WMO_OFFSET, 0.0f),
         G3D::Vector3(GLOBAL_WMO_OFFSET + 5.0f, GLOBAL_WMO_OFFSET, 0.0f),
