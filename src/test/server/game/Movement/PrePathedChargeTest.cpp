@@ -21,8 +21,11 @@
 #include "CreatureAI.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
+#include "Define.h"
+#include "DetourAlloc.h"
 #include "DetourNavMesh.h"
 #include "DetourNavMeshBuilder.h"
+#include "IWorld.h"
 #include "MapCollisionData.h"
 #include "MapDefines.h"
 #include "MotionMaster.h"
@@ -30,10 +33,12 @@
 #include "MoveSpline.h"
 #include "MoveSplineFlag.h"
 #include "MoveSplineInit.h"
+#include "MoveSplineInitArgs.h"
 #include "Opcodes.h"
 #include "PathGenerator.h"
 #include "Random.h"
 #include "SharedDefines.h"
+#include "Unit.h"
 #include "UnitDefines.h"
 #include "World.h"
 #include "WorldConfig.h"
@@ -45,6 +50,7 @@
 #include "gtest/gtest.h"
 #include <G3D/Vector3.h>
 #include <array>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <memory>

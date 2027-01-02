@@ -23,6 +23,7 @@
 #include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "SharedDefines.h"
 #include "TemporarySummon.h"
 #include "UnitDefines.h"
 #include "World.h"
