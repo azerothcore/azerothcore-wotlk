@@ -23,7 +23,8 @@
 namespace lfg
 {
     LfgGroupData::LfgGroupData(): m_State(LFG_STATE_NONE), m_OldState(LFG_STATE_NONE),
-        m_Dungeon(0), _isLFGGroup(false), m_KicksLeft(sWorld->getIntConfig(CONFIG_LFG_MAX_KICK_COUNT))
+        m_Dungeon(0), _isLFGGroup(false), m_KicksLeft(sWorld->getIntConfig(CONFIG_LFG_MAX_KICK_COUNT)),
+        _voteKickActive(false)
     { }
 
     LfgGroupData::~LfgGroupData()
@@ -102,6 +103,11 @@ namespace lfg
             --m_KicksLeft;
     }
 
+    void LfgGroupData::SetVoteKick(bool active)
+    {
+        _voteKickActive = active;
+    }
+
     LfgState LfgGroupData::GetState() const
     {
         return m_State;
@@ -138,6 +144,11 @@ namespace lfg
     uint8 LfgGroupData::GetKicksLeft() const
     {
         return m_KicksLeft;
+    }
+
+    bool LfgGroupData::IsVoteKickActive() const
+    {
+        return _voteKickActive;
     }
 
     void LfgGroupData::AddRandomQueuedPlayer(ObjectGuid guid)

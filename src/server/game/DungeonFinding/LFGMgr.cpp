@@ -486,9 +486,8 @@ namespace lfg
                         ObjectGuid pguid = itVotes->first;
                         if (pguid != boot.victim)
                             SendLfgBootProposalUpdate(pguid, boot);
-                        SetState(pguid, LFG_STATE_DUNGEON);
                     }
-                    SetState(itBoot->first, LFG_STATE_DUNGEON);
+                    SetVoteKick(itBoot->first, false);
                     BootsStore.erase(itBoot);
                 }
             }
@@ -2248,7 +2247,8 @@ namespace lfg
        @param[in]     itProposal Iterator to the proposal to remove
        @param[in]     type Type of removal (LFG_UPDATETYPE_PROPOSAL_FAILED, LFG_UPDATETYPE_PROPOSAL_DECLINED)
     */
-    void LFGMgr::RemoveProposal(LfgProposalContainer::iterator itProposal, LfgUpdateType type)
+    void LFGMgr::RemoveProposal(LfgProposalContainer::iterator itProposal, LfgUpdateType type,
+        ObjectGuid removeGroup /*= ObjectGuid::Empty*/)
     {
         LfgProposal& proposal = itProposal->second;
         proposal.state = LFG_PROPOSAL_FAILED;
@@ -2261,24 +2261,31 @@ namespace lfg
                     it->second.accept = LFG_ANSWER_DENY;
 
         // Penalize declines and timeouts, including players who disconnected during the proposal.
-        for (LfgProposalPlayerContainer::iterator it = proposal.players.begin(); it != proposal.players.end(); ++it)
-            if (it->second.accept == LFG_ANSWER_DENY)
-            {
-                PlayersStore[it->first].SetDeclineCooldown(GameTime::GetGameTime().count() + LFG_TIME_DECLINE_COOLDOWN);
-                if (Player* plr = ObjectAccessor::FindPlayer(it->first))
+        if (!removeGroup)
+        {
+            for (LfgProposalPlayerContainer::iterator it = proposal.players.begin(); it != proposal.players.end(); ++it)
+                if (it->second.accept == LFG_ANSWER_DENY)
                 {
-                    // Do not shorten an existing random-run cooldown.
-                    if (Aura* aura = plr->GetAura(LFG_SPELL_DUNGEON_COOLDOWN))
-                        if (aura->GetDuration() >= LFG_TIME_DECLINE_COOLDOWN * IN_MILLISECONDS)
-                            continue;
+                    PlayersStore[it->first].SetDeclineCooldown(
+                        GameTime::GetGameTime().count() + LFG_TIME_DECLINE_COOLDOWN);
+                    if (Player* plr = ObjectAccessor::FindPlayer(it->first))
+                    {
+                        // Do not shorten an existing random-run cooldown.
+                        if (Aura* aura = plr->GetAura(LFG_SPELL_DUNGEON_COOLDOWN))
+                            if (aura->GetDuration() >= LFG_TIME_DECLINE_COOLDOWN * IN_MILLISECONDS)
+                                continue;
 
-                    if (Aura* aura = plr->AddAura(LFG_SPELL_DUNGEON_COOLDOWN, plr))
-                        aura->SetDuration(LFG_TIME_DECLINE_COOLDOWN * IN_MILLISECONDS);
+                        if (Aura* aura = plr->AddAura(LFG_SPELL_DUNGEON_COOLDOWN, plr))
+                            aura->SetDuration(LFG_TIME_DECLINE_COOLDOWN * IN_MILLISECONDS);
+                    }
                 }
-            }
+        }
 
         // Mark players/groups to be removed
         LfgGuidSet toRemove;
+        if (removeGroup)
+            toRemove.insert(removeGroup);
+
         for (LfgProposalPlayerContainer::iterator it = proposal.players.begin(); it != proposal.players.end(); ++it)
         {
             if (it->second.accept == LFG_ANSWER_AGREE)
@@ -2370,7 +2377,7 @@ namespace lfg
     */
     void LFGMgr::InitBoot(ObjectGuid gguid, ObjectGuid kicker, ObjectGuid victim, std::string const& reason)
     {
-        SetState(gguid, LFG_STATE_BOOT);
+        SetVoteKick(gguid, true);
 
         LfgPlayerBoot& boot = BootsStore[gguid];
         boot.inProgress = true;
@@ -2384,7 +2391,6 @@ namespace lfg
         for (LfgGuidSet::const_iterator itr = players.begin(); itr != players.end(); ++itr)
         {
             ObjectGuid guid = (*itr);
-            SetState(guid, LFG_STATE_BOOT);
             boot.votes[guid] = LFG_ANSWER_PENDING;
         }
 
@@ -2414,10 +2420,12 @@ namespace lfg
 
         LfgPlayerBoot& boot = itBoot->second;
 
-        if (boot.votes[guid] != LFG_ANSWER_PENDING)    // Cheat check: Player can't vote twice
+        // A player who joined the group after the vote began has no vote, and nobody votes twice
+        auto itVote = boot.votes.find(guid);
+        if (itVote == boot.votes.end() || itVote->second != LFG_ANSWER_PENDING)
             return;
 
-        boot.votes[guid] = LfgAnswer(accept);
+        itVote->second = LfgAnswer(accept);
         CheckBoot(gguid);
     }
 
@@ -2457,16 +2465,28 @@ namespace lfg
         for (LfgAnswerContainer::const_iterator itVotes = boot.votes.begin(); itVotes != boot.votes.end(); ++itVotes)
         {
             ObjectGuid pguid = itVotes->first;
-            SetState(pguid, LFG_STATE_DUNGEON);
             if (pguid != boot.victim)
                 SendLfgBootProposalUpdate(pguid, boot);
         }
 
-        SetState(gguid, LFG_STATE_DUNGEON);
+        SetVoteKick(gguid, false);
         ObjectGuid const victim = boot.victim;
         BootsStore.erase(itBoot);
         if (hasTarget && agreeNum == LFG_GROUP_KICK_VOTES_NEEDED) // Vote passed - Kick player
         {
+            // Cancel an open replacement proposal without applying the decline cooldown
+            if (GetState(gguid) == LFG_STATE_PROPOSAL)
+            {
+                for (LfgProposalContainer::iterator it = ProposalsStore.begin(); it != ProposalsStore.end(); ++it)
+                {
+                    if (it->second.group == gguid || it->second.players.contains(victim))
+                    {
+                        RemoveProposal(it, LFG_UPDATETYPE_REMOVED_FROM_QUEUE, gguid);
+                        break;
+                    }
+                }
+            }
+
             if (Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter()))
                 Player::RemoveFromGroup(group, victim, GROUP_REMOVEMETHOD_KICK_LFG);
 
@@ -2586,7 +2606,7 @@ namespace lfg
             return;
         }
 
-        // An open kick vote ends with the dungeon. Its result would set the old state again
+        // An open kick vote ends with the dungeon
         if (auto itBoot = BootsStore.find(gguid); itBoot != BootsStore.end())
         {
             LfgPlayerBoot& boot = itBoot->second;
@@ -2595,6 +2615,7 @@ namespace lfg
                 if (guid != boot.victim)
                     SendLfgBootProposalUpdate(guid, boot);
 
+            SetVoteKick(gguid, false);
             BootsStore.erase(itBoot);
         }
 
@@ -2767,6 +2788,14 @@ namespace lfg
         return state;
     }
 
+    bool LFGMgr::IsVoteKickActive(ObjectGuid gguid) const
+    {
+        auto it = GroupsStore.find(gguid);
+        bool active = it != GroupsStore.end() && it->second.IsVoteKickActive();
+        LOG_DEBUG("lfg", "LFGMgr::IsVoteKickActive: [{}] = {}", gguid.ToString(), active);
+        return active;
+    }
+
     uint32 LFGMgr::GetDungeon(ObjectGuid guid, bool asId /*= true */)
     {
         uint32 dungeon = GroupsStore[guid].GetDungeon(asId);
@@ -2867,6 +2896,16 @@ namespace lfg
             LOG_DEBUG("lfg", "LFGMgr::SetState: Player: [{}] newState: {}, previous: {}, oldState: {}", guid.ToString(), ns, ps, os);
             data.SetState(state);
         }
+    }
+
+    void LFGMgr::SetVoteKick(ObjectGuid gguid, bool active)
+    {
+        ASSERT(gguid.IsGroup());
+
+        LfgGroupData& data = GroupsStore[gguid];
+        LOG_DEBUG("lfg", "LFGMgr::SetVoteKick: Group: [{}] newState: {}, previous: {}",
+            gguid.ToString(), active, data.IsVoteKickActive());
+        data.SetVoteKick(active);
     }
 
     void LFGMgr::SetCanOverrideRBState(ObjectGuid guid, bool val)

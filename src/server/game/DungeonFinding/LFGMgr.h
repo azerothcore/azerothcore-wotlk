@@ -33,6 +33,7 @@ class LFGDungeonCooldownTest;
 class LFGProposalAndRewardTest;
 class LFGRaidBrowserAndLevelsTest;
 class LFGTeleportTest;
+class LFGVoteKickTest;
 class Player;
 class Quest;
 class WorldLocation;
@@ -455,6 +456,7 @@ namespace lfg
         friend class ::LFGProposalAndRewardTest;
         friend class ::LFGRaidBrowserAndLevelsTest;
         friend class ::LFGTeleportTest;
+        friend class ::LFGVoteKickTest;
 
     private:
         LFGMgr();
@@ -502,6 +504,8 @@ namespace lfg
         LfgDungeonSet const& GetSelectedDungeons(ObjectGuid guid);
         /// Get current lfg state
         LfgState GetState(ObjectGuid guid);
+        /// Returns true while the group votes to kick a member. Takes the guid of the group
+        [[nodiscard]] bool IsVoteKickActive(ObjectGuid gguid) const;
         /// Get current dungeon
         uint32 GetDungeon(ObjectGuid guid, bool asId = true);
         /// Get the map id of the current dungeon
@@ -643,12 +647,14 @@ namespace lfg
         void SetLockedDungeons(ObjectGuid guid, LfgLockMap const& lock);
         void DecreaseKicksLeft(ObjectGuid guid);
         void SetState(ObjectGuid guid, LfgState state);
+        void SetVoteKick(ObjectGuid gguid, bool active);
         void SetCanOverrideRBState(ObjectGuid guid, bool val);
         void GetCompatibleDungeons(LfgDungeonSet& dungeons, LfgGuidSet const& players, LfgLockPartyMap& lockMap, uint32 randomDungeonId = 0);
         void _SaveToDB(ObjectGuid guid);
 
         // Proposals
-        void RemoveProposal(LfgProposalContainer::iterator itProposal, LfgUpdateType type);
+        void RemoveProposal(LfgProposalContainer::iterator itProposal, LfgUpdateType type,
+            ObjectGuid removeGroup = ObjectGuid::Empty);
         void MakeNewGroup(LfgProposal const& proposal);
 
         // Vote kick
