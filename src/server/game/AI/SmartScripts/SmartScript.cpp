@@ -4737,17 +4737,22 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 //can trigger if closer than fMaxAllowedRange
                 float range = (float)e.event.los.maxDist;
 
-                //if range is ok and we are actually in LOS
-                if (me->IsWithinDistInMap(unit, range) && me->IsWithinLOSInMap(unit))
+                //if range is ok
+                if (me->IsWithinDistInMap(unit, range))
                 {
+                    if (e.event.los.playerOnly && !unit->IsPlayer())
+                        return;
+
                     SmartEvent::LOSHostilityMode hostilityMode = static_cast<SmartEvent::LOSHostilityMode>(e.event.los.hostilityMode);
                     //if friendly event&&who is not hostile OR hostile event&&who is hostile
                     if ((hostilityMode == SmartEvent::LOSHostilityMode::Any) ||
                         (hostilityMode == SmartEvent::LOSHostilityMode::NotHostile && !me->IsHostileTo(unit)) ||
                         (hostilityMode == SmartEvent::LOSHostilityMode::Hostile && me->IsHostileTo(unit)))
                     {
-                        if (e.event.los.playerOnly && !unit->IsPlayer())
+                        // last: the raycast is by far the most expensive check
+                        if (!me->IsWithinLOSInMap(unit))
                             return;
+
                         RecalcTimer(e, e.event.los.cooldownMin, e.event.los.cooldownMax);
                         ProcessAction(e, unit);
                     }
@@ -4761,17 +4766,22 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 //can trigger if closer than fMaxAllowedRange
                 float range = (float)e.event.los.maxDist;
 
-                //if range is ok and we are actually in LOS
-                if (me->IsWithinDistInMap(unit, range) && me->IsWithinLOSInMap(unit))
+                //if range is ok
+                if (me->IsWithinDistInMap(unit, range))
                 {
+                    if (e.event.los.playerOnly && !unit->IsPlayer())
+                        return;
+
                     SmartEvent::LOSHostilityMode hostilityMode = static_cast<SmartEvent::LOSHostilityMode>(e.event.los.hostilityMode);
                     //if friendly event&&who is not hostile OR hostile event&&who is hostile
                     if ((hostilityMode == SmartEvent::LOSHostilityMode::Any) ||
                         (hostilityMode == SmartEvent::LOSHostilityMode::NotHostile && !me->IsHostileTo(unit)) ||
                         (hostilityMode == SmartEvent::LOSHostilityMode::Hostile && me->IsHostileTo(unit)))
                     {
-                        if (e.event.los.playerOnly && !unit->IsPlayer())
+                        // last: the raycast is by far the most expensive check
+                        if (!me->IsWithinLOSInMap(unit))
                             return;
+
                         RecalcTimer(e, e.event.los.cooldownMin, e.event.los.cooldownMax);
                         ProcessAction(e, unit);
                     }
