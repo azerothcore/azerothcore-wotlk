@@ -18,6 +18,10 @@
 #include "CharacterCache.h"
 #include "ArenaTeam.h"
 #include "DatabaseEnv.h"
+#include "Group.h"
+#include "GroupMgr.h"
+#include "Guild.h"
+#include "GuildMgr.h"
 #include "Log.h"
 #include "MailMgr.h"
 #include "Opcodes.h"
@@ -165,9 +169,30 @@ void CharacterCache::UpdateCharacterData(ObjectGuid const& guid, std::string con
     _characterCacheByNameStore.erase(oldName);
     _characterCacheByNameStore[name] = &itr->second;
 
+    // Sync cached guild and group entries before invalidating clients
+    if (itr->second.GuildId)
+        if (Guild* guild = sGuildMgr->GetGuildById(itr->second.GuildId))
+            if (Guild::Member* member = guild->GetMember(guid))
+            {
+                member->SetName(name);
+                if (gender)
+                    member->SetGender(*gender);
+            }
+
+    ObjectGuid const groupGuid = itr->second.GroupGuid;
+    bool groupChanged = false;
+    if (groupGuid)
+        if (Group* group = sGroupMgr->GetGroupByGUID(groupGuid.GetCounter()))
+            groupChanged = group->UpdateMemberName(guid, name);
+
     WorldPacket data(SMSG_INVALIDATE_PLAYER, 8);
     data << guid;
     sWorldSessionMgr->SendGlobalMessage(&data);
+
+    // Send group list after invalidation so clients query the new name
+    if (groupChanged)
+        if (Group* group = sGroupMgr->GetGroupByGUID(groupGuid.GetCounter()))
+            group->SendUpdate();
 }
 
 void CharacterCache::UpdateCharacterLevel(ObjectGuid const& guid, uint8 level)

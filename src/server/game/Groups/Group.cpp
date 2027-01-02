@@ -54,6 +54,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <shared_mutex>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -1038,6 +1039,28 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
     }
 }
 
+bool Group::UpdateMemberName(ObjectGuid guid, std::string_view name)
+{
+    member_witerator slot = _getMemberWSlot(guid);
+    if (slot == m_memberSlots.end())
+        return false;
+
+    bool changed = false;
+    if (slot->name != name)
+    {
+        slot->name = name;
+        changed = true;
+    }
+
+    if (m_leaderGuid == guid && m_leaderName != name)
+    {
+        m_leaderName = name;
+        changed = true;
+    }
+
+    return changed;
+}
+
 void Group::ChangeLeader(ObjectGuid newLeaderGuid)
 {
     member_witerator slot = _getMemberWSlot(newLeaderGuid);
@@ -1076,7 +1099,7 @@ void Group::ChangeLeader(ObjectGuid newLeaderGuid)
     ToggleGroupMemberFlag(slot, MEMBER_FLAG_ASSISTANT, false);
 
     WorldPacket data(SMSG_GROUP_SET_LEADER, m_leaderName.size() + 1);
-    data << slot->name;
+    data << m_leaderName;
     BroadcastPacket(&data, true);
 
     sScriptMgr->OnGroupChangeLeader(this, newLeaderGuid, oldLeaderGuid); // This hook should be executed at the end

@@ -29,6 +29,7 @@
 #include "SharedDefines.h"
 #include "Timer.h"
 #include <functional>
+#include <string_view>
 #include <unordered_set>
 
 class Battlefield;
@@ -237,6 +238,7 @@ public:
     bool   AddLeaderInvite(Player* player);
     bool   AddMember(Player* player, uint8 roles = 0);
     bool   RemoveMember(ObjectGuid guid, RemoveMethod const& method = GROUP_REMOVEMETHOD_DEFAULT, ObjectGuid kicker = ObjectGuid::Empty, char const* reason = nullptr);
+    bool   UpdateMemberName(ObjectGuid guid, std::string_view name);
     void   ChangeLeader(ObjectGuid guid);
     void   SetLootMethod(LootMethod method);
     void   SetLooterGuid(ObjectGuid guid);
