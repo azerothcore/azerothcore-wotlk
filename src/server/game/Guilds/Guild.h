@@ -629,7 +629,7 @@ private:
         // Defines if player has rights to withdraw item from container
         virtual bool HasWithdrawRights(MoveItemData* /*pOther*/) const { return true; }
         // Checks if container can store specified item
-        bool CanStore(Item* pItem, bool swap, bool sendError);
+        InventoryResult CanStore(Item* pItem, bool swap, bool sendError);
         // Clones stored item
         bool CloneItem(uint32 count);
         // Remove item from container (if splited update items fields)
@@ -642,6 +642,9 @@ private:
         virtual void LogAction(MoveItemData* pFrom) const;
         // Copy slots id from position vector
         void CopySlots(SlotIds& ids) const;
+        // Sends equip error to player
+        void SendEquipError(InventoryResult msg, Item* item);
+        bool HasErrorSent() const { return _errorSent; }
 
         Item* GetItem(bool isCloned = false) const { return isCloned ? m_pClonedItem : m_pItem; }
         uint8 GetContainer() const { return m_container; }
@@ -657,6 +660,9 @@ private:
         Item* m_pItem;
         Item* m_pClonedItem;
         ItemPosCountVec m_vec;
+
+    private:
+        bool _errorSent = false;
     };
 
     class PlayerMoveItemData : public MoveItemData
@@ -882,7 +888,7 @@ private:
     Item* _GetItem(uint8 tabId, uint8 slotId) const;
     void _RemoveItem(CharacterDatabaseTransaction trans, uint8 tabId, uint8 slotId);
     void _MoveItems(MoveItemData* pSrc, MoveItemData* pDest, uint32 splitedAmount);
-    bool _DoItemsMove(MoveItemData* pSrc, MoveItemData* pDest, bool sendError, uint32 splitedAmount = 0);
+    InventoryResult _DoItemsMove(MoveItemData* pSrc, MoveItemData* pDest, bool sendError, uint32 splitedAmount = 0);
 
     void _SendBankContent(WorldSession* session, uint8 tabId, bool sendAllSlots);
     void _SendBankMoneyUpdate(WorldSession* session);
