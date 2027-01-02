@@ -4232,9 +4232,11 @@ void Spell::cancel(bool bySelf)
     switch (oldState)
     {
         case SPELL_STATE_PREPARING:
-            CancelGlobalCooldown();
+            // Send the result first so CancelGlobalCooldown knows whether the controller was notified
             if (!autoRepeat)
                 SendCastResult(SPELL_FAILED_INTERRUPTED);
+
+            CancelGlobalCooldown();
 
             if (unitCaster && unitCaster->IsPlayer())
             {
@@ -5446,6 +5448,7 @@ void Spell::SendPetCastResult(SpellCastResult result, uint32* param1 /*= nullptr
     WriteCastResultInfo(data, player, m_spellInfo, m_cast_count, result, m_customError, param1, param2);
 
     player->SendDirectMessage(&data);
+    _petCastFailedSent = true;
 }
 
 void Spell::SendSpellStart()
@@ -10501,7 +10504,11 @@ void Spell::TriggerGlobalCooldown()
 
 bool Spell::DropsGlobalCooldownOnFail() const
 {
-    // Pets keep their cooldown, PetAI would retry on every update. SendCastResult tells charmed players nothing.
+    if (_fromController)
+        return _petCastFailedSent;
+
+    // AI-initiated pet casts keep their cooldown, PetAI would retry on every update.
+    // SendCastResult tells charmed players nothing.
     Player const* player = m_caster->ToPlayer();
     return player && (!player->IsCharmed() || _fromClient);
 }
@@ -10512,7 +10519,8 @@ void Spell::CancelGlobalCooldown()
     if (!unitCaster)
         return;
 
-    if (!m_spellInfo->StartRecoveryTime)
+    // A pet or vehicle spell without one got the minimum cooldown, the client drops that too
+    if (!m_spellInfo->StartRecoveryTime && !_petCastFailedSent)
         return;
 
     // Cancel global cooldown when interrupting current cast

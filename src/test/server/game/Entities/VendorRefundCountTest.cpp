@@ -46,7 +46,7 @@ constexpr uint32 TEST_ITEM_BUY_PRICE = 5000000;
 struct BuyFailedEvent
 {
     ObjectGuid VendorGuid;
-    uint32 ItemId;
+    uint32 VendorSlot;
     uint8 Error;
 };
 
@@ -72,7 +72,7 @@ public:
         {
             WorldPacket copy(packet);
             BuyFailedEvent ev{};
-            copy >> ev.VendorGuid >> ev.ItemId >> ev.Error;
+            copy >> ev.VendorGuid >> ev.VendorSlot >> ev.Error;
             BuyErrors.push_back(ev);
         }
         else if (packet.GetOpcode() == SMSG_BUY_ITEM)
@@ -295,7 +295,7 @@ TEST_F(VendorRefundCountTest, RefusesMultiCopyBuyOfRefundableItemBeforeCostCheck
     EXPECT_TRUE(VendorBuyPacketCapture::EquipErrors.empty());
     ASSERT_EQ(VendorBuyPacketCapture::BuyErrors.size(), 1u);
     EXPECT_EQ(VendorBuyPacketCapture::BuyErrors[0].VendorGuid, Vendor->GetGUID());
-    EXPECT_EQ(VendorBuyPacketCapture::BuyErrors[0].ItemId, TEST_REFUNDABLE_ITEM_ID);
+    EXPECT_EQ(VendorBuyPacketCapture::BuyErrors[0].VendorSlot, 1u);
     EXPECT_EQ(VendorBuyPacketCapture::BuyErrors[0].Error, BUY_ERR_CANT_FIND_ITEM);
 }
 
@@ -325,7 +325,7 @@ TEST_F(VendorRefundCountTest, RefusesRefundableItemWhenBuyCountExceedsOne)
     EXPECT_EQ(Buyer->GetItemCount(TEST_REFUNDABLE_BUYCOUNT2_ID), 0u);
     EXPECT_TRUE(VendorBuyPacketCapture::EquipErrors.empty());
     ASSERT_EQ(VendorBuyPacketCapture::BuyErrors.size(), 1u);
-    EXPECT_EQ(VendorBuyPacketCapture::BuyErrors[0].ItemId, TEST_REFUNDABLE_BUYCOUNT2_ID);
+    EXPECT_EQ(VendorBuyPacketCapture::BuyErrors[0].VendorSlot, 2u);
     EXPECT_EQ(VendorBuyPacketCapture::BuyErrors[0].Error, BUY_ERR_CANT_FIND_ITEM);
 }
 

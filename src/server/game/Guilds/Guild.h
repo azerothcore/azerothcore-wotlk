@@ -22,6 +22,7 @@
 #include "Define.h"
 #include "Item.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Optional.h"
 #include "PlayerDefines.h"
 #include <array>
@@ -815,6 +816,8 @@ public:
     bool HasRankRight(Player* player, uint32 right) const;
     uint32 GetRankRights(uint8 rankId) const;
     bool MemberHasTabRights(ObjectGuid guid, uint8 tabId, uint32 rights) const;
+    // Remaining daily repair allowance (GUILD_WITHDRAW_MONEY_UNLIMITED for GM), or empty if not allowed to repair.
+    [[nodiscard]] Optional<uint32> GetMemberRemainingRepairMoney(ObjectGuid guid) const;
 
 protected:
     uint32 m_id;
