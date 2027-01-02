@@ -32,6 +32,7 @@ class Group;
 class LFGDungeonCooldownTest;
 class LFGProposalAndRewardTest;
 class LFGRaidBrowserAndLevelsTest;
+class LFGTeleportTest;
 class Player;
 class Quest;
 class WorldLocation;
@@ -450,6 +451,7 @@ namespace lfg
         friend class ::LFGDungeonCooldownTest;
         friend class ::LFGProposalAndRewardTest;
         friend class ::LFGRaidBrowserAndLevelsTest;
+        friend class ::LFGTeleportTest;
 
     private:
         LFGMgr();
