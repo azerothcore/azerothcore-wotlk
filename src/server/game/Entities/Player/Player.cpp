@@ -2211,7 +2211,7 @@ bool Player::IsInSameGroupWith(Player const* p) const
                          GetGroup()->SameSubGroup(this, p));
 }
 
-///- If the player is invited, remove him. If the group if then only 1 person, disband the group.
+///- If the player is invited, remove him. Disband if the group is below its minimum size.
 void Player::UninviteFromGroup(bool sendCancel /* = false */)
 {
     Group* group = GetGroupInvite();
@@ -2223,7 +2223,7 @@ void Player::UninviteFromGroup(bool sendCancel /* = false */)
 
     if (group->IsCreated())
     {
-        if (group->GetMembersCount() <= 1)                       // group has just 1 member => disband
+        if (group->GetMembersCount() < ((group->isBGGroup() || group->isLFGGroup() || group->isBFGroup()) ? 1u : 2u))
         {
             group->Disband(true);
             group = nullptr; // gets deleted in disband
