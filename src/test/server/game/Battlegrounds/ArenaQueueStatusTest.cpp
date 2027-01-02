@@ -24,11 +24,13 @@
 #include "BattlegroundQueue.h"
 #include "Creature.h"
 #include "CreatureData.h"
+#include "DBCEnums.h"
 #include "DBCStore.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "Define.h"
 #include "GameTime.h"
+#include "GridRefMgr.h"
 #include "Group.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
@@ -49,6 +51,7 @@
 #include "WorldSession.h"
 #include "gtest/gtest.h"
 #include "IntegrationTestFixture.h"
+#include <optional>
 #include <vector>
 
 extern DBCStorage<PvPDifficultyEntry> sPvPDifficultyStore;
@@ -226,6 +229,15 @@ protected:
         _prevSeasonState = sArenaSeasonMgr->GetSeasonState();
         sArenaSeasonMgr->SetSeasonForTest(8, ARENA_SEASON_STATE_IN_PROGRESS);
 
+        if (MapEntry const* existing = sMapStore.LookupEntry(TEST_ARENA_MAP_ID))
+            _savedArenaMapEntry = *existing;
+
+        auto* arenaMap = new MapEntry{};
+        arenaMap->MapID = TEST_ARENA_MAP_ID;
+        arenaMap->map_type = MAP_ARENA;
+        arenaMap->entrance_map = -1;
+        sMapStore.SetEntry(TEST_ARENA_MAP_ID, arenaMap);
+
         if (!sBattlemasterListStore.LookupEntry(BATTLEGROUND_AA))
         {
             auto* entry = new BattlemasterListEntry{};
@@ -297,6 +309,9 @@ protected:
         if (_addedAaListEntry)
             sBattlemasterListStore.SetEntry(BATTLEGROUND_AA, nullptr);
 
+        sMapStore.SetEntry(TEST_ARENA_MAP_ID,
+            _savedArenaMapEntry.has_value() ? new MapEntry(*_savedArenaMapEntry) : nullptr);
+
         sArenaSeasonMgr->SetSeasonForTest(_prevSeason, _prevSeasonState);
         IntegrationTestFixture::TearDown();
     }
@@ -349,6 +364,7 @@ private:
     TestBattlemasterNpc* _battlemaster = nullptr;
     uint8 _prevSeason = 0;
     ArenaSeasonState _prevSeasonState = ARENA_SEASON_STATE_DISABLED;
+    std::optional<MapEntry> _savedArenaMapEntry;
     bool _addedAaListEntry = false;
     bool _addedNaListEntry = false;
 };
@@ -399,15 +415,19 @@ TEST_F(ArenaQueueStatusTest, BattlefieldStatusRestoresArenaInviteForAccept)
 
     // Echoing the restored identifier back in CMSG_BATTLEFIELD_PORT must resolve and accept the arena.
     EXPECT_EQ(sBattlegroundMgr->GetBattleground(TEST_ARENA_INSTANCE_ID, BattlegroundTypeId(status.BgTypeId)), &arena);
+    // Far teleport removes the player from its current map grid.
+    GridRefMgr<Player> oldCell;
+    player->AddToGrid(oldCell);
     ArenaStatusPacketCapture::Reset(player->GetSession(), SMSG_BATTLEFIELD_STATUS);
     WorldPacket portPkt(CMSG_BATTLEFIELD_PORT, 9);
     portPkt << status.ArenaType << status.Unk2 << status.BgTypeId << status.Unk << uint8(1);
     player->GetSession()->HandleBattleFieldPortOpcode(portPkt);
 
-    ASSERT_FALSE(ArenaStatusPacketCapture::Packets.empty());
+    ASSERT_EQ(ArenaStatusPacketCapture::Packets.size(), 1u);
     ParsedBattlefieldStatus const accepted = ParseBattlefieldStatus(ArenaStatusPacketCapture::Packets[0]);
     EXPECT_EQ(accepted.StatusId, uint32(STATUS_IN_PROGRESS));
     EXPECT_EQ(accepted.BgTypeId, uint32(BATTLEGROUND_NA));
+    EXPECT_EQ(player->GetBattlegroundId(), TEST_ARENA_INSTANCE_ID);
     EXPECT_EQ(queue.m_QueuedPlayers.count(player->GetGUID()), 0u);
 }
 
