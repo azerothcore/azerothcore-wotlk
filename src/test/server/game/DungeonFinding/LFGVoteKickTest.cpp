@@ -21,17 +21,21 @@
 #include "Define.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "GroupMgr.h"
 #include "LFG.h"
 #include "LFGMgr.h"
 #include "LFGPlayerData.h"
 #include "LFGQueue.h"
+#include "LFGScripts.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "SQLOperation.h"
+#include "ScriptDefines/GroupScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "UpdateFields.h"
 #include "WorldConfig.h"
@@ -43,6 +47,7 @@
 #include <ctime>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -61,7 +66,8 @@ public:
         if (!Capturing || !session || !session->GetPlayer())
             return;
 
-        if (packet.GetOpcode() != SMSG_LFG_UPDATE_PARTY && packet.GetOpcode() != SMSG_LFG_UPDATE_PLAYER)
+        uint16 const opcode = packet.GetOpcode();
+        if (opcode != SMSG_LFG_UPDATE_PARTY && opcode != SMSG_LFG_UPDATE_PLAYER && opcode != SMSG_GROUP_UNINVITE)
             return;
 
         Sent.emplace_back(session->GetPlayer()->GetGUID(), packet);
@@ -115,6 +121,25 @@ private:
     std::vector<Player*> _linked;
 };
 
+void EnsureLfgGroupScriptRegistered()
+{
+    for (auto const& [id, script] : ScriptRegistry<GroupScript>::ScriptPointerList)
+        if (script && script->GetName() == "LFGGroupScript")
+            return;
+
+    new lfg::LFGGroupScript();
+}
+
+uint32 CountOpcode(ObjectGuid receiver, uint16 opcode)
+{
+    uint32 count = 0;
+    for (auto const& [guid, packet] : VoteKickPacketCapture::Sent)
+        if (guid == receiver && packet.GetOpcode() == opcode)
+            ++count;
+
+    return count;
+}
+
 uint32 CountLfgUpdate(ObjectGuid receiver, uint16 opcode, lfg::LfgUpdateType updateType)
 {
     uint32 count = 0;
@@ -139,8 +164,12 @@ protected:
         IntegrationTestFixture::SetUp();
         GameTime::UpdateGameTimers();
         VoteKickPacketCapture::EnsureRegistered();
+        EnsureLfgGroupScriptRegistered();
         CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
         ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_LFG_MAX_KICK_COUNT)).WillByDefault(Return(3));
+
+        _savedOptions = sLFGMgr->GetOptions();
+        sLFGMgr->SetOptions(lfg::LFG_OPTION_ENABLE_DUNGEON_FINDER);
 
         lfg::LFGDungeonData& dungeon = sLFGMgr->LfgDungeonStore[TEST_DUNGEON];
         dungeon.id = TEST_DUNGEON;
@@ -156,6 +185,14 @@ protected:
     {
         VoteKickPacketCapture::Capturing = false;
         VoteKickPacketCapture::Sent.clear();
+
+        if (GroupObj)
+        {
+            sGroupMgr->RemoveGroup(GroupObj.get());
+            GroupObj.reset();
+        }
+
+        sLFGMgr->SetOptions(_savedOptions);
 
         while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
             delete operation;
@@ -223,6 +260,12 @@ protected:
             Members.push_back(guid);
         }
         sLFGMgr->SetLeader(GroupGuid, Members.front());
+
+        GroupObj = std::make_unique<VoteKickTestGroup>(GroupGuid.GetCounter(), players[0]);
+        for (TestPlayer* player : players)
+            GroupObj->AddTestMember(player);
+
+        sGroupMgr->AddGroup(GroupObj.get());
     }
 
     void QueueFourPlayers(time_t joinTime)
@@ -288,10 +331,33 @@ protected:
         return sLFGMgr->RoleChecksStore.contains(guid);
     }
 
+    void ExpectTargetKicked(TestPlayer const* target, lfg::LfgUpdateType partyUpdate)
+    {
+        ObjectGuid const targetGuid = target->GetGUID();
+        EXPECT_FALSE(sLFGMgr->IsVoteKickActive(GroupGuid));
+        EXPECT_EQ(GroupObj->GetMembersCount(), 3u);
+        EXPECT_FALSE(GroupObj->IsMember(targetGuid));
+        EXPECT_EQ(target->GetGroup(), nullptr);
+        EXPECT_EQ(sLFGMgr->GetGroup(targetGuid), ObjectGuid::Empty);
+        EXPECT_EQ(sLFGMgr->GetPlayers(GroupGuid).size(), 3u);
+        EXPECT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_DUNGEON);
+        EXPECT_EQ(sLFGMgr->GetState(targetGuid), lfg::LFG_STATE_NONE);
+        EXPECT_EQ(CountOpcode(targetGuid, SMSG_GROUP_UNINVITE), 1u);
+        for (uint8 i = 0; i < 3; ++i)
+        {
+            EXPECT_EQ(sLFGMgr->GetState(Members[i]), lfg::LFG_STATE_DUNGEON);
+            EXPECT_EQ(CountLfgUpdate(Members[i], SMSG_LFG_UPDATE_PARTY, partyUpdate), 1u);
+        }
+    }
+
     ObjectGuid const GroupGuid = ObjectGuid::Create<HighGuid::Group>(9300);
+    std::unique_ptr<VoteKickTestGroup> GroupObj;
     std::vector<ObjectGuid> Members;
     std::vector<ObjectGuid> ExtraPlayers;
     std::vector<TestPlayer*> AddedPlayers;
+
+private:
+    uint32 _savedOptions = 0;
 };
 
 TEST_F(LFGVoteKickTest, VoteOfFourEndsWhenItCannotPassAnymore)
@@ -391,14 +457,9 @@ TEST_F(LFGVoteKickTest, PassedVoteWhileQueuedLeavesQueueAndNotifiesMembers)
 
     sLFGMgr->UpdateBoot(Members[1], true);
     sLFGMgr->UpdateBoot(Members[2], true);
-    EXPECT_FALSE(sLFGMgr->IsVoteKickActive(GroupGuid));
 
-    // Kicking the target leaves the queue and removes the old four-player entry
-    LeaveGroup(Members[3]);
+    ExpectTargetKicked(players[3], lfg::LFG_UPDATETYPE_REMOVED_FROM_QUEUE);
     EXPECT_NE(QueueJoinTime(GroupGuid), joinTime);
-    EXPECT_EQ(sLFGMgr->GetState(Members[3]), lfg::LFG_STATE_NONE);
-    for (uint8 i = 0; i < 3; ++i)
-        EXPECT_EQ(CountLfgUpdate(Members[i], SMSG_LFG_UPDATE_PARTY, lfg::LFG_UPDATETYPE_REMOVED_FROM_QUEUE), 1u);
 }
 
 TEST_F(LFGVoteKickTest, PassedVoteDuringProposalCancelsProposalWithoutDeclineCooldown)
@@ -445,15 +506,12 @@ TEST_F(LFGVoteKickTest, PassedVoteDuringProposalCancelsProposalWithoutDeclineCoo
     sLFGMgr->UpdateBoot(Members[1], true);
     sLFGMgr->UpdateBoot(Members[2], true);
 
-    EXPECT_FALSE(sLFGMgr->IsVoteKickActive(GroupGuid));
+    ExpectTargetKicked(players[3], lfg::LFG_UPDATETYPE_REMOVED_FROM_QUEUE);
     EXPECT_FALSE(HasProposals());
-    EXPECT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_DUNGEON);
     EXPECT_EQ(sLFGMgr->GetState(replacementGuid), lfg::LFG_STATE_QUEUED);
     EXPECT_EQ(CountLfgUpdate(replacementGuid, SMSG_LFG_UPDATE_PLAYER, lfg::LFG_UPDATETYPE_ADDED_TO_QUEUE), 1u);
     EXPECT_NE(QueueJoinTime(GroupGuid), joinTime);
     EXPECT_EQ(QueueJoinTime(replacementGuid), joinTime);
-
-    LeaveGroup(Members[3]);
     for (ObjectGuid const& member : Members)
         EXPECT_FALSE(HasDeclineCooldown(member, now));
 
@@ -487,13 +545,12 @@ TEST_F(LFGVoteKickTest, VoteKickDuringRoleCheckPreservesAndAbortsRoleCheck)
 
     // Passed vote aborts the role check without applying the decline cooldown
     sLFGMgr->InitBoot(GroupGuid, Members[0], Members[3], "afk");
+    VoteKickPacketCapture::Sent.clear();
     sLFGMgr->UpdateBoot(Members[1], true);
     sLFGMgr->UpdateBoot(Members[2], true);
-    LeaveGroup(Members[3]);
 
+    ExpectTargetKicked(players[3], lfg::LFG_UPDATETYPE_ROLECHECK_FAILED);
     EXPECT_FALSE(HasRoleCheck(GroupGuid));
-    EXPECT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_DUNGEON);
-    EXPECT_EQ(sLFGMgr->GetState(Members[3]), lfg::LFG_STATE_NONE);
     for (ObjectGuid const& member : Members)
         EXPECT_FALSE(HasDeclineCooldown(member, now));
 }
@@ -502,10 +559,6 @@ TEST_F(LFGVoteKickTest, JoiningQueueDuringVoteKickKeepsVoteActive)
 {
     std::vector<TestPlayer*> players;
     SetupFourPlayerDungeon(players);
-
-    VoteKickTestGroup grp(GroupGuid.GetCounter(), players[0]);
-    for (TestPlayer* player : players)
-        grp.AddTestMember(player);
 
     sLFGMgr->InitBoot(GroupGuid, Members[0], Members[3], "afk");
     ASSERT_TRUE(sLFGMgr->IsVoteKickActive(GroupGuid));
