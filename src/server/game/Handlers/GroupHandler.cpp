@@ -519,7 +519,7 @@ void WorldSession::HandleGroupAcceptOpcode(WorldPacket& recvData)
 void WorldSession::HandleGroupDeclineOpcode(WorldPacket& /*recvData*/)
 {
     Group* group = GetPlayer()->GetGroupInvite();
-    if (!group)
+    if (!group || group->GetLeaderGUID() == GetPlayer()->GetGUID())
         return;
 
     // Remember leader if online (group pointer will be invalid if group gets disbanded)
