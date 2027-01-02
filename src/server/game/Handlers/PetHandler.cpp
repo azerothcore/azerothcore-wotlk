@@ -71,6 +71,10 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
     uint32 spellId = UNIT_ACTION_BUTTON_ACTION(data);
     uint8 flag = UNIT_ACTION_BUTTON_TYPE(data);             //delete = 0x07 CastSpell = C1
 
+    // The bars of possessed creatures, vehicles and chess pieces use the number of the slot as type
+    if (flag >= 8 && flag < 8 + MAX_SPELL_CONTROL_BAR)
+        flag = ACT_PASSIVE;
+
     // used also for charmed creature
     Unit* pet = ObjectAccessor::GetUnit(*_player, guid1);
     LOG_DEBUG("network.opcode", "HandlePetAction: Pet {} - flag: {}, spellId: {}, target: {}.", guid1.ToString(), uint32(flag), spellId, guid2.ToString());
@@ -850,7 +854,9 @@ void WorldSession::HandlePetSetAction(WorldPacket& recvData)
                 continue;
 
             //if it's act for spell (en/disable/cast) and there is a spell given (0 = remove spell) which pet doesn't know, don't add
-            if (!((act_state == ACT_ENABLED || act_state == ACT_DISABLED || act_state == ACT_PASSIVE) && spell_id && !pet->HasSpell(spell_id)))
+            bool const isSlotType = act_state >= 8 && act_state < 8 + MAX_SPELL_CONTROL_BAR;
+            if (!((act_state == ACT_ENABLED || act_state == ACT_DISABLED || act_state == ACT_PASSIVE || isSlotType) &&
+                spell_id && !pet->HasSpell(spell_id)))
             {
                 if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spell_id))
                 {
