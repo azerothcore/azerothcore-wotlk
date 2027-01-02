@@ -17,10 +17,14 @@
 
 #include "Common.h"
 #include "ConditionMgr.h"
+#include "DBCEnums.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
 #include "DatabaseEnv.h"
 #include "Item.h"
 #include "ItemPackets.h"
 #include "ItemRecovery.h"
+#include "ItemTemplate.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -1184,6 +1188,15 @@ void WorldSession::HandleWrapItemOpcode(WorldPackets::Item::WrapItem& packet)
         return;
     }
 
+    if (item->IsRefundable())
+        item->UpdatePlayedTime(_player);
+
+    if (item->IsRefundable())
+    {
+        _player->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, item, nullptr);
+        return;
+    }
+
     if (item->GetMaxStackCount() != 1)
     {
         _player->SendEquipError(EQUIP_ERR_STACKABLE_CANT_BE_WRAPPED, item, nullptr);
@@ -1201,6 +1214,23 @@ void WorldSession::HandleWrapItemOpcode(WorldPackets::Item::WrapItem& packet)
     {
         _player->SendEquipError(EQUIP_ERR_UNIQUE_CANT_BE_WRAPPED, item, nullptr);
         return;
+    }
+
+    ItemTemplate const* proto = item->GetTemplate();
+    if (proto->HasFlag(ITEM_FLAG_CONJURED))
+    {
+        _player->SendEquipError(EQUIP_ERR_UNIQUE_CANT_BE_WRAPPED, item, nullptr);
+        return;
+    }
+
+    if (proto->ItemLimitCategory)
+    {
+        ItemLimitCategoryEntry const* limitEntry = sItemLimitCategoryStore.LookupEntry(proto->ItemLimitCategory);
+        if (limitEntry && limitEntry->mode == ITEM_LIMIT_CATEGORY_MODE_HAVE)
+        {
+            _player->SendEquipError(EQUIP_ERR_UNIQUE_CANT_BE_WRAPPED, item, nullptr);
+            return;
+        }
     }
 
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
