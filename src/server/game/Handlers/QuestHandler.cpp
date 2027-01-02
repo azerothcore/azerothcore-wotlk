@@ -18,7 +18,9 @@
 #include "Battleground.h"
 #include "BattlegroundAV.h"
 #include "Chat.h"
+#include "Creature.h"
 #include "DatabaseEnv.h"
+#include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GossipDef.h"
 #include "Group.h"
@@ -55,18 +57,18 @@ void WorldSession::HandleQuestgiverStatusQueryOpcode(WorldPacket& recvData)
         case TYPEID_UNIT:
         {
             LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_STATUS_QUERY for npc {}", guid.ToString());
-            if (questGiver->ToCreature()->GetReactionTo(_player) > REP_UNFRIENDLY)
+            if (_player->CanSeeQuestGiverStatus(questGiver->ToCreature()))
                 questStatus = _player->GetQuestDialogStatus(questGiver);
+
             break;
         }
 
         case TYPEID_GAMEOBJECT:
         {
             LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_STATUS_QUERY for GameObject {}", guid.ToString());
-            if (sWorld->getBoolConfig(CONFIG_OBJECT_QUEST_MARKERS))
-            {
+            if (_player->CanSeeQuestGiverStatus(questGiver->ToGameObject()))
                 questStatus = _player->GetQuestDialogStatus(questGiver);
-            }
+
             break;
         }
 

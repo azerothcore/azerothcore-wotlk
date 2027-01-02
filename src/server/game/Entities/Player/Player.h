@@ -1494,6 +1494,7 @@ public:
     void RemoveActiveQuest(uint32 questId, bool update = true);
     void RemoveRewardedQuest(uint32 questId, bool update = true);
     void SendQuestUpdate(uint32 questId);
+    [[nodiscard]] bool CanSeeQuestGiverStatus(WorldObject const* questGiver) const;
     QuestGiverStatus GetQuestDialogStatus(Object* questGiver);
     float GetQuestRate(bool isDFQuest = false);
     void SetDailyQuestStatus(uint32 quest_id);
