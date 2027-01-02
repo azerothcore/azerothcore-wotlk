@@ -2773,8 +2773,14 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_FLEE:
         {
             for (WorldObject* const target : targets)
-                if (IsCreature(target))
-                    target->ToCreature()->GetMotionMaster()->MoveFleeing(me, e.action.flee.withEmote);
+            {
+                if (Creature* creature = target->ToCreature())
+                {
+                    creature->ClearTarget(); // the client turns a standing creature to its target
+                    creature->GetMotionMaster()->MoveFleeing(me, e.action.flee.withEmote);
+                }
+            }
+
             break;
         }
         case SMART_ACTION_ADD_THREAT:
