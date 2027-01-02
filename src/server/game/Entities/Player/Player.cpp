@@ -4008,8 +4008,15 @@ void Player::DeleteFromDB(ObjectGuid::LowType lowGuid, uint32 accountId, bool up
                     {
                         if (Player* pFriend = ObjectAccessor::FindPlayerByLowGUID((*resultFriends)[0].Get<uint32>()))
                         {
-                            pFriend->GetSocial()->RemoveFromSocialList(playerGuid, SOCIAL_FLAG_ALL);
-                            sSocialMgr->SendFriendStatus(pFriend, FRIEND_REMOVED, playerGuid, false);
+                            PlayerSocial* social = pFriend->GetSocial();
+                            bool const wasFriend = social->HasFriend(playerGuid);
+                            bool const wasIgnored = social->HasIgnore(playerGuid);
+                            social->RemoveFromSocialList(playerGuid, SOCIAL_FLAG_ALL);
+                            if (wasFriend)
+                                sSocialMgr->SendFriendStatus(pFriend, FRIEND_REMOVED, playerGuid, false);
+
+                            if (wasIgnored)
+                                sSocialMgr->SendFriendStatus(pFriend, FRIEND_IGNORE_REMOVED, playerGuid, false);
                         }
                     } while (resultFriends->NextRow());
                 }

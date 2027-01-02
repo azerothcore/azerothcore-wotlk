@@ -283,6 +283,11 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
         InventoryResult bagResult = EQUIP_ERR_OK;
         if (item->IsNotEmptyBag()) // before CanBeTraded, which refuses non-empty bags too
             bagResult = EQUIP_ERR_CAN_ONLY_DO_WITH_EMPTY_BAGS;
+        else if (item->IsBag() && Player::IsBagPos(item->GetPos()))
+            bagResult = EQUIP_ERR_CANT_TRADE_EQUIP_BAGS;
+        else if (InventoryResult unequipResult = _player->CanUnequipItem(item->GetPos(), false);
+                 unequipResult != EQUIP_ERR_OK)
+            bagResult = unequipResult;
         else if (!item->CanBeTraded() || item->GetTemplate()->HasFlag(ITEM_FLAG_CONJURED) ||
                  item->GetUInt32Value(ITEM_FIELD_DURATION))
             bagResult = EQUIP_ERR_CANNOT_TRADE_THAT;

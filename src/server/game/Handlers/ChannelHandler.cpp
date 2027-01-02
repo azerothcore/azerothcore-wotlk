@@ -153,7 +153,7 @@ void WorldSession::HandleLeaveChannel(WorldPacket& recvPacket)
 
     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeamId()))
     {
-        if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer()))
+        if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer(), channelId == 0))
         {
             if (channel->GetChannelId())
                 GetPlayer()->SetBuiltInChannelJoined(channel->GetChannelId(), false);

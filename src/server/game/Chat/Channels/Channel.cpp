@@ -267,7 +267,7 @@ void Channel::LeaveChannel(Player* player, bool send, bool suspend)
     ObjectGuid guid = player->GetGUID();
     if (!IsOn(guid))
     {
-        if (send)
+        if (send && !IsConstant())
         {
             WorldPacket data;
             MakeNotMember(&data);
