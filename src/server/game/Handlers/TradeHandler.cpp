@@ -29,6 +29,7 @@
 #include "Spell.h"
 #include "SpellMgr.h"
 #include "TC9Sidecar.h"
+#include "TradeData.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
@@ -728,7 +729,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
 void WorldSession::HandleUnacceptTradeOpcode(WorldPacket& /*recvPacket*/)
 {
     TradeData* my_trade = _player->GetTradeData();
-    if (!my_trade || !my_trade->IsWindowOpen())
+    if (!my_trade || !my_trade->IsWindowOpen() || !my_trade->IsAccepted())
         return;
 
     my_trade->SetAccepted(false, true);
@@ -985,6 +986,8 @@ void WorldSession::HandleSetTradeItemOpcode(WorldPacket& recvPacket)
         info.Status = TRADE_STATUS_NOT_ON_TAPLIST;
         info.Slot = tradeSlot;
         SendTradeStatus(info);
+        // The client clears this slot on TRADE_STATUS_NOT_ON_TAPLIST.
+        my_trade->SetItem(TradeSlots(tradeSlot), nullptr);
         return;
     }
 
