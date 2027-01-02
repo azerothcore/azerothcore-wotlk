@@ -19,6 +19,7 @@
 #include "BattlefieldMgr.h"
 #include "CellImpl.h"
 #include "CreatureTextMgr.h"
+#include "Duration.h"
 #include "GameGraveyard.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
@@ -39,6 +40,7 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
+#include <algorithm>
 
 Battlefield::Battlefield() :
     Timer(0),
@@ -864,8 +866,9 @@ void Battlefield::SendAreaSpiritHealerQueryOpcode(Player* player, ObjectGuid con
 {
     WorldPacket data(SMSG_AREA_SPIRIT_HEALER_TIME, 12);
     Milliseconds remaining = _scheduler.GetNextGroupOccurrence(BATTLEFIELD_TIMER_GROUP_RESURRECT);
-    uint32 time = static_cast<uint32>(std::clamp(remaining,
-        Milliseconds::zero(), Milliseconds(RESURRECTION_INTERVAL)).count());
+    // Keep at least 1 ms; a zero timer is ignored and leaves the ghost unqueued.
+    Milliseconds maxRemaining = std::max(Milliseconds(1), Milliseconds(RESURRECTION_INTERVAL));
+    uint32 time = static_cast<uint32>(std::clamp(remaining, Milliseconds(1), maxRemaining).count());
 
     data << guid << time;
     ASSERT(player);
