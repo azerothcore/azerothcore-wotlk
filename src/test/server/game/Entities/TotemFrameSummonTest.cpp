@@ -24,6 +24,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "TemporarySummon.h"
+#include "TestPlayer.h"
 #include "TotemPackets.h"
 #include "Unit.h"
 #include "WorldPacket.h"
