@@ -335,7 +335,9 @@ protected:
         GetTestMap()->GetObjectsStore().Insert<Creature>(creature->GetGUID(), creature);
         _creatures.push_back(creature);
         if (vehicleId)
+        {
             EXPECT_TRUE(creature->CreateVehicleKit(vehicleId, TEST_BOARD_CREATURE_ENTRY));
+        }
 
         return creature;
     }
