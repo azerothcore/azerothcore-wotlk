@@ -1027,18 +1027,19 @@ void WorldSession::HandleAutoStoreBagItemOpcode(WorldPackets::Item::AutoStoreBag
     }
 
     ItemPosCountVec dest;
-    InventoryResult msg = _player->CanStoreItem(packet.DestinationBag, NULL_SLOT, dest, pItem, false);
+    InventoryResult msg = _player->IsBankPos(packet.DestinationBag, NULL_SLOT)
+        ? _player->CanBankItem(packet.DestinationBag, NULL_SLOT, dest, pItem, false)
+        : _player->CanStoreItem(packet.DestinationBag, NULL_SLOT, dest, pItem, false);
     if (msg != EQUIP_ERR_OK)
     {
         _player->SendEquipError(msg, pItem, nullptr, 0, 0, packet.DestinationBag);
         return;
     }
 
-    // no-op: placed in same slot
+    // the bag has no space and the item would go back to its own slot
     if (dest.size() == 1 && dest[0].pos == src)
     {
-        // just remove grey item state
-        _player->SendEquipError(EQUIP_ERR_NONE, pItem, nullptr);
+        _player->SendEquipError(EQUIP_ERR_BAG_FULL, pItem, nullptr);
         return;
     }
 
