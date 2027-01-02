@@ -17,6 +17,7 @@
 
 #include "GossipDef.h"
 #include "Formulas.h"
+#include "Log.h"
 #include "Object.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -41,7 +42,15 @@ GossipMenu::~GossipMenu()
 
 void GossipMenu::AddMenuItem(int32 menuItemId, uint8 icon, std::string const& message, uint32 sender, uint32 action, std::string const& boxMessage, uint32 boxMoney, bool coded /*= false*/)
 {
-    ASSERT(_menuItems.size() <= GOSSIP_MAX_MENU_ITEMS);
+    bool const isUpdate = menuItemId != -1 && _menuItems.contains(uint32(menuItemId));
+    if (!isUpdate && _menuItems.size() >= GOSSIP_MAX_MENU_ITEMS)
+    {
+        LOG_ERROR("misc", "GossipMenu::AddMenuItem: menu {} reached max items ({})", _menuId, GOSSIP_MAX_MENU_ITEMS);
+        return;
+    }
+
+    if (!IsValidGossipOptionIcon(icon))
+        icon = GOSSIP_ICON_CHAT;
 
     // Find a free new id - script case
     if (menuItemId == -1)
@@ -290,7 +299,12 @@ void QuestMenu::AddMenuItem(uint32 QuestId, uint8 Icon)
     if (!sObjectMgr->GetQuestTemplate(QuestId))
         return;
 
-    ASSERT(_questMenuItems.size() <= GOSSIP_MAX_MENU_ITEMS);
+    if (_questMenuItems.size() >= GOSSIP_MAX_MENU_ITEMS)
+    {
+        LOG_ERROR("misc", "QuestMenu::AddMenuItem: cannot add quest {}, menu reached max items ({})",
+            QuestId, GOSSIP_MAX_MENU_ITEMS);
+        return;
+    }
 
     QuestMenuItem questMenuItem;
 
