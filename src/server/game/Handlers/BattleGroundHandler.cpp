@@ -698,12 +698,15 @@ void WorldSession::HandleBattlefieldStatusOpcode(WorldPacket& /*recvData*/)
         // if invited - send STATUS_WAIT_JOIN
         if (ginfo.IsInvitedToBGInstanceGUID)
         {
-            Battleground* bg = sBattlegroundMgr->GetBattleground(ginfo.IsInvitedToBGInstanceGUID, bgTypeId);
+            // Active arenas are indexed under their concrete map type, not BATTLEGROUND_AA.
+            BattlegroundTypeId lookupTypeId = bgTypeId == BATTLEGROUND_AA ? BATTLEGROUND_TYPE_NONE : bgTypeId;
+            Battleground* bg = sBattlegroundMgr->GetBattleground(ginfo.IsInvitedToBGInstanceGUID, lookupTypeId);
             if (!bg)
                 continue;
 
             uint32 remainingTime = (GameTime::GetGameTimeMS().count() < ginfo.RemoveInviteTime ? getMSTimeDiff(GameTime::GetGameTimeMS().count(), ginfo.RemoveInviteTime) : 1);
-            sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bg, i, STATUS_WAIT_JOIN, remainingTime, 0, ginfo.ArenaType, TEAM_NEUTRAL, bg->isRated(), ginfo.BgTypeId);
+            sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bg, i, STATUS_WAIT_JOIN, remainingTime, 0,
+                ginfo.ArenaType, TEAM_NEUTRAL, bg->isRated());
             SendPacket(&data);
         }
         // if not invited - send STATUS_WAIT_QUEUE
@@ -914,14 +917,7 @@ void WorldSession::HandleBattlemasterJoinArena(WorldPacket& recvData)
             LOG_DEBUG("bg.battleground", "Battleground: arena join as group start");
 
             if (isRated)
-            {
                 LOG_DEBUG("bg.battleground", "Battleground: arena team id {}, leader {} queued with matchmaker rating {} for type {}", _player->GetArenaTeamId(arenaslot), _player->GetName(), matchmakerRating, arenatype);
-                bgt->SetRated(true);
-            }
-            else
-            {
-                bgt->SetRated(false);
-            }
 
             GroupQueueInfo* ginfo = bgQueue.AddGroup(_player, grp, bgTypeId, bracketEntry, arenatype, isRated != 0, false, arenaRating, matchmakerRating, ateamId, previousOpponents);
             avgWaitTime = bgQueue.GetAverageQueueWaitTime(ginfo);
