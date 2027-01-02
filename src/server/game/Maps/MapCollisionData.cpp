@@ -19,6 +19,7 @@
 #include "DBCStores.h"
 #include "DetourNavMeshQuery.h"
 #include "DisableMgr.h"
+#include "Map.h"
 #include "MapTree.h"
 #include "ModelInstance.h"
 #include "VMapFactory.h"
@@ -33,19 +34,29 @@ MapCollisionData::MapCollisionData(Map const& map, Map const* parentMap) :
 {
     if (parentMap)
     {
-        // If we have a parent map, point our static tree and mmap nav mesh to the parent maps
+        // Share the static tree with the parent map; maps in the per-instance list own their own navmesh.
         _staticVMapData._staticTree = parentMap->GetMapCollisionData().GetStaticTreeSharedPtr();
-        _mmapData._navMesh = parentMap->GetMapCollisionData().GetMMapNavMeshSharedPtr();
+        if (MMAP::MMapMgr::HasPerInstanceNavMesh(map.GetId()))
+        {
+            _mmapData._navMesh = MMAP::MMapMgr::LoadNavMesh(map.GetId(), sWorld->GetDataPath());
+            _ownsNavMesh = _mmapData._navMesh != nullptr;
+        }
+        else
+            _mmapData._navMesh = parentMap->GetMapCollisionData().GetMMapNavMeshSharedPtr();
     }
     else
     {
-        // If we are a base map create a new static tree and mmap nav mesh
+        // Base maps own their static tree and navmesh, except instance parents (which share or skip the navmesh).
         std::string const mapFileName = VMAP::VMapMgr2::getMapFileName(map.GetId());
         std::shared_ptr<VMAP::StaticMapTree> newTree = std::make_shared<VMAP::StaticMapTree>(map.GetId(), (sWorld->GetDataPath() + "vmaps"));
         if (newTree->InitMap(mapFileName))
             _staticVMapData._staticTree = newTree;
 
-        _mmapData._navMesh = MMAP::MMapMgr::LoadNavMesh(map.GetId(), sWorld->GetDataPath());
+        if (!map.Instanceable() || !MMAP::MMapMgr::HasPerInstanceNavMesh(map.GetId()))
+        {
+            _mmapData._navMesh = MMAP::MMapMgr::LoadNavMesh(map.GetId(), sWorld->GetDataPath());
+            _ownsNavMesh = !map.Instanceable() && _mmapData._navMesh != nullptr;
+        }
     }
 }
 
@@ -66,6 +77,14 @@ int MapCollisionData::LoadMMapTile(uint32 tileX, uint32 tileY)
         return MMAP::MMAP_LOAD_RESULT_IGNORED;
 
     return MMAP::MMapMgr::LoadTile(_mmapData._navMesh.get(), _map.GetId(), tileX, tileY, sWorld->GetDataPath());
+}
+
+bool MapCollisionData::SwapMMapTile(unsigned char const* data, int dataSize)
+{
+    if (!_ownsNavMesh || !_mmapData._navMesh)
+        return false;
+
+    return MMAP::MMapMgr::SwapTile(_mmapData._navMesh.get(), data, dataSize);
 }
 
 bool StaticVMapCollisionData::isInLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2, VMAP::ModelIgnoreFlags ignoreFlags) const

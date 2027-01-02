@@ -486,11 +486,16 @@ void vutf8printf(FILE* out, char const* str, va_list* ap)
     char temp_buf[32 * 1024];
     wchar_t wtemp_buf[32 * 1024];
 
-    std::size_t temp_len = vsnprintf(temp_buf, 32 * 1024, str, *ap);
-    //vsnprintf returns -1 if the buffer is too small
-    if (temp_len == std::size_t(-1))
+    int const formatted_len = vsnprintf(temp_buf, 32 * 1024, str, *ap);
+    if (formatted_len < 0)
+        return;
+
+    std::size_t temp_len = formatted_len;
+    // vsnprintf returns the untruncated length if the buffer is too small
+    if (temp_len >= 32 * 1024)
     {
-        temp_len = 32 * 1024 - 1;
+        // The cut can split a multi-byte character, which Utf8toWStr would reject
+        temp_len = utf8::find_invalid(temp_buf, temp_buf + 32 * 1024 - 1) - temp_buf;
     }
 
     std::size_t wtemp_len = 32 * 1024 - 1;

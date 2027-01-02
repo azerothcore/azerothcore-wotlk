@@ -1,3 +1,4 @@
+-- DB update 2027_01_01_22 -> 2027_01_02_00
 --
 DELETE FROM `command` WHERE `name` = 'character deleted account list';
 INSERT INTO `command` (`name`, `security`, `help`) VALUES

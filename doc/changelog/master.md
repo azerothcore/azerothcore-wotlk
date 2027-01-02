@@ -1,3 +1,42 @@
+## 18.0.0-dev.10 | Commit: [a684fa76db041f37f3d5a12da9bbde0a79e19bd0](https://github.com/azerothcore/azerothcore-wotlk/commit/a684fa76db041f37f3d5a12da9bbde0a79e19bd0)
+
+### Changed
+
+- Removed 25 prepared statements that nothing in the core uses: 13 from `CharacterDatabase`, 9 from `LoginDatabase`
+  and 3 from `WorldDatabase`.
+
+### How to upgrade
+
+If a module or custom code no longer compiles because one of these is missing, use the replacement:
+
+- `CHAR_SEL_DATA_BY_NAME`, `CHAR_SEL_DATA_BY_GUID` → `sCharacterCache->GetCharacterCacheByName()`,
+  `GetCharacterCacheByGuid()`. Both can also return a deleted character that is still in the database; its `Name` is
+  empty.
+- `CHAR_SEL_ACCOUNT_BY_NAME` → `sCharacterCache->GetCharacterAccountIdByName()`
+- `LOGIN_SEL_ACCOUNT_ID_BY_NAME` → `LOGIN_GET_ACCOUNT_ID_BY_USERNAME` or `AccountMgr::GetId()`
+
+The others have no direct replacement. Run the SQL from your own code instead: `Query()` or `AsyncQuery()` for the
+`_SEL_` statements, `Execute()` for the `_DEL_` and `_UPD_` ones, on the same database:
+
+- `CHAR_SEL_CHARACTER_MAILCOUNT_UNREAD`, `CHAR_SEL_CHARACTER_MAILCOUNT_UNREAD_SYNCH`, `CHAR_DEL_GUILD_MEMBERS`,
+  `CHAR_UPD_GUILD_BANK_EVENTLOG_TAB`, `CHAR_DEL_GUILD_MEMBER_WITHDRAW`, `CHAR_SEL_CHARACTER_AURA_FROZEN`,
+  `CHAR_SEL_CHARACTER_AT_LOGIN`, `CHAR_SEL_CHAR_CLASS_LVL_AT_LOGIN`, `CHAR_SEL_NEXT_MAIL_DELIVERYTIME`,
+  `CHAR_SEL_PVPSTATS_FACTIONS_OVERALL`
+- `LOGIN_SEL_IP_BANNED`, `LOGIN_SEL_FAILEDLOGINS`, `LOGIN_SEL_NUM_CHARS_ON_REALM`, `LOGIN_SEL_ACCOUNT_RECRUITER`,
+  `LOGIN_SEL_BANS`, `LOGIN_SEL_LAST_ATTEMPT_IP`, `LOGIN_SEL_LAST_IP`, `LOGIN_SEL_AUTOBROADCAST_LOCALE_BY_ID`
+- `WORLD_SEL_ITEM_TEMPLATE_BY_NAME`, `WORLD_SEL_GAME_EVENT_ARENA_SEASON`, `WORLD_SEL_GAMEOBJECT_TARGET` (the last one
+  never had a query)
+
+## 18.0.0-dev.9 | Commit: [a684fa76db041f37f3d5a12da9bbde0a79e19bd0](https://github.com/azerothcore/azerothcore-wotlk/commit/a684fa76db041f37f3d5a12da9bbde0a79e19bd0)
+
+### Changed
+
+- `Player::UpdateZone` with `force` no longer calls `OutdoorPvP::HandlePlayerLeaveZone` and `HandlePlayerEnterZone` when the player stays in the same zone.
+
+### How to upgrade
+
+- If your outdoor PvP script gives a buff in `HandlePlayerEnterZone` that a resurrected player should get again, give it in `HandlePlayerResurrects` too.
+
 ## 18.0.0-dev.8 | Commit: [26b36865a9342318d0d8b46dbc11d02119d1cf36](https://github.com/azerothcore/azerothcore-wotlk/commit/26b36865a9342318d0d8b46dbc11d02119d1cf36)
 
 ### Changed

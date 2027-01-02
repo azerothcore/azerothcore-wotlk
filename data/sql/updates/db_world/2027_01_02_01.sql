@@ -1,3 +1,4 @@
+-- DB update 2027_01_02_00 -> 2027_01_02_01
 -- Game event lines of .npc info and .gobject info
 -- acore_string_locale texts auto-translated by Claude Opus 5.6 (Anthropic)
 DELETE FROM `acore_string` WHERE `entry` IN (35506, 35507, 35508);
