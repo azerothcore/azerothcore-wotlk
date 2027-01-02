@@ -268,7 +268,7 @@ void WorldSession::HandleLfgGetStatus(WorldPacket& /*recvData*/)
     ObjectGuid guid = GetPlayer()->GetGUID();
     lfg::LfgUpdateData updateData = sLFGMgr->GetLfgStatus(guid);
 
-    if (GetPlayer()->GetGroup())
+    if (lfg::UsesPartyLfgUpdate(GetPlayer()->GetGroup()))
     {
         SendLfgUpdateParty(updateData);
         updateData.dungeons.clear();
@@ -335,7 +335,8 @@ void WorldSession::SendLfgUpdateParty(lfg::LfgUpdateData const& updateData)
             join = true;
             break;
         case lfg::LFG_UPDATETYPE_UPDATE_STATUS:
-            join = updateData.state != lfg::LFG_STATE_ROLECHECK && updateData.state != lfg::LFG_STATE_NONE;
+            join = updateData.state == lfg::LFG_STATE_QUEUED || updateData.state == lfg::LFG_STATE_PROPOSAL
+                || updateData.state == lfg::LFG_STATE_RAIDBROWSER;
             queued = updateData.state == lfg::LFG_STATE_QUEUED;
             break;
         default:
