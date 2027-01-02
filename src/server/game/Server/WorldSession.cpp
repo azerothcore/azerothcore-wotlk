@@ -1422,11 +1422,7 @@ void WorldSession::SaveTutorialsData(CharacterDatabaseTransaction trans)
     if (!m_TutorialsChanged)
         return;
 
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_HAS_TUTORIALS);
-    stmt->SetData(0, GetAccountId());
-    bool hasTutorials = bool(CharacterDatabase.Query(stmt));
-
-    stmt = CharacterDatabase.GetPreparedStatement(hasTutorials ? CHAR_UPD_TUTORIALS : CHAR_INS_TUTORIALS);
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_TUTORIALS);
 
     for (uint8 i = 0; i < MAX_ACCOUNT_TUTORIAL_VALUES; ++i)
         stmt->SetData(i, m_Tutorials[i]);
