@@ -18,11 +18,13 @@
 #ifndef _MMAP_TERRAIN_BUILDER_H
 #define _MMAP_TERRAIN_BUILDER_H
 
+#include "Define.h"
 #include "WorldModel.h"
-
-#include "G3D/Array.h"
-#include "G3D/Vector3.h"
-#include "G3D/Matrix3.h"
+#include <G3D/Array.h>
+#include <G3D/Matrix3.h>
+#include <G3D/Vector3.h>
+#include <string>
+#include <vector>
 
 namespace MMAP
 {
@@ -48,13 +50,8 @@ namespace MMAP
     static const float GRID_SIZE = 533.3333f;
     static const float GRID_PART_SIZE = GRID_SIZE / V8_SIZE;
 
-    // see contrib/extractor/system.cpp, CONF_use_minHeight
     static const float INVALID_MAP_LIQ_HEIGHT = -500.f;
     static const float INVALID_MAP_LIQ_HEIGHT_MAX = 5000.0f;
-
-    // see following files:
-    // contrib/extractor/system.cpp
-    // src/server/game/Map.cpp
 
     struct MeshData
     {
@@ -73,26 +70,28 @@ namespace MMAP
         G3D::Array<unsigned short> offMeshConnectionsFlags;
     };
 
-    class TerrainBuilder
+    class AC_COMMON_API TerrainBuilder
     {
     public:
-        TerrainBuilder(std::string const& mapsPath, bool skipLiquid);
+        TerrainBuilder(std::string const& dataDirPath, bool skipLiquid);
         ~TerrainBuilder();
 
         TerrainBuilder(TerrainBuilder const& tb) = delete;
 
         void loadMap(uint32 mapID, uint32 tileX, uint32 tileY, MeshData& meshData);
         bool loadVMap(uint32 mapID, uint32 tileX, uint32 tileY, MeshData& meshData);
+        static void loadVMapModel(VMAP::WorldModel const& worldModel, G3D::Vector3 const& position,
+                                  G3D::Matrix3 const& rotation, float scale, bool isM2, MeshData& meshData);
         void loadOffMeshConnections(uint32 mapID, uint32 tileX, uint32 tileY, MeshData& meshData, std::vector<std::string> const& offMeshLines);
 
         [[nodiscard]] bool usesLiquids() const { return !m_skipLiquid; }
 
         // vert and triangle methods
-        static void transform(std::vector<G3D::Vector3>& original, std::vector<G3D::Vector3>& transformed,
-                              float scale, G3D::Matrix3& rotation, G3D::Vector3& position);
-        static void copyVertices(std::vector<G3D::Vector3>& source, G3D::Array<float>& dest);
-        static void copyIndices(std::vector<VMAP::MeshTriangle>& source, G3D::Array<int>& dest, int offest, bool flip);
-        static void copyIndices(G3D::Array<int>& src, G3D::Array<int>& dest, int offset);
+        static void transform(std::vector<G3D::Vector3> const& original, std::vector<G3D::Vector3>& transformed,
+                              float scale, G3D::Matrix3 const& rotation, G3D::Vector3 const& position);
+        static void copyVertices(std::vector<G3D::Vector3> const& source, G3D::Array<float>& dest);
+        static void copyIndices(std::vector<VMAP::MeshTriangle> const& source, G3D::Array<int>& dest, int offest, bool flip);
+        static void copyIndices(G3D::Array<int> const& src, G3D::Array<int>& dest, int offset);
         static void cleanVertices(G3D::Array<float>& verts, G3D::Array<int>& tris);
     private:
         /// Loads a portion of a map's terrain
@@ -104,9 +103,6 @@ namespace MMAP
         /// Controls whether liquids are loaded
         bool m_skipLiquid;
 
-        /// Load the map terrain from file
-        bool loadHeightMap(uint32 mapID, uint32 tileX, uint32 tileY, G3D::Array<float>& vertices, G3D::Array<int>& triangles, Spot portion);
-
         /// Get the vector coordinate for a specific position
         void getHeightCoord(int index, Grid grid, float xOffset, float yOffset, float* coord, float* v);
 
@@ -115,12 +111,6 @@ namespace MMAP
 
         /// Determines if the specific position's triangles should be rendered
         bool isHole(int square, const uint16 holes[16][16]);
-
-        /// Get the liquid vector coordinate for a specific position
-        void getLiquidCoord(int index, int index2, float xOffset, float yOffset, float* coord, float* v);
-
-        /// Get the liquid type for a specific position
-        uint8 getLiquidType(int square, const uint8 liquid_type[16][16]);
 
         std::string m_mapsPath;
         std::string m_vmapsPath;

@@ -18,14 +18,24 @@
 #ifndef ACORE_SPELLAURAEFFECTS_H
 #define ACORE_SPELLAURAEFFECTS_H
 
+#include "Define.h"
+#include "Duration.h"
+#include "ObjectGuid.h"
+#include "SharedDefines.h"
+#include "SpellAuraDefines.h"
+#include "SpellAuras.h"
+#include "SpellInfo.h"
+#include "Unit.h"
+#include <list>
+
 class Unit;
 class AuraEffect;
 class Aura;
+class Item;
+class ProcEventInfo;
 class SpellInfo;
-
-#include "Duration.h"
-#include "Spell.h"
-#include "SpellAuras.h"
+struct ChannelTargetData;
+struct SpellModifier;
 
 typedef void(AuraEffect::*pAuraEffectHandler)(AuraApplication const* aurApp, uint8 mode, bool apply) const;
 

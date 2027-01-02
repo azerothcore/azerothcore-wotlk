@@ -20,7 +20,9 @@
 */
 
 #include "WorldSession.h"
+#include "AccountFlags.h"
 #include "AccountMgr.h"
+#include "AddonMgr.h"
 #include "BanMgr.h"
 #include "BattlegroundMgr.h"
 #include "CharacterPackets.h"
@@ -37,6 +39,7 @@
 #include "MapMgr.h"
 #include "Metric.h"
 #include "MiscPackets.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -44,7 +47,9 @@
 #include "PacketUtilities.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "QueryHolder.h"
+#include "RBAC.h"
 #include "Realm.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
@@ -421,7 +426,7 @@ bool WorldSession::IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBy
 
 bool WorldSession::ShouldRequeueDuringFarTeleport(uint16 opcode) const
 {
-    if (!_player || _player->IsInWorld() || !_player->IsBeingTeleportedFar())
+    if (!_player || _player->IsInWorld() || !_player->GetMovementMgr().IsBeingTeleportedFar())
         return false;
 
     // The client sends each cache query once and waits for the answer until logout,
@@ -449,11 +454,11 @@ bool WorldSession::ShouldRequeueDuringFarTeleport(uint16 opcode) const
 bool WorldSession::IsFarTeleportTimedOut(time_t now, uint32 timeout) const
 {
     // A real transfer removes the player from the old map; a delayed or aborted one leaves them in world
-    if (!timeout || !_player || _player->IsInWorld() || !_player->IsBeingTeleportedFar()
-        || _player->HasDelayedTeleport())
+    if (!timeout || !_player || _player->IsInWorld() || !_player->GetMovementMgr().IsBeingTeleportedFar()
+        || _player->GetMovementMgr().HasDelayedTeleport())
         return false;
 
-    return now - _player->GetSemaphoreTeleportFar() >= time_t(timeout);
+    return now - _player->GetMovementMgr().GetSemaphoreTeleportFar() >= time_t(timeout);
 }
 
 void WorldSession::DrainDeferredFarTeleportPackets()
@@ -473,7 +478,7 @@ void WorldSession::FlushDeferredFarTeleportPackets()
     if (_farTeleportDeferredPackets.empty())
         return;
 
-    if (_player && !_player->IsInWorld() && _player->IsBeingTeleportedFar())
+    if (_player && !_player->IsInWorld() && _player->GetMovementMgr().IsBeingTeleportedFar())
         return;
 
     if (_player && _player->IsInWorld())
@@ -947,7 +952,7 @@ void WorldSession::SendPlayTimeWarning(PlayTimeFlag flag, int32 playTimeRemainin
 void WorldSession::LogoutPlayer(bool save, bool redirecting)
 {
     // finish pending transfers before starting the logout
-    while (_player && _player->IsBeingTeleportedFar())
+    while (_player && _player->GetMovementMgr().IsBeingTeleportedFar())
         HandleMoveWorldportAck();
 
     m_playerLogout = true;
@@ -1049,7 +1054,7 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
 
         // Repop at Graveyard or other player far teleport will prevent saving player because of not present map
         // Teleport player immediately for correct player save
-        while (_player && _player->IsBeingTeleportedFar())
+        while (_player && _player->GetMovementMgr().IsBeingTeleportedFar())
             HandleMoveWorldportAck();
 
         // Logging out must not cancel the homebind timer: CheckInstanceLoginValid restarts it
@@ -1091,7 +1096,7 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
             {
                 Map::PlayerList const &playerList = _player->GetMap()->GetPlayers();
                 if (playerList.IsEmpty())
-                    _player->TeleportToEntryPoint();
+                    _player->GetMovementMgr().TeleportToEntryPoint();
             }
         }
 
@@ -1536,13 +1541,15 @@ void WorldSession::ReadMovementInfo(WorldPacket& data, MovementInfo* mi)
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_FALLING_SLOW) && !mover->HasFeatherFallAura(),
         MOVEMENTFLAG_FALLING_SLOW);
 
-    /*! Cannot fly if no fly auras present. Exception is being a GM.
+    /*! Cannot fly if no fly auras present. Exceptions are a creature that the server lets fly and being a GM.
         Note that we check for account level instead of Player::IsGameMaster() because in some
         situations it may be feasable to use .gm fly on as a GM without having .gm on,
         e.g. aerial combat.
     */
 
-    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_FLYING | MOVEMENTFLAG_CAN_FLY) && GetSecurity() == SEC_PLAYER && !GetPlayer()->m_mover->HasFlyAura() && !GetPlayer()->m_mover->HasIncreaseMountedFlightSpeedAura(),
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_FLYING | MOVEMENTFLAG_CAN_FLY) &&
+        GetSecurity() == SEC_PLAYER && !mover->HasFlyAura() && !mover->HasIncreaseMountedFlightSpeedAura() &&
+        (!mover->IsCreature() || !mover->IsFlightEnabled()),
         MOVEMENTFLAG_FLYING | MOVEMENTFLAG_CAN_FLY);
 
     //! Cannot fly and fall at the same time. A unit that can fly but isn't flying falls like any other.

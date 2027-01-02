@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    # "/" stands for .github/workflows
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: monthly
+    # One PR for all actions, because every PR runs the core builds
+    groups:
+      actions:
+        patterns:
+          - '*'
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: chore(CI)

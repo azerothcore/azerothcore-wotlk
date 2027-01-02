@@ -23,6 +23,7 @@
 #include "CharmInfo.h"
 #include "Common.h"
 #include "ConditionMgr.h"
+#include "Creature.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "DisableMgr.h"
@@ -30,22 +31,26 @@
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Item.h"
 #include "IVMapMgr.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellBatching.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -67,16 +72,30 @@
 #include <optional>
 #include <utility>
 
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
-
 extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 
 namespace
 {
+bool CanClearRootWithMovementImpairingRemoval(Unit const* caster)
+{
+    if (caster->GetVehicle())
+        return false;
+
+    if (Creature const* creature = caster->ToCreature())
+        if (creature->GetMovementTemplate().IsRooted())
+            return false;
+
+    Unit::AuraEffectList const& rootAuras = caster->GetAuraEffectsByType(SPELL_AURA_MOD_ROOT);
+    if (rootAuras.empty())
+        return false;
+
+    constexpr uint64 removableMask = (1ULL << MECHANIC_ROOT) | (1ULL << MECHANIC_SNARE);
+    return std::all_of(rootAuras.begin(), rootAuras.end(), [](AuraEffect const* aurEff)
+    {
+        return (aurEff->GetSpellInfo()->GetAllEffectsMechanicMask() & removableMask) != 0;
+    });
+}
+
 bool CanSpellReflectOntoCaster(SpellInfo const* spellInfo)
 {
     return !spellInfo->HasAttribute(SPELL_ATTR7_REFLECTION_ONLY_DEFENDS);
@@ -1135,6 +1154,78 @@ Spell* Spell::FindDelayedTrajectorySpell(Unit const* caster, uint32 spellId, uin
     return event ? static_cast<SpellEvent*>(event)->GetSpell() : nullptr;
 }
 
+void Spell::PrepareBatchDelay()
+{
+    // a missile with a trajectory has its travel time from there
+    if (!SpellBatching::IsEnabled() || m_spellInfo->Speed > 0.0f || m_targets.HasTraj())
+        return;
+
+    Unit* unitCaster = m_caster->ToUnit();
+
+    SpellBatchContext context;
+    context.Caster = SpellBatching::GetCasterType(unitCaster);
+    context.Triggered = IsTriggered() || m_triggeredByAuraSpell.spellInfo;
+    context.TriggeredByAura = m_triggeredByAuraSpell.spellInfo != nullptr;
+    context.TriggeredByInstantProcAura = context.TriggeredByAura &&
+        m_triggeredByAuraSpell.spellInfo->HasAttribute(SPELL_ATTR3_INSTANT_TARGET_PROCS);
+    context.HasDestination = m_targets.HasDst();
+    context.AutoRepeat = IsAutoRepeat();
+    context.Flags = sSpellMgr->GetSpellBatchingFlags(m_spellInfo->Id);
+    context.Parent = sSpellMgr->GetSpellBatchingParent(m_spellInfo->Id);
+    if (context.Parent)
+        context.ParentFlags = sSpellMgr->GetSpellBatchingFlags(context.Parent->Id);
+
+    uint32 delay = 0;
+    for (TargetInfo& targetInfo : m_UniqueTargetInfo)
+    {
+        // the reflect is already scheduled for now; a late hit would come after its own reflection
+        if (targetInfo.missCondition == SPELL_MISS_REFLECT)
+            continue;
+
+        Unit const* target = ObjectAccessor::GetUnit(*m_caster, targetInfo.targetGUID);
+        if (!target)
+            continue;
+
+        context.TargetIsCaster = target == m_caster;
+        context.TargetIsPlayerControlled = target->IsCharmedOwnedByPlayerOrPlayer();
+        if (!SpellBatching::IsBatchedHit(m_spellInfo, context))
+            continue;
+
+        if (!delay)
+            delay = SpellBatching::GetDelayToNextBatch();
+
+        targetInfo.timeDelay = delay;
+    }
+
+    if (!delay)
+        return;
+
+    // targets left at 0 (the caster, a reflect) resolve together with the batched ones, as with projectiles
+    m_delayMoment = delay;
+    _batched = true;
+    _batchCastTime = uint64(GameTime::GetGameTimeMS().count());
+    _batchResolveTime = _batchCastTime + delay;
+
+    if (unitCaster)
+        unitCaster->AddBatchedSpell(this);
+}
+
+bool Spell::AlignBatchDelay()
+{
+    // the delay starts on the spell event's next run, which can be a tick after the cast:
+    // count from now so the hits still land on the boundary picked at cast time
+    uint64 const now = uint64(GameTime::GetGameTimeMS().count());
+    bool const reached = _batchResolveTime <= now;
+    uint64 const delay = reached ? 1 : _batchResolveTime - now;
+
+    for (TargetInfo& targetInfo : m_UniqueTargetInfo)
+        if (targetInfo.timeDelay)
+            targetInfo.timeDelay = delay;
+
+    m_delayMoment = delay;
+    return reached;
+}
+
 void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32& processedEffectMask)
 {
     if (!targetType.GetTarget())
@@ -1728,6 +1819,17 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                         tstZ = map->GetHeight(phasemask, tstX, tstY, prevZ + maxtravelDistZ, true);
                         ground = tstZ;
 
+                        // No floor in reach means that the terrain rises steeply here
+                        float const stepGround = ground > INVALID_HEIGHT ? ground : map->GetGridHeight(tstX, tstY);
+                        if (map->IsImpassable(tstX, tstY, std::max(prevZ, stepGround)))
+                        {
+                            destx = prevX;
+                            desty = prevY;
+                            if (j < 2)
+                                destz = pos.GetPositionZ();
+                            break;
+                        }
+
                         if (!isCasterInWater)
                         {
                             if (map->IsInWater(phasemask, tstX, tstY, tstZ, collisionHeight))
@@ -1890,6 +1992,9 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                         destx = destx - (0.6 * cos(pos.GetOrientation()));
                         desty = desty - (0.6 * sin(pos.GetOrientation()));
                     }
+
+                    map->StopBeforeImpassable(
+                        pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), destx, desty, z);
 
                     lastpos.Relocate(destx, desty, z, pos.GetOrientation());
                     dest = SpellDestination(lastpos);
@@ -2833,6 +2938,27 @@ void Spell::AddDestTarget(SpellDestination const& dest, uint32 effIndex)
     m_destTargets[effIndex] = dest;
 }
 
+bool Spell::IsAbsorbedBySanctuary(Unit const* target, uint64 timeDelay) const
+{
+    uint64 const now = GameTime::GetGameTimeMS().count();
+    bool const delayed = getState() == SPELL_STATE_DELAYED;
+
+    // with spell batching: hits launched in the Sanctuary's batch or before it
+    if (SpellBatching::IsEnabled())
+    {
+        // a batched spell counts from its cast: its delay starts on the spell event's first run, up to a tick later
+        uint64 const launchTime = _batched ? _batchCastTime : (delayed ? now - timeDelay : now);
+        return SpellBatching::IsAbsorbedBySanctuary(launchTime, target->m_lastSanctuaryTime);
+    }
+
+    // Absorb delayed projectiles launched before Sanctuary (e.g. Vanish dodging a Frostbolt in flight)
+    if (delayed)
+        return now - timeDelay <= target->m_lastSanctuaryTime;
+
+    // Absorb instant hostile spells on application within brief window after Sanctuary
+    return target->m_lastSanctuaryTime && now <= target->m_lastSanctuaryTime + 400;
+}
+
 void Spell::DoAllEffectOnTarget(TargetInfo* target)
 {
     Unit* unitCaster = m_caster->ToUnit();
@@ -2876,16 +3002,14 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
     if (effectUnit->IsAlive() != target->alive)
         return;
 
-    // Absorb delayed projectiles launched before Sanctuary (e.g. Vanish dodging a Frostbolt in flight)
-    if (getState() == SPELL_STATE_DELAYED && !m_spellInfo->IsPositive() &&
-            (GameTime::GetGameTimeMS().count() - target->timeDelay) <= effectUnit->m_lastSanctuaryTime)
-        return;                                             // No missinfo in that case
+    if (!m_spellInfo->IsPositive() && IsAbsorbedBySanctuary(effectUnit, target->timeDelay))
+    {
+        // a batched crowd control absorbed this way still breaks stealth (not Sap)
+        if (_batched && m_spellInfo->HasAttribute(SPELL_ATTR0_CU_AURA_CC) && m_spellInfo->Mechanic != MECHANIC_SAPPED)
+            effectUnit->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
 
-    // Absorb instant hostile spells on application within brief window after Sanctuary
-    if (getState() != SPELL_STATE_DELAYED && !m_spellInfo->IsPositive() &&
-            effectUnit->m_lastSanctuaryTime &&
-            GameTime::GetGameTimeMS().count() <= (effectUnit->m_lastSanctuaryTime + 400))
         return;                                             // No missinfo in that case
+    }
 
     // Ignore negative spells that were cast in a duel that has ended since then
     if (IsCastInEndedDuel(effectUnit))
@@ -3317,7 +3441,9 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
 
 bool Spell::IsCastInEndedDuel(Unit const* target) const
 {
-    if (m_spellInfo->IsPositive())
+    // A dispel counts as positive, but can be aimed at the opponent
+    bool const waitingDispel = _batched && !IsTriggered() && m_spellInfo->HasEffect(SPELL_EFFECT_DISPEL);
+    if (m_spellInfo->IsPositive() && !waitingDispel)
         return false;
 
     // A proc of the hit that ended the duel
@@ -3325,16 +3451,19 @@ bool Spell::IsCastInEndedDuel(Unit const* target) const
     if (unitCaster && IsTriggered() && unitCaster->HasJustEndedDuelWith(target))
         return true;
 
-    if (!DuelOpponentGUID)
-        return false;
-
     Player const* opponent = target->GetAffectingPlayer();
-    if (!opponent || opponent->GetGUID() != DuelOpponentGUID)
+    if (!opponent)
         return false;
 
-    // Enemies can fight on after their duel
+    if (opponent->GetGUID() == _endedDuelOpponentGuid)
+        return true;
+
+    if (opponent->GetGUID() != DuelOpponentGUID)
+        return false;
+
+    // Enemies can fight on after their duel, but a hit that waited for its batch belongs to the duel
     Player const* player = m_caster->GetAffectingPlayer();
-    return player && !player->CanFightPlayerUnit(target);
+    return player && (!player->CanFightPlayerUnit(target) || (_batched && !player->IsInDuelWith(target)));
 }
 
 SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleAura)
@@ -3344,7 +3473,8 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
         return SPELL_MISS_EVADE;
 
     // For delayed spells immunity may be applied between missile launch and hit - check immunity for that case
-    if (m_spellInfo->Speed && ((m_damage > 0 && unit->IsImmunedToDamage(unitCaster, m_spellInfo)) || unit->IsImmunedToSpell(m_spellInfo, this)))
+    if (HasDelayedHit() && ((m_damage > 0 && unit->IsImmunedToDamage(unitCaster, m_spellInfo)) ||
+        unit->IsImmunedToSpell(m_spellInfo, this)))
     {
         return SPELL_MISS_IMMUNE;
     }
@@ -3394,7 +3524,7 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
     {
         // Recheck  UNIT_FLAG_NON_ATTACKABLE for delayed spells
         // Xinef: Also check evade state
-        if (m_spellInfo->Speed > 0.0f)
+        if (HasDelayedHit())
         {
             if (unit->IsCreature() && unit->ToCreature()->IsInEvadeMode())
                 return SPELL_MISS_EVADE;
@@ -3411,7 +3541,7 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
         {
             // for delayed spells ignore negative spells (after duel end) for friendly targets
             /// @todo: this cause soul transfer bugged
-            if (!IsTriggered() && m_spellInfo->Speed > 0.0f && unit->IsPlayer() && !m_spellInfo->IsPositive())
+            if (!IsTriggered() && HasDelayedHit() && unit->IsPlayer() && !m_spellInfo->IsPositive())
                 return SPELL_MISS_EVADE;
 
             // assisting case, healing and resurrection
@@ -4075,10 +4205,11 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
             }
         }
 
+        bool castSucceeded = true;
         if (willCastDirectly)
-            cast(true);
+            castSucceeded = cast(true);
 
-        if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_GCD))
+        if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_GCD) && (castSucceeded || !DropsGlobalCooldownOnFail()))
             TriggerGlobalCooldown();
     }
 
@@ -4094,14 +4225,18 @@ void Spell::cancel(bool bySelf)
         return;
 
     uint32 oldState = m_spellState;
+    bool const autoRepeat = m_autoRepeat;
     m_spellState = SPELL_STATE_FINISHED;
 
     m_autoRepeat = false;
     switch (oldState)
     {
         case SPELL_STATE_PREPARING:
+            // Send the result first so CancelGlobalCooldown knows whether the controller was notified
+            if (!autoRepeat)
+                SendCastResult(SPELL_FAILED_INTERRUPTED);
+
             CancelGlobalCooldown();
-            SendCastResult(SPELL_FAILED_INTERRUPTED);
 
             if (unitCaster && unitCaster->IsPlayer())
             {
@@ -4110,7 +4245,12 @@ void Spell::cancel(bool bySelf)
             }
             [[fallthrough]];
         case SPELL_STATE_DELAYED:
-            SendInterrupted(SPELL_FAILED_INTERRUPTED);
+            if (!autoRepeat)
+                SendInterrupted(SPELL_FAILED_INTERRUPTED);
+            // The shots are casts of their own, only this ends the wind-up (and its sound) for other players
+            else if (oldState == SPELL_STATE_PREPARING && !HasTriggeredCastFlag(TRIGGERED_CAST_DIRECTLY))
+                SendInterrupted(SPELL_FAILED_DONT_REPORT, true);
+
             break;
         case SPELL_STATE_CASTING:
             if (!bySelf)
@@ -4172,7 +4312,7 @@ void Spell::cancel(bool bySelf)
     finish(false);
 }
 
-void Spell::cast(bool skipCheck)
+bool Spell::cast(bool skipCheck)
 {
     Player* modOwner = m_caster->GetSpellModOwner();
     Spell* lastMod = nullptr;
@@ -4183,14 +4323,16 @@ void Spell::cast(bool skipCheck)
             modOwner->SetSpellModTakingSpell(lastMod, false);
     }
 
-    _cast(skipCheck);
+    bool const castSucceeded = _cast(skipCheck);
     _spellGoCallback = nullptr;
 
     if (lastMod)
         modOwner->SetSpellModTakingSpell(lastMod, true);
+
+    return castSucceeded;
 }
 
-void Spell::_cast(bool skipCheck)
+bool Spell::_cast(bool skipCheck)
 {
     Unit* unitCaster = m_caster->ToUnit();
     // update pointers base at GUIDs to prevent access to non-existed already object
@@ -4198,25 +4340,14 @@ void Spell::_cast(bool skipCheck)
     {
         // cancel the spell if UpdatePointers() returned false, something wrong happened there
         cancel();
-        return;
+        return false;
     }
 
     // cancel at lost explicit target during cast
     if (m_targets.GetObjectTargetGUID() && !m_targets.GetObjectTarget())
     {
         cancel();
-        return;
-    }
-
-    // Xinef: implement attribute SPELL_ATTR1_DISMISS_PET_FIRST, on spell cast current pet is dismissed and charms are removed
-    if (unitCaster && m_spellInfo->HasAttribute(SPELL_ATTR1_DISMISS_PET_FIRST))
-    {
-        if (unitCaster->IsPlayer() && !m_spellInfo->HasEffect(SPELL_EFFECT_SUMMON_PET))
-            if (Pet* pet = unitCaster->ToPlayer()->GetPet())
-                unitCaster->ToPlayer()->RemovePet(pet, PET_SAVE_AS_CURRENT);
-
-        if (Unit* charm = unitCaster->GetCharm())
-            charm->RemoveAurasByType(SPELL_AURA_MOD_CHARM, unitCaster->GetGUID());
+        return false;
     }
 
     if (Player* playerCaster = m_caster->ToPlayer())
@@ -4259,7 +4390,7 @@ void Spell::_cast(bool skipCheck)
 
             finish(false);
             SetExecutedCurrently(false);
-            return;
+            return castResult == SPELL_FAILED_DONT_REPORT;
         }
 
         // additional check after cast bar completes (must not be in CheckCast)
@@ -4279,7 +4410,7 @@ void Spell::_cast(bool skipCheck)
 
                         finish(false);
                         SetExecutedCurrently(false);
-                        return;
+                        return true;
                     }
                 }
             }
@@ -4301,7 +4432,18 @@ void Spell::_cast(bool skipCheck)
         SendInterrupted(0);
         finish(false);
         SetExecutedCurrently(false);
-        return;
+        return false;
+    }
+
+    // Only when the cast can no longer fail: the current pet is dismissed and charms are removed
+    if (unitCaster && m_spellInfo->HasAttribute(SPELL_ATTR1_DISMISS_PET_FIRST))
+    {
+        if (unitCaster->IsPlayer() && !m_spellInfo->HasEffect(SPELL_EFFECT_SUMMON_PET))
+            if (Pet* pet = unitCaster->ToPlayer()->GetPet())
+                unitCaster->ToPlayer()->RemovePet(pet, PET_SAVE_AS_CURRENT);
+
+        if (Unit* charm = unitCaster->GetCharm())
+            charm->RemoveAurasByType(SPELL_AURA_MOD_CHARM, unitCaster->GetGUID());
     }
 
     if (modOwner)
@@ -4350,6 +4492,9 @@ void Spell::_cast(bool skipCheck)
 
     PrepareScriptHitHandlers();
 
+    // decided before the launch phase: a batched spell's launch-time effects (interrupts) wait for the hit
+    PrepareBatchDelay();
+
     HandleLaunchPhase();
 
     // we must send smsg_spell_go packet before m_castItem delete in TakeCastItem()...
@@ -4365,12 +4510,8 @@ void Spell::_cast(bool skipCheck)
         if (Player* player = unitCaster->ToPlayer())
             player->SendAttackSwingCancelAttack();
 
-        // Depending on its settings, the client keeps Auto Shot on. Finished first, so that no error text shows
-        if (unitCaster->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
-        {
-            unitCaster->FinishSpell(CURRENT_AUTOREPEAT_SPELL, false);
-            unitCaster->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
-        }
+        // Depending on its settings, the client keeps Auto Shot on
+        unitCaster->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
 
         unitCaster->AttackStop();
     }
@@ -4429,11 +4570,17 @@ void Spell::_cast(bool skipCheck)
 
     // The duel can end before the spell hits all its targets
     if (Player const* player = m_caster->GetAffectingPlayer())
+    {
         if (player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS)
             DuelOpponentGUID = player->duel->Opponent->GetGUID();
+        // The player has forgotten the duel when a batched proc hits
+        else if (_batched && IsTriggered())
+            _endedDuelOpponentGuid = player->GetEndedDuelOpponent();
+    }
 
     // Okay, everything is prepared. Now we need to distinguish between immediate and evented delayed spells
-    if ((m_spellInfo->Speed > 0.0f && !m_spellInfo->IsChanneled())/* xinef: we dont need this || m_spellInfo->Id == 14157*/)
+    if ((m_spellInfo->Speed > 0.0f && !m_spellInfo->IsChanneled()) ||
+        _batched/* xinef: we dont need this || m_spellInfo->Id == 14157*/)
     {
         // Remove used for cast item if need (it can be already nullptr after TakeReagents call
         // in case delayed spell remove item at cast delay start
@@ -4457,6 +4604,10 @@ void Spell::_cast(bool skipCheck)
         // Xinef: we get focused to it out of nowhere...
         if (Creature* creatureCaster = unitCaster ? unitCaster->ToCreature() : nullptr)
             creatureCaster->ReleaseFocus(this);
+
+        // Gouge, Blind, Repentance...: swings on the target must not wait until the spell lands
+        if (_batched && unitCaster && m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
+            DropSwingsOnTargets(unitCaster);
     }
     else
     {
@@ -4522,6 +4673,8 @@ void Spell::_cast(bool skipCheck)
     if (Creature* caster = unitCaster ? unitCaster->ToCreature() : nullptr)
         if (caster->IsAIEnabled)
             caster->AI()->OnSpellCast(GetSpellInfo());
+
+    return true;
 }
 
 void Spell::handle_immediate()
@@ -4601,6 +4754,14 @@ uint64 Spell::handle_delayed(uint64 t_offset)
     {
         // finish the spell if UpdatePointers() returned false, something wrong happened there
         finish(false);
+        return 0;
+    }
+
+    // the caster vanished before the boundary: no effects, threat or combat, only the end of the cast
+    if (_batchedHitsDropped)
+    {
+        _handle_finish_phase();
+        finish(true);
         return 0;
     }
 
@@ -4828,6 +4989,9 @@ void Spell::update(uint32 difftime)
     if (m_targets.GetUnitTargetGUID() && !m_targets.GetUnitTarget())
     {
         LOG_DEBUG("spells.aura", "Spell {} is cancelled due to removal of target.", m_spellInfo->Id);
+        if (unitCaster && unitCaster->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) == this)
+            unitCaster->SendAutoRepeatCancel(unitCaster);
+
         cancel();
         return;
     }
@@ -4864,8 +5028,11 @@ void Spell::update(uint32 difftime)
 
                 if (m_timer == 0 && (_missileTrajectoryWaitTimer == 0 || HasUpdatedMissileTrajectory()) &&
                     !IsNextMeleeSwingSpell() && !IsAutoRepeat())
+                {
                     // don't CheckCast for instant spells - done in spell::prepare, skip duplicate checks, needed for range checks for example
-                    cast(!m_casttime);
+                    if (!cast(!m_casttime) && DropsGlobalCooldownOnFail())
+                        CancelGlobalCooldown();
+                }
 
                 break;
             }
@@ -4927,6 +5094,9 @@ void Spell::finish(bool ok)
     Unit* unitCaster = m_caster->ToUnit();
     if (!unitCaster)
         return;
+
+    if (_batched)
+        unitCaster->RemoveBatchedSpell(this);
 
     if (m_spellInfo->IsChanneled())
         unitCaster->UpdateInterruptMask();
@@ -5013,6 +5183,40 @@ void Spell::finish(bool ok)
     // xinef: clear reactive auras states after spell cast
     if (m_spellInfo->CasterAuraState == AURA_STATE_DEFENSE || m_spellInfo->CasterAuraState == AURA_STATE_HUNTER_PARRY)
         unitCaster->ModifyAuraState(AuraStateType(m_spellInfo->CasterAuraState), false);
+
+    // The attack itself ended with the cast. A batched spell also dropped the swings there
+    if (!_batched && m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
+        DropSwingsOnTargets(unitCaster);
+}
+
+void Spell::DropSwingsOnTargets(Unit* unitCaster) const
+{
+    if (!SpellBatching::IsEnabled())
+        return;
+
+    // the caster's melee hits that still wait for the batch on the same targets would break the crowd control
+    for (TargetInfo const& targetInfo : m_UniqueTargetInfo)
+    {
+        if (targetInfo.missCondition != SPELL_MISS_NONE)
+            continue;
+
+        // already resolved (a projectile, Scatter Shot): the target can have been immune or vanished on arrival
+        if (!_batched)
+        {
+            Unit const* target = ObjectAccessor::GetUnit(*unitCaster, targetInfo.targetGUID);
+            if (!target || !target->HasAura(m_spellInfo->Id, m_originalCasterGUID))
+                continue;
+        }
+
+        unitCaster->DropBatchedSwings(targetInfo.targetGUID);
+    }
+}
+
+void Spell::DropBatchedHitOn(ObjectGuid targetGuid)
+{
+    for (TargetInfo& targetInfo : m_UniqueTargetInfo)
+        if (targetInfo.targetGUID == targetGuid)
+            targetInfo.processed = true;
 }
 
 void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo const* spellInfo, uint8 castCount,
@@ -5197,6 +5401,19 @@ void Spell::SendCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/,
     if (result == SPELL_CAST_OK)
         return;
 
+    if (_fromController)
+    {
+        if (HasTriggeredCastFlag(TRIGGERED_DONT_REPORT_CAST_ERROR) || result == SPELL_FAILED_DONT_REPORT)
+            return;
+
+        // Only vehicles and possessed units report an interrupted cast to the controller
+        if (result == SPELL_FAILED_INTERRUPTED && !unitCaster->isPossessed() && !unitCaster->IsVehicle())
+            return;
+
+        SendPetCastResult(result, param1, param2);
+        return;
+    }
+
     if (!unitCaster->IsPlayer() || (unitCaster->IsCharmed() && !_fromClient))
         return;
 
@@ -5210,7 +5427,7 @@ void Spell::SendCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/,
     SendCastResult(unitCaster->ToPlayer(), m_spellInfo, m_cast_count, result, m_customError, param1, param2);
 }
 
-void Spell::SendPetCastResult(SpellCastResult result)
+void Spell::SendPetCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/, uint32* param2 /*= nullptr*/)
 {
     Unit* unitCaster = m_caster->ToUnit();
     if (!unitCaster)
@@ -5224,13 +5441,14 @@ void Spell::SendPetCastResult(SpellCastResult result)
         return;
 
     Player* player = owner->ToPlayer();
-    if (!player)
+    if (!player || player->GetSession()->PlayerLoading())
         return;
 
     WorldPacket data(SMSG_PET_CAST_FAILED, 1 + 4 + 1);
-    WriteCastResultInfo(data, player, m_spellInfo, m_cast_count, result, m_customError);
+    WriteCastResultInfo(data, player, m_spellInfo, m_cast_count, result, m_customError, param1, param2);
 
     player->SendDirectMessage(&data);
+    _petCastFailedSent = true;
 }
 
 void Spell::SendSpellStart()
@@ -5538,7 +5756,9 @@ void Spell::SendSpellGo()
                 notify.Dest = packetDest;
                 notify.Elevation = m_targets.GetElevation();
                 notify.MissileSpeed = m_targets.GetSpeed();
-                notify.Delay = static_cast<uint32>(m_delayTrajectory ? m_delayTrajectory : m_delayMoment);
+                // only the hit of a batched spell waits
+                notify.Delay = _batched ? 0
+                    : static_cast<uint32>(m_delayTrajectory ? m_delayTrajectory : m_delayMoment);
                 notify.MissileCastCount = m_cast_count;
                 WorldPacket const* packet = notify.Write();
 
@@ -5836,7 +6056,7 @@ void Spell::ExecuteLogEffectResurrect(uint8 effIndex, Unit* target)
     *m_effectExecuteData[effIndex] << target->GetPackGUID();
 }
 
-void Spell::SendInterrupted(uint8 result)
+void Spell::SendInterrupted(uint8 result, bool othersOnly /*= false*/)
 {
     auto buildPacket = [&](uint16 opcode, uint8 castCount)
     {
@@ -5848,11 +6068,14 @@ void Spell::SendInterrupted(uint8 result)
         return data;
     };
 
-    WorldPacket failure = buildPacket(SMSG_SPELL_FAILURE, m_cast_count);
-    m_caster->SendMessageToSet(&failure, true);
+    if (!othersOnly)
+    {
+        WorldPacket failure = buildPacket(SMSG_SPELL_FAILURE, m_cast_count);
+        m_caster->SendMessageToSet(&failure, true);
+    }
 
     WorldPacket failedOther = buildPacket(SMSG_SPELL_FAILED_OTHER, m_cast_count);
-    m_caster->SendMessageToSet(&failedOther, true);
+    m_caster->SendMessageToSet(&failedOther, !othersOnly);
 
     if (_resumedCastBarViewers.empty())
         return;
@@ -6145,7 +6368,7 @@ void Spell::TakeAmmo()
                 // decrease durability for non-stackable throw weapon
                 unitCaster->ToPlayer()->DurabilityPointLossForEquipSlot(EQUIPMENT_SLOT_RANGED);
             }
-            else if (!sWorld->getBoolConfig(CONFIG_ENABLE_INFINITEAMMO))
+            else if (!sWorld->getBoolConfig(CONFIG_ENABLE_INFINITEAMMO) && sScriptMgr->OnPlayerCanConsumeAmmo(unitCaster->ToPlayer(), pItem->GetEntry()))
             {
                 // decrease items amount for stackable throw weapon
                 uint32 count = 1;
@@ -6154,7 +6377,8 @@ void Spell::TakeAmmo()
         }
         else if (!sWorld->getBoolConfig(CONFIG_ENABLE_INFINITEAMMO))
             if (uint32 ammo = unitCaster->ToPlayer()->GetUInt32Value(PLAYER_AMMO_ID))
-                unitCaster->ToPlayer()->DestroyItemCount(ammo, 1, true);
+                if (sScriptMgr->OnPlayerCanConsumeAmmo(unitCaster->ToPlayer(), ammo))
+                    unitCaster->ToPlayer()->DestroyItemCount(ammo, 1, true);
     }
 }
 
@@ -6273,7 +6497,7 @@ void Spell::TakeRunePower(bool didHit)
 
     // you can gain some runic power when use runes
     if (didHit)
-        if (int32 rp = int32(runeCostData->runePowerGain * sWorld->getRate(RATE_POWER_RUNICPOWER_INCOME)))
+        if (int32 rp = int32(runeCostData->runePowerGain * sWorld->getFloatConfig(RATE_POWER_RUNICPOWER_INCOME)))
             player->ModifyPower(POWER_RUNIC_POWER, int32(rp));
 }
 
@@ -6631,7 +6855,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     {
         ConditionSourceInfo condInfo = ConditionSourceInfo(m_caster);
         condInfo.mConditionTargets[1] = m_targets.GetObjectTarget();
-        ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_SPELL, m_spellInfo->Id);
+        ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_SPELL, m_spellInfo->Id);
         if (!conditions.empty() && !sConditionMgr->IsObjectMeetToConditions(condInfo, conditions))
         {
             // mLastFailedCondition can be nullptr if there was an error processing the condition in Condition::Meets (i.e. wrong data for ConditionTarget or others)
@@ -7061,19 +7285,15 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         return SPELL_FAILED_DONT_REPORT;
                     }
 
-                    if (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR)
-                    {
-                        // Warbringer - can't be handled in proc system - should be done before checkcast root check and charge effect process
-                        if (strict && unitCaster && unitCaster->IsScriptOverriden(m_spellInfo, 6953))
-                            unitCaster->RemoveMovementImpairingAuras(true);
-                    }
                     if (unitCaster && unitCaster->HasUnitState(UNIT_STATE_ROOT))
                     {
-                        // Exception for Master's Call
-                        if (m_spellInfo->Id != 54216)
-                        {
+                        // Master's Call removes roots with its own effects; Warbringer removes them on charge launch
+                        bool const bypassRoot = m_spellInfo->Id == 54216 ||
+                            (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR &&
+                             unitCaster->IsScriptOverriden(m_spellInfo, 6953) &&
+                             CanClearRootWithMovementImpairingRemoval(unitCaster));
+                        if (!bypassRoot)
                             return SPELL_FAILED_ROOTED;
-                        }
                     }
                     if (unitCaster && unitCaster->IsPlayer())
                         if (Unit* target = m_targets.GetUnitTarget())
@@ -7164,7 +7384,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         }
                     }
                     if (Player* player = unitCaster ? unitCaster->ToPlayer() : nullptr)
-                        player->SetCanTeleport(true);
+                        player->GetMovementMgr().SetCanTeleport(true);
                     break;
                 }
             case SPELL_EFFECT_SKINNING:
@@ -7400,7 +7620,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         return SPELL_FAILED_BAD_TARGETS;
 
                     // Xinef: Implement summon pending error
-                    if (target->GetSummonExpireTimer() > GameTime::GetGameTime().count())
+                    if (target->GetMovementMgr().GetSummonExpireTimer() > GameTime::GetGameTime().count())
                         return SPELL_FAILED_SUMMON_PENDING;
 
                     // check if our map is dungeon
@@ -7440,7 +7660,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         return SPELL_FAILED_BAD_TARGETS;
 
                     // Xinef: Implement summon pending error
-                    if (target->GetSummonExpireTimer() > GameTime::GetGameTime().count())
+                    if (target->GetMovementMgr().GetSummonExpireTimer() > GameTime::GetGameTime().count())
                         return SPELL_FAILED_SUMMON_PENDING;
 
                     break;
@@ -9519,9 +9739,20 @@ bool SpellEvent::Execute(uint64 e_time, uint32 p_time)
                 {
                     // delaying had just started, record the moment
                     m_Spell->SetDelayStart(e_time);
-                    // re-plan the event for the delay moment
-                    m_Spell->GetCaster()->m_Events.AddEvent(this, e_time + m_Spell->GetDelayMoment(), false);
-                    return false;                               // event not complete
+
+                    // a batched spell whose boundary passed before this first run lands now, with the rest of its batch
+                    if (!m_Spell->IsBatched() || !m_Spell->AlignBatchDelay())
+                    {
+                        // re-plan the event for the delay moment
+                        m_Spell->GetCaster()->m_Events.AddEvent(this, e_time + m_Spell->GetDelayMoment(), false);
+                        return false;                           // event not complete
+                    }
+
+                    if (uint64 n_offset = m_Spell->handle_delayed(m_Spell->GetDelayMoment()))
+                    {
+                        m_Spell->GetCaster()->m_Events.AddEvent(this, m_Spell->GetDelayStart() + n_offset, false);
+                        return false;                           // event not complete
+                    }
                 }
             }
             break;
@@ -10268,7 +10499,18 @@ void Spell::TriggerGlobalCooldown()
 
     // Only players or controlled units have global cooldown
     if (unitCaster->GetCharmInfo() || unitCaster->IsPlayer())
-        unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd, earliestStart);
+        _globalCooldownEnd = unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd, earliestStart);
+}
+
+bool Spell::DropsGlobalCooldownOnFail() const
+{
+    if (_fromController)
+        return _petCastFailedSent;
+
+    // AI-initiated pet casts keep their cooldown, PetAI would retry on every update.
+    // SendCastResult tells charmed players nothing.
+    Player const* player = m_caster->ToPlayer();
+    return player && (!player->IsCharmed() || _fromClient);
 }
 
 void Spell::CancelGlobalCooldown()
@@ -10277,15 +10519,20 @@ void Spell::CancelGlobalCooldown()
     if (!unitCaster)
         return;
 
-    if (!m_spellInfo->StartRecoveryTime)
+    // A pet or vehicle spell without one got the minimum cooldown, the client drops that too
+    if (!m_spellInfo->StartRecoveryTime && !_petCastFailedSent)
         return;
 
     // Cancel global cooldown when interrupting current cast
-    if (unitCaster->GetCurrentSpell(CURRENT_GENERIC_SPELL) != this)
+    if (unitCaster->GetCurrentSpell(GetCurrentContainer()) != this)
         return;
 
     // Only players or controlled units have global cooldown
-    if ((unitCaster->GetCharmInfo() || unitCaster->IsPlayer()) && unitCaster->HasSpellHistory())
+    if ((!unitCaster->GetCharmInfo() && !unitCaster->IsPlayer()) || !unitCaster->HasSpellHistory())
+        return;
+
+    // Some spells can be cast during this one and start their own global cooldown
+    if (unitCaster->GetSpellHistory()->GetGlobalCooldownEnd(m_spellInfo) == _globalCooldownEnd)
         unitCaster->GetSpellHistory()->CancelGlobalCooldown(m_spellInfo);
 }
 

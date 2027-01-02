@@ -293,6 +293,18 @@ namespace WorldPackets
             uint32 ZoneID = 0;
             std::string MessageText;
         };
+
+        class RemovedFromPvPQueue final : public ServerPacket
+        {
+        public:
+            RemovedFromPvPQueue() : ServerPacket(SMSG_REMOVED_FROM_PVP_QUEUE, 4) { }
+            explicit RemovedFromPvPQueue(uint32 reason)
+                : ServerPacket(SMSG_REMOVED_FROM_PVP_QUEUE, 4), Reason(reason) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 Reason = 0;
+        };
     }
 }
 

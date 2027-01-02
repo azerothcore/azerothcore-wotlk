@@ -19,11 +19,13 @@
 #define ACORE_MOTIONMASTER_H
 
 #include "Common.h"
+#include "Errors.h"
+#include "MoveSplineInitArgs.h"
 #include "ObjectGuid.h"
 #include "PathGenerator.h"
 #include "Position.h"
 #include "SharedDefines.h"
-#include "Spline/MoveSpline.h"
+#include <cmath>
 #include <optional>
 #include <vector>
 

@@ -18,6 +18,7 @@
 #include "Common.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
+#include "DatabaseEnv.h"
 #include "GameObjectAI.h"
 #include "Item.h"
 #include "ItemTemplate.h"
@@ -217,12 +218,18 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
 
     recvPacket >> bagIndex >> slot >> castCount >> spellId >> itemGUID >> glyphIndex >> castFlags;
 
-    // ignore for remote control state
+    // ignore for remote control state, except when driving a vehicle whose seat allows the spell
     if (pUser->m_mover != pUser)
     {
-        SendUnreportedCastFailure(pUser, spellId, castCount);
-        recvPacket.rfinish(); // prevent spam at ignore packet
-        return;
+        Vehicle* vehicle = !pUser->m_mover->IsPlayer() ? pUser->m_mover->GetVehicleKit() : nullptr;
+        VehicleSeatEntry const* seat = vehicle ? vehicle->GetSeatForPassenger(pUser) : nullptr;
+        SpellInfo const* seatSpellInfo = sSpellMgr->GetSpellInfo(spellId);
+        if (!seat || pUser->isPossessing() || !seatSpellInfo || !seatSpellInfo->IsAllowedInVehicleSeat(seat))
+        {
+            SendUnreportedCastFailure(pUser, spellId, castCount);
+            recvPacket.rfinish(); // prevent spam at ignore packet
+            return;
+        }
     }
 
     if (glyphIndex >= MAX_GLYPH_SLOT_INDEX)
@@ -362,10 +369,6 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
 
     Player* pUser = _player;
 
-    // ignore for remote control state
-    if (pUser->m_mover != pUser)
-        return;
-
     uint8 bagIndex, slot;
 
     recvPacket >> bagIndex >> slot;
@@ -379,8 +382,17 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    // The client locks the item when it sends CMSG_OPEN_ITEM and only unlocks it on a loot
-    // response for that item's guid, so a plain equip error would leave it grayed out until /reload.
+    // The client also waits for the loot of the item after CMSG_OPEN_ITEM. With the error alone it can't loot
+    // anything else anymore, so every refusal sends a release too
+
+    // ignore for remote control state
+    if (pUser->m_mover != pUser)
+    {
+        pUser->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, item, nullptr);
+        pUser->SendLootRelease(item->GetGUID());
+        return;
+    }
+
     if (!pUser->IsAlive())
     {
         pUser->SendEquipError(EQUIP_ERR_YOU_ARE_DEAD, item, nullptr);
@@ -402,6 +414,7 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
     if (!proto)
     {
         pUser->SendEquipError(EQUIP_ERR_ITEM_NOT_FOUND, item, nullptr);
+        pUser->SendLootRelease(item->GetGUID());
         return;
     }
 
@@ -409,6 +422,7 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
     if (!proto->HasFlag(ITEM_FLAG_HAS_LOOT) && !item->IsWrapped())
     {
         pUser->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, item, nullptr);
+        pUser->SendLootRelease(item->GetGUID());
         LOG_ERROR("network.opcode", "Possible hacking attempt: Player {} [{}] tried to open item [{}, entry: {}] which is not openable!",
                        pUser->GetName(), pUser->GetGUID().ToString(), item->GetGUID().ToString(), proto->ItemId);
         return;
@@ -423,6 +437,7 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
         if (!lockInfo)
         {
             pUser->SendEquipError(EQUIP_ERR_ITEM_LOCKED, item, nullptr);
+            pUser->SendLootRelease(item->GetGUID());
             LOG_ERROR("network.opcode", "WORLD::OpenItem: item [{}] has an unknown lockId: {}!", item->GetGUID().ToString(), lockId);
             return;
         }
@@ -431,6 +446,7 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
         if (item->IsLocked())
         {
             pUser->SendEquipError(EQUIP_ERR_ITEM_LOCKED, item, nullptr);
+            pUser->SendLootRelease(item->GetGUID());
             return;
         }
     }
@@ -470,16 +486,30 @@ void WorldSession::HandleOpenWrappedItemCallback(uint8 bagIndex, uint8 slot, Obj
         return;
     }
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-
     Field* fields = result->Fetch();
     uint32 entry = fields[0].Get<uint32>();
     uint32 flags = fields[1].Get<uint32>();
 
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(entry);
+    if (!proto)
+        return;
+
+    InventoryResult msg = GetPlayer()->CanTakeMoreSimilarItems(entry, item->GetCount());
+    if (msg != EQUIP_ERR_OK)
+    {
+        GetPlayer()->SendEquipError(msg, item, nullptr, entry);
+        return;
+    }
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+
     item->SetGuidValue(ITEM_FIELD_GIFTCREATOR, ObjectGuid::Empty);
     item->SetEntry(entry);
     item->SetUInt32Value(ITEM_FIELD_FLAGS, flags);
-    item->SetUInt32Value(ITEM_FIELD_MAXDURABILITY, item->GetTemplate()->MaxDurability);
+    item->SetUInt32Value(ITEM_FIELD_MAXDURABILITY, proto->MaxDurability);
+
+    if (item->IsRefundable())
+        item->SetNotRefundable(GetPlayer(), false, &trans);
 
     item->SetState(ITEM_CHANGED, GetPlayer());
     GetPlayer()->SaveInventoryAndGoldToDB(trans);
@@ -706,11 +736,11 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
     if (oldSpellId != spellId)
         spellInfo = sSpellMgr->GetSpellInfo(spellId);
 
-    // Client is resending autoshot cast opcode when other spell is casted during shoot rotation
-    // Skip it to prevent "interrupt" message
+    // Resending the active auto-repeat spell keeps it running and ends the pending cast quietly
     if (spellInfo->IsAutoRepeatRangedSpell() && _player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)
             && _player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_spellInfo == spellInfo)
     {
+        SendUnreportedCastFailure(_player, oldSpellId, castCount);
         recvPacket.rfinish();
         return;
     }
@@ -760,7 +790,8 @@ void WorldSession::HandleCancelCastOpcode(WorldPacket& recvPacket)
 
     _player->CancelSpellCastRequests();
 
-    _player->InterruptSpell(CURRENT_MELEE_SPELL);
+    // a melee spell that already swung lands with its spell batch
+    _player->InterruptSpell(CURRENT_MELEE_SPELL, true, true, false, false);
     if (_player->IsNonMeleeSpellCast(false))
         _player->InterruptNonMeleeSpells(false, spellId, false, true);
 }

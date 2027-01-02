@@ -18,6 +18,7 @@
 #ifndef AZEROTHCORE_GROUP_H
 #define AZEROTHCORE_GROUP_H
 
+#include "DatabaseEnvFwd.h"
 #include "DataMap.h"
 #include "DBCEnums.h"
 #include "GroupRefMgr.h"
@@ -72,6 +73,8 @@ enum GroupMemberOnlineStatus
     MEMBER_STATUS_UNK3      = 0x0020,                       // used in calls from Lua_GetPlayerMapPosition/Lua_GetBattlefieldFlagPosition
     MEMBER_STATUS_AFK       = 0x0040,                       // Lua_UnitIsAFK
     MEMBER_STATUS_DND       = 0x0080,                       // Lua_UnitIsDND
+    MEMBER_STATUS_RAF       = 0x0100,                       // Lua_IsReferAFriendLinked
+    MEMBER_STATUS_VEHICLE   = 0x0200,                       // Lua_UnitInVehicle
 };
 
 enum GroupMemberFlags
@@ -295,6 +298,7 @@ public:
     void DoMinimapPing(ObjectGuid sourceGuid, float mapX, float mapY);
 
     void ChangeMembersGroup(ObjectGuid guid, uint8 group);
+    void SwapMembersGroup(ObjectGuid guid1, ObjectGuid guid2);
     void SetTargetIcon(uint8 id, ObjectGuid whoGuid, ObjectGuid targetGuid);
     void SetGroupMemberFlag(ObjectGuid guid, bool apply, GroupMemberFlags flag);
     void RemoveUniqueGroupMemberFlag(GroupMemberFlags flag);
@@ -334,6 +338,7 @@ public:
     void GroupLoot(Loot* loot, WorldObject* pLootedObject);
     void NeedBeforeGreed(Loot* loot, WorldObject* pLootedObject);
     void MasterLoot(Loot* loot, WorldObject* pLootedObject);
+    void SendMasterLootList(Player* player, WorldObject const* lootedObject) const;
     [[nodiscard]] bool IsMasterLootCandidate(Player const* player, WorldObject const* lootSource) const;
     void CountTheRoll(Rolls::iterator roll);
     // Guid is Roll::itemGUID or Roll::lootedGUID. With lootedGUID, itemSlot is the slot the player's client got for the
@@ -381,6 +386,7 @@ protected:
     void SubGroupCounterIncrease(uint8 subgroup);
     void SubGroupCounterDecrease(uint8 subgroup);
     void ToggleGroupMemberFlag(member_witerator slot, uint8 flag, bool apply);
+    Player* ChangeMemberSubGroup(member_witerator slot, uint8 group, CharacterDatabaseTransaction trans = nullptr);
 
     void AddMemberWithGuid(ObjectGuid guid);
     void ForcedDisband(bool hideDestroy = false);

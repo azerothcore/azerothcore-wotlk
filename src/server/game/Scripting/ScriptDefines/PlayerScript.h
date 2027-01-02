@@ -238,6 +238,7 @@ enum PlayerHook
     PLAYERHOOK_ON_AFTER_TRAIN_SPELL,
     PLAYERHOOK_ON_GET_QUEST_MIN_LEVEL,
     PLAYERHOOK_CAN_ROLL_NEED,
+    PLAYERHOOK_CAN_CONSUME_AMMO,
     PLAYERHOOK_END
 };
 
@@ -623,6 +624,16 @@ public:
     virtual void OnPlayerApplyAmmoBonuses(Player* /*player*/, ItemTemplate const* /*proto*/, float& /*currentAmmoDPS*/) { }
 
     [[nodiscard]] virtual bool OnPlayerCanEquipItem(Player* /*player*/, uint8 /*slot*/, uint16& /*dest*/, Item* /*pItem*/, bool /*swap*/, bool /*not_loading*/) { return true; }
+
+    /**
+     * @brief Called before a ranged attack uses up one ammo item or one stackable thrown weapon
+     *        (not called when InfiniteAmmo.Enabled is on).
+     *
+     * @param player The player
+     * @param itemEntry Entry of the ammo or thrown item about to be used up
+     * @return false to keep the item (default true)
+     */
+    [[nodiscard]] virtual bool OnPlayerCanConsumeAmmo(Player* /*player*/, uint32 /*itemEntry*/) { return true; }
 
     [[nodiscard]] virtual bool OnPlayerCanUnequipItem(Player* /*player*/, uint16 /*pos*/, bool /*swap*/) { return true; }
 

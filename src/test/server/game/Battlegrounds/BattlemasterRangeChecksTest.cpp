@@ -405,10 +405,12 @@ TEST_F(BattlemasterRangeChecksTest, CorpseAutostoreLootUsesRemoveInsigniaRange)
     RangeCheckPacketCapture::Reset(Actor->GetSession(), SMSG_LOOT_RELEASE_RESPONSE);
     SendAutostoreLootItem(0);
     EXPECT_FALSE(Actor->HasItemCount(TEST_INSIGNIA_ITEM_ID, 1));
+    EXPECT_TRUE(Actor->GetLootGUID().IsEmpty());
     EXPECT_EQ(RangeCheckPacketCapture::Packets.size(), 1u);
 
     RangeCheckPacketCapture::Packets.clear();
     corpse->Relocate(112.0f, 100.0f, 0.0f, 0.0f);
+    Actor->SetLootGUID(corpse->GetGUID());
     SendAutostoreLootItem(0);
     EXPECT_TRUE(Actor->HasItemCount(TEST_INSIGNIA_ITEM_ID, 1));
     EXPECT_TRUE(RangeCheckPacketCapture::Packets.empty());
@@ -425,9 +427,11 @@ TEST_F(BattlemasterRangeChecksTest, CorpseLootMoneyUsesRemoveInsigniaRange)
     SendLootMoney();
     EXPECT_EQ(Actor->GetMoney(), 0u);
     EXPECT_EQ(corpse->loot.gold, 500u);
+    EXPECT_TRUE(Actor->GetLootGUID().IsEmpty());
     EXPECT_TRUE(RangeCheckPacketCapture::Packets.empty());
 
     corpse->Relocate(112.0f, 100.0f, 0.0f, 0.0f);
+    Actor->SetLootGUID(corpse->GetGUID());
     SendLootMoney();
     EXPECT_EQ(Actor->GetMoney(), 500u);
     EXPECT_EQ(corpse->loot.gold, 0u);

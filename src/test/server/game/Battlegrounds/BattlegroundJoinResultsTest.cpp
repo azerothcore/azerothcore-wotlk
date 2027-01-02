@@ -181,6 +181,16 @@ protected:
         return BgPacketCapture::Packets.empty() ? WorldPacket() : BgPacketCapture::Packets[0];
     }
 
+    static void RegisterWarsongTemplate(Battleground& bg)
+    {
+        bg.SetBgTypeID(BATTLEGROUND_WS);
+        bg.SetInstanceID(0);
+        bg.SetMapId(489);
+        bg.SetLevelRange(10, 80);
+        bg.SetMaxPlayersPerTeam(10);
+        sBattlegroundMgr->AddBattleground(&bg);
+    }
+
 private:
     SkinnedTestPlayer* _victim = nullptr;
 };
@@ -189,12 +199,7 @@ private:
 TEST_F(BattlegroundJoinResultsTest, GroupJoinRefusalSendsBlockingMemberGuid)
 {
     Battleground bg;
-    bg.SetBgTypeID(BATTLEGROUND_WS);
-    bg.SetInstanceID(0);
-    bg.SetMapId(489);
-    bg.SetLevelRange(10, 80);
-    bg.SetMaxPlayersPerTeam(10);
-    sBattlegroundMgr->AddBattleground(&bg);
+    RegisterWarsongTemplate(bg);
     TestPlayer* leader = MakeBgPlayer(907001, 80);
     TestPlayer* blocker = MakeBgPlayer(907002, 80);
     TestJoinGroup group;
@@ -211,11 +216,45 @@ TEST_F(BattlegroundJoinResultsTest, GroupJoinRefusalSendsBlockingMemberGuid)
     ASSERT_EQ(pkt.size(), 4u);
     EXPECT_EQ(pkt.read<int32>(), ERR_BATTLEGROUND_JOIN_RANGE_INDEX);
     blocker->SetLevel(5);
-    group.Add(MakeBgPlayer(907003, 5));
+    TestPlayer* firstBlocker = MakeBgPlayer(907003, 5);
+    group.Add(firstBlocker);
     pkt = JoinAsGroup(leader);
     ASSERT_EQ(pkt.size(), 12u);
     EXPECT_EQ(pkt.read<int32>(), ERR_BATTLEGROUND_JOIN_TIMED_OUT);
-    EXPECT_EQ(pkt.read<ObjectGuid>(), blocker->GetGUID());
+    EXPECT_EQ(pkt.read<ObjectGuid>(), firstBlocker->GetGUID());
+}
+
+TEST_F(BattlegroundJoinResultsTest, GroupJoinQueuedMemberReportsJoinFailedWithBlockerGuid)
+{
+    Battleground bg;
+    RegisterWarsongTemplate(bg);
+    TestPlayer* leader = MakeBgPlayer(907021, 80);
+    TestPlayer* queued = MakeBgPlayer(907022, 80);
+    TestJoinGroup group;
+    group.Add(leader, true);
+    group.Add(queued);
+    queued->AddBattlegroundQueueId(BATTLEGROUND_QUEUE_WS);
+    WorldPacket pkt = JoinAsGroup(leader);
+    ASSERT_EQ(pkt.size(), 12u);
+    EXPECT_EQ(pkt.read<int32>(), ERR_BATTLEGROUND_JOIN_FAILED);
+    EXPECT_EQ(pkt.read<ObjectGuid>(), queued->GetGUID());
+}
+
+TEST_F(BattlegroundJoinResultsTest, GroupJoinDoesNotOverwriteEarlierMemberError)
+{
+    Battleground bg;
+    RegisterWarsongTemplate(bg);
+    TestPlayer* leader = MakeBgPlayer(907031, 80);
+    TestPlayer* lowLevel = MakeBgPlayer(907032, 5);
+    TestPlayer* inRandomBg = MakeBgPlayer(907033, 80);
+    inRandomBg->AddBattlegroundQueueId(BATTLEGROUND_QUEUE_RB);
+    TestJoinGroup group;
+    group.Add(leader, true);
+    group.Add(lowLevel);
+    group.Add(inRandomBg);
+    WorldPacket pkt = JoinAsGroup(leader);
+    ASSERT_EQ(pkt.size(), 4u);
+    EXPECT_EQ(pkt.read<int32>(), ERR_IN_RANDOM_BG);
 }
 
 TEST_F(BattlegroundJoinResultsTest, RatedJoinNamesTheMemberOfAnotherTeam)

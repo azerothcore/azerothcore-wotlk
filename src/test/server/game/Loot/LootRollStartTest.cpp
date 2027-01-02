@@ -15,9 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "DBCStores.h"
 #include "Group.h"
-#include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
@@ -27,6 +27,7 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <iterator>
 #include <memory>
@@ -512,6 +513,27 @@ TEST_P(LootRollStartMethodTest, ItemEverybodyPassesIsFreeAtOnce)
     ASSERT_EQ(allPassed.size(), 2u);
     EXPECT_EQ(allPassed[0].Slot, 0u);
     EXPECT_EQ(allPassed[1].Slot, 1u);
+}
+
+TEST_P(LootRollStartMethodTest, PassOnLootAppliesToQuestItemsFollowingLootRules)
+{
+    AddLoot(TEST_ITEM_ID, true);
+    Warrior->SetPassOnGroupLoot(true);
+    GroupObj->StartRolls(GetParam(), Corpse);
+
+    ASSERT_EQ(GroupObj->GetRolls().size(), 1u);
+    EXPECT_EQ(GroupObj->GetRolls()[0]->playerVote.at(Warrior->GetGUID()), PASS);
+    EXPECT_EQ(GroupObj->GetRolls()[0]->totalPass, 1u);
+    EXPECT_TRUE(Sent(SMSG_LOOT_START_ROLL).empty());
+
+    std::vector<RollPacket> const passes = Sent(SMSG_LOOT_ROLL);
+    ASSERT_EQ(passes.size(), 1u);
+    EXPECT_EQ(passes[0].PlayerGuid, Warrior->GetGUID());
+    EXPECT_FALSE(passes[0].AutoPass);
+
+    SendVote(Priest, 0, ROLL_GREED);
+    EXPECT_TRUE(GroupObj->GetRolls().empty());
+    EXPECT_EQ(Sent(SMSG_LOOT_ROLL_WON).size(), 1u);
 }
 
 TEST_P(LootRollStartMethodTest, NoRollForAQuestItemWithoutASlotInTheLootWindow)

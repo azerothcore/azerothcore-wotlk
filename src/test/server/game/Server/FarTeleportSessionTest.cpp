@@ -19,6 +19,7 @@
 #include "DatabaseEnv.h"
 #include "IoContext.h"
 #include "Opcodes.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptDefines/SessionScript.h"
 #include "ScriptMgr.h"
@@ -128,7 +129,7 @@ protected:
     {
         TestPlayer* player = CreateTestPlayer();
         player->RemoveFromWorld();
-        player->SetSemaphoreTeleportFar(TELEPORT_START);
+        player->GetMovementMgr().SetSemaphoreTeleportFar(TELEPORT_START);
         return player;
     }
 
@@ -140,7 +141,7 @@ protected:
 
         outPlayer = CreateTestPlayer(10, "FarPortTest");
         outPlayer->RemoveFromWorld();
-        outPlayer->SetSemaphoreTeleportFar(TELEPORT_START);
+        outPlayer->GetMovementMgr().SetSemaphoreTeleportFar(TELEPORT_START);
         outPlayer->SetSession(session.get());
         session->SetPlayer(outPlayer);
         return session;
@@ -177,11 +178,11 @@ TEST_F(FarTeleportSessionTest, CacheQueriesRunNormallyOutsideFarTeleport)
     EXPECT_FALSE(session->ShouldRequeueDuringFarTeleport(CMSG_NAME_QUERY));
 
     // delayed teleport: still in world until the end of its update
-    player->SetSemaphoreTeleportFar(TELEPORT_START);
+    player->GetMovementMgr().SetSemaphoreTeleportFar(TELEPORT_START);
     EXPECT_FALSE(session->ShouldRequeueDuringFarTeleport(CMSG_NAME_QUERY));
 
     // out of world without a far teleport (e.g. still loading at login)
-    player->SetSemaphoreTeleportFar(0);
+    player->GetMovementMgr().SetSemaphoreTeleportFar(0);
     player->RemoveFromWorld();
     EXPECT_FALSE(session->ShouldRequeueDuringFarTeleport(CMSG_NAME_QUERY));
 }
@@ -213,7 +214,7 @@ TEST_F(FarTeleportSessionTest, NoTimeoutWithoutPendingTransfer)
     WorldSession* session = player->GetSession();
 
     // acknowledged
-    player->SetSemaphoreTeleportFar(0);
+    player->GetMovementMgr().SetSemaphoreTeleportFar(0);
     EXPECT_FALSE(session->IsFarTeleportTimedOut(TELEPORT_START + 3600, 60));
 
     WorldSession noPlayer(2, "noplayer", 0, nullptr, SEC_PLAYER, EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0,
@@ -229,7 +230,7 @@ TEST_F(FarTeleportSessionTest, InWorldPlayerNeverTimesOut)
 
     // Still in world with a stale far-teleport semaphore (e.g. rejected delayed-teleport retry)
     ASSERT_TRUE(player->IsInWorld());
-    player->SetSemaphoreTeleportFar(TELEPORT_START);
+    player->GetMovementMgr().SetSemaphoreTeleportFar(TELEPORT_START);
     EXPECT_FALSE(session->IsFarTeleportTimedOut(TELEPORT_START + 3600, 60));
 }
 
@@ -258,7 +259,7 @@ TEST_F(FarTeleportSessionTest, DeferredQueriesKeepRecvQueueCountersAndRestoreInO
     EXPECT_EQ(session->NextQueuedPacket(), nullptr);
 
     // Finish far teleport: next update restores deferred packets to _recvQueue without double-counting
-    player->SetSemaphoreTeleportFar(0);
+    player->GetMovementMgr().SetSemaphoreTeleportFar(0);
     player->AddToWorld();
     EXPECT_TRUE(session->Update(50, updater));
 

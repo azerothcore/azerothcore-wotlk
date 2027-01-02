@@ -1438,7 +1438,7 @@ struct MapEntry
 
 struct MapDifficultyEntry
 {
-    //uint32      Id;                                       // 0
+    uint32      Id;                                         // 0
     uint32      MapId;                                      // 1
     uint32      Difficulty;                                 // 2 (for arenas: arena slot)
     char const*       areaTriggerText;                      // 3-18 text showed when transfer to map failed (missing requirements)
@@ -2289,11 +2289,13 @@ struct WorldStateUI
 struct MapDifficulty
 {
     MapDifficulty()  = default;
-    MapDifficulty(uint32 _resetTime, uint32 _maxPlayers, bool _hasErrorMessage) : resetTime(_resetTime), maxPlayers(_maxPlayers), hasErrorMessage(_hasErrorMessage) {}
+    MapDifficulty(uint32 _resetTime, uint32 _maxPlayers, bool _hasErrorMessage, uint32 _id = 0)
+        : resetTime(_resetTime), maxPlayers(_maxPlayers), hasErrorMessage(_hasErrorMessage), id(_id) {}
 
     uint32 resetTime{0};
     uint32 maxPlayers{0};
     bool hasErrorMessage{false};
+    uint32 id{0};
 };
 
 struct TalentSpellPos

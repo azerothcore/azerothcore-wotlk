@@ -18,11 +18,13 @@
 #ifndef AZEROTHCORE_CORPSE_H
 #define AZEROTHCORE_CORPSE_H
 
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "GridDefines.h"
 #include "LootMgr.h"
 #include "Object.h"
 #include "ObjectGuid.h"
+#include <ctime>
 
 enum CorpseType
 {

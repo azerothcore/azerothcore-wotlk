@@ -18,7 +18,9 @@
 #include "Battleground.h"
 #include "BattlegroundAV.h"
 #include "Chat.h"
+#include "DatabaseEnv.h"
 #include "GameObjectAI.h"
+#include "GossipDef.h"
 #include "Group.h"
 #include "Language.h"
 #include "Log.h"
@@ -53,7 +55,7 @@ void WorldSession::HandleQuestgiverStatusQueryOpcode(WorldPacket& recvData)
         case TYPEID_UNIT:
         {
             LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_STATUS_QUERY for npc {}", guid.ToString());
-            if (!questGiver->ToCreature()->IsHostileTo(_player)) // do not show quest status to enemies
+            if (questGiver->ToCreature()->GetReactionTo(_player) > REP_UNFRIENDLY)
                 questStatus = _player->GetQuestDialogStatus(questGiver);
             break;
         }
@@ -237,10 +239,7 @@ void WorldSession::HandleQuestgiverQueryQuestOpcode(WorldPacket& recvData)
         if (quest->IsAutoAccept() && object->hasQuest(questId) && _player->CanAddQuest(quest, true))
             _player->AddQuestAndCheckCompletion(quest, object);
 
-        if (quest->IsAutoComplete() || !quest->GetQuestMethod())
-            _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, object->GetGUID(), _player->CanCompleteRepeatableQuest(quest), true);
-        else
-            _player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, object->GetGUID(), true);
+        _player->SendQuestGiverQuestWindow(quest, object->GetGUID(), false);
     }
 }
 
@@ -255,6 +254,8 @@ void WorldSession::HandleQuestQueryOpcode(WorldPacket& recvData)
 
     if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
         _player->PlayerTalkClass->SendQuestQueryResponse(quest);
+    else
+        _player->PlayerTalkClass->SendQuestQueryEmptyResponse(questId);
 }
 
 void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
@@ -288,10 +289,21 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
         {
             LOG_ERROR("network.opcode", "HACK ALERT: Player {} ({}) is trying to complete quest (id: {}) but he has no right to do it!",
                            _player->GetName(), _player->GetGUID().ToString(), questId);
+            // The reward window waits for an answer, its buttons do nothing until then
+            _player->SendCanTakeQuestResponse(INVALIDREASON_DONT_HAVE_REQ);
             return;
         }
-        if (_player->CanRewardQuest(quest, reward, true))
+        if (_player->CanRewardQuest(quest, true))
         {
+            if (!_player->CanRewardQuest(quest, reward, true))
+            {
+                // Missing bag space closes the window, the limit of the play time does not
+                if (_player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
+                    _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
+
+                return;
+            }
+
             _player->RewardQuest(quest, reward, object);
 
             if (Battleground* bg = _player->GetBattleground())
@@ -319,7 +331,7 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                                     if (nextQuest->IsAutoAccept())
                                     {
                                         // QUEST_FLAGS_AUTO_ACCEPT was not used by Blizzard.
-                                        if (_player->CanAddQuest(nextQuest, false))
+                                        if (_player->CanAddQuest(nextQuest, true))
                                         {
                                             _player->AddQuestAndCheckCompletion(nextQuest, object);
                                         }
@@ -330,7 +342,7 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                                             break;
                                         }
                                     }
-                                    _player->PlayerTalkClass->SendQuestGiverQuestDetails(nextQuest, guid, true);
+                                    _player->SendQuestGiverQuestWindow(nextQuest, guid, true);
                                 }
                             }
 
@@ -351,7 +363,7 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                                     if (nextQuest->IsAutoAccept() && _player->CanAddQuest(nextQuest, true))
                                         _player->AddQuestAndCheckCompletion(nextQuest, object);
 
-                                    _player->PlayerTalkClass->SendQuestGiverQuestDetails(nextQuest, guid, true);
+                                    _player->SendQuestGiverQuestWindow(nextQuest, guid, true);
                                 }
                             }
 
@@ -392,14 +404,16 @@ void WorldSession::HandleQuestgiverRequestRewardOpcode(WorldPacket& recvData)
     if (_player->GetQuestStatus(questId) == QUEST_STATUS_NONE &&
         (quest->IsAutoComplete() || !quest->GetQuestMethod()))
     {
-        if (!_player->CanCompleteRepeatableQuest(quest))
-            return;
-
         // scripts can still refuse the quest here, like in Player::CompleteQuest
-        if (!sScriptMgr->OnPlayerBeforeQuestComplete(_player, questId))
+        if (!_player->CanCompleteRepeatableQuest(quest) ||
+            !sScriptMgr->OnPlayerBeforeQuestComplete(_player, questId))
+        {
+            // The progress window waits for an answer, its buttons do nothing until then
+            _player->SendCanTakeQuestResponse(INVALIDREASON_DONT_HAVE_REQ);
             return;
+        }
 
-        _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
+        _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, false);
         return;
     }
 
@@ -407,9 +421,13 @@ void WorldSession::HandleQuestgiverRequestRewardOpcode(WorldPacket& recvData)
         _player->CompleteQuest(questId);
 
     if (_player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE)
+    {
+        // The progress window waits for an answer, its buttons do nothing until then
+        _player->SendCanTakeQuestResponse(INVALIDREASON_DONT_HAVE_REQ);
         return;
+    }
 
-    _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
+    _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, false);
 }
 
 void WorldSession::HandleQuestgiverCancel(WorldPacket& /*recvData*/)
@@ -511,7 +529,12 @@ void WorldSession::HandleQuestConfirmAccept(WorldPackets::Quest::QuestConfirmAcc
                     return;
 
         if (_player->CanAddQuest(quest, true))
+        {
             _player->AddQuestAndCheckCompletion(quest, nullptr); // nullptr, this prevent DB script from duplicate running
+
+            if (quest->GetSrcSpell() > 0)
+                _player->CastSpell(_player, quest->GetSrcSpell(), true);
+        }
     }
 }
 
@@ -553,7 +576,7 @@ void WorldSession::HandleQuestgiverCompleteQuest(WorldPacket& recvData)
             if (quest->GetReqItemsCount())                  // some items required
                 _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, guid, _player->CanRewardQuest(quest, false), false);
             else                                            // no items required
-                _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
+                _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, false);
         }
     }
 }
@@ -623,11 +646,18 @@ void WorldSession::HandlePushQuestToParty(WorldPackets::Quest::PushQuestToParty&
 
                 _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_SHARING_QUEST);
 
-                if (quest->IsAutoAccept() && player->CanAddQuest(quest, true) && player->CanTakeQuest(quest, true))
-                    player->AddQuestAndCheckCompletion(quest, _player);
-
                 if (quest->IsAutoComplete() || !quest->GetQuestMethod())
                     player->PlayerTalkClass->SendQuestGiverRequestItems(quest, _player->GetGUID(), player->CanCompleteRepeatableQuest(quest), true);
+                else if (quest->IsAutoAccept())
+                {
+                    if (player->CanAddQuest(quest, true))
+                    {
+                        player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, player->GetGUID(), true,
+                            _player->GetGUID());
+                        player->AddQuestAndCheckCompletion(quest, _player);
+                        _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_ACCEPT_QUEST);
+                    }
+                }
                 else
                 {
                     player->SetDivider(_player->GetGUID());

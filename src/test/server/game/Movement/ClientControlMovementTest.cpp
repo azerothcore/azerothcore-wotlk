@@ -16,7 +16,9 @@
  */
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
+#include "DBCStores.h"
 #include "MovementGenerator.h"
+#include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"

@@ -1,0 +1,46 @@
+-- DB update 2026_12_31_11 -> 2026_12_31_12
+--
+-- Terokkar Forest casters stood still when a cast failed, for example while silenced. SMARTCAST_COMBAT_MOVE (64) on
+-- their main spell makes them close to melee when a cast fails and replaces their range and mana movement rows.
+-- The last Firewing Warlock row keeps id 16, because a condition points to it.
+DELETE FROM `smart_scripts` WHERE `source_type` = 0 AND `entryorguid` IN (16769, 16810, 18450, 18541, 18583, 21200, 21242, 21370, 21405);
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(16769, 0, 0, 0, 0, 0, 100, 0, 0, 0, 2400, 3800, 0, 0, 11, 9613, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Firewing Warlock - In Combat - Cast ''Shadow Bolt'''),
+(16769, 0, 1, 0, 0, 0, 100, 0, 5000, 9000, 25000, 35000, 0, 0, 11, 33483, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Firewing Warlock - In Combat - Cast ''Mana Tap'''),
+(16769, 0, 2, 0, 0, 0, 100, 0, 9000, 15000, 15000, 20000, 0, 0, 11, 33390, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Firewing Warlock - In Combat - Cast ''Arcane Torrent'''),
+(16769, 0, 3, 0, 0, 0, 100, 0, 3000, 5000, 18000, 24000, 0, 0, 11, 11962, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Firewing Warlock - In Combat - Cast ''Immolate'''),
+(16769, 0, 4, 0, 2, 0, 100, 1, 0, 30, 0, 0, 0, 0, 11, 32932, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Firewing Warlock - Between 0-30% Health - Cast ''Sun Shield'' (No Repeat)'),
+(16769, 0, 5, 0, 2, 0, 100, 1, 0, 15, 0, 0, 0, 0, 25, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'Firewing Warlock - Between 0-15% Health - Flee For Assist (No Repeat)'),
+(16769, 0, 6, 0, 4, 0, 30, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Firewing Warlock - On Aggro - Say Line 1 (No Repeat)'),
+(16769, 0, 16, 0, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Firewing Warlock - On Data Set 1 1 - Say Line 0'),
+(16810, 0, 0, 0, 0, 0, 100, 0, 0, 0, 2400, 3800, 0, 0, 11, 9613, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Bonechewer Backbreaker - In Combat - Cast ''Shadow Bolt'''),
+(16810, 0, 1, 0, 0, 0, 100, 0, 7000, 11000, 9000, 14000, 0, 0, 11, 16583, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Bonechewer Backbreaker - In Combat - Cast ''Shadow Shock'''),
+(16810, 0, 2, 0, 2, 0, 100, 0, 0, 30, 30000, 30000, 0, 0, 11, 6742, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bonechewer Backbreaker - Between 0-30% Health - Cast ''Bloodlust'''),
+(18450, 0, 0, 0, 0, 0, 100, 1, 0, 0, 0, 0, 0, 0, 11, 32924, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shienor Sorcerer - In Combat - Cast ''Power of Kran''aish'' (No Repeat)'),
+(18450, 0, 1, 0, 0, 0, 100, 0, 0, 0, 2400, 3800, 0, 0, 11, 26098, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Shienor Sorcerer - In Combat - Cast ''Lightning Bolt'''),
+(18450, 0, 2, 0, 0, 0, 100, 0, 6000, 10000, 12000, 16000, 0, 0, 11, 32907, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Shienor Sorcerer - In Combat - Cast ''Arakkoa Blast'''),
+(18450, 0, 3, 0, 0, 0, 100, 0, 10000, 14000, 18000, 25000, 0, 0, 11, 6728, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 'Shienor Sorcerer - In Combat - Cast ''Enveloping Winds'''),
+(18450, 0, 4, 0, 2, 0, 100, 513, 0, 15, 0, 0, 0, 0, 25, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'Shienor Sorcerer - Between 0-15% Health - Flee For Assist (No Repeat)'),
+(18541, 0, 0, 0, 0, 0, 100, 1, 0, 0, 0, 0, 0, 0, 11, 32924, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Urdak - In Combat - Cast ''Power of Kran''aish'' (No Repeat)'),
+(18541, 0, 1, 0, 0, 0, 100, 0, 0, 0, 2400, 3800, 0, 0, 11, 38465, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Urdak - In Combat - Cast ''Lightning Bolt'''),
+(18541, 0, 2, 0, 0, 0, 100, 0, 6000, 10000, 12000, 16000, 0, 0, 11, 32907, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Urdak - In Combat - Cast ''Arakkoa Blast'''),
+(18541, 0, 3, 0, 0, 0, 100, 0, 10000, 14000, 18000, 25000, 0, 0, 11, 6728, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 'Urdak - In Combat - Cast ''Enveloping Winds'''),
+(18541, 0, 4, 0, 2, 0, 100, 513, 0, 15, 0, 0, 0, 0, 25, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'Urdak - Between 0-15% Health - Flee For Assist (No Repeat)'),
+(18583, 0, 0, 0, 0, 0, 100, 0, 0, 0, 2400, 3800, 0, 0, 11, 9053, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Lisaile Fireweaver - In Combat - Cast ''Fireball'''),
+(18583, 0, 1, 0, 2, 0, 100, 1, 0, 30, 0, 0, 0, 0, 11, 32932, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Lisaile Fireweaver - Between 0-30% Health - Cast ''Sun Shield'' (No Repeat)'),
+(18583, 0, 2, 0, 0, 0, 100, 0, 6000, 10000, 10000, 16000, 0, 0, 11, 12470, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Lisaile Fireweaver - In Combat - Cast ''Fire Nova'''),
+(18583, 0, 3, 0, 2, 0, 100, 513, 0, 15, 0, 0, 0, 0, 25, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'Lisaile Fireweaver - Between 0-15% Health - Flee For Assist (No Repeat)'),
+(21200, 0, 0, 0, 11, 0, 100, 1, 0, 0, 0, 0, 0, 0, 11, 17327, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Screeching Spirit - On Respawn - Cast ''Spirit Particles'' (No Repeat)'),
+(21200, 0, 1, 0, 0, 0, 100, 0, 0, 0, 2400, 3800, 0, 0, 11, 9613, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Screeching Spirit - In Combat - Cast ''Shadow Bolt'''),
+(21200, 0, 2, 0, 0, 0, 100, 0, 17000, 25000, 17000, 25000, 0, 0, 11, 22678, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 'Screeching Spirit - In Combat - Cast ''Fear'''),
+(21200, 0, 3, 0, 2, 0, 100, 0, 0, 30, 22000, 32000, 0, 0, 11, 16588, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Screeching Spirit - Between 0-30% Health - Cast ''Dark Mending'''),
+(21242, 0, 0, 0, 1, 0, 100, 0, 1000, 1000, 1800000, 1800000, 0, 0, 11, 13787, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Auchenai Death-Speaker - Out of Combat - Cast ''Demon Armor'''),
+(21242, 0, 1, 0, 0, 0, 100, 0, 0, 0, 2400, 3800, 0, 0, 11, 9613, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Auchenai Death-Speaker - In Combat - Cast ''Shadow Bolt'''),
+(21242, 0, 2, 0, 0, 0, 100, 0, 3000, 5000, 35000, 40000, 0, 0, 11, 18267, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Auchenai Death-Speaker - In Combat - Cast ''Curse of Weakness'''),
+(21242, 0, 3, 0, 2, 0, 100, 513, 0, 15, 0, 0, 0, 0, 25, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'Auchenai Death-Speaker - Between 0-15% Health - Flee For Assist (No Repeat)'),
+(21370, 0, 0, 0, 0, 0, 100, 0, 0, 0, 2400, 3800, 0, 0, 11, 9613, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Ethereal Nethermancer - In Combat - Cast ''Shadow Bolt'''),
+(21370, 0, 1, 0, 2, 0, 100, 1, 0, 50, 0, 0, 0, 0, 11, 17173, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Ethereal Nethermancer - Between 0-50% Health - Cast ''Drain Life'' (No Repeat)'),
+(21405, 0, 0, 0, 4, 0, 100, 1, 0, 0, 0, 0, 0, 0, 11, 32936, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Ethereal Arcanist - On Aggro - Cast ''Der''izu Focus'' (No Repeat)'),
+(21405, 0, 1, 0, 0, 0, 100, 0, 0, 0, 2400, 3800, 0, 0, 11, 33832, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Ethereal Arcanist - In Combat - Cast ''Arcane Missiles'''),
+(21405, 0, 2, 0, 0, 0, 100, 0, 3000, 6000, 9000, 15000, 0, 0, 11, 39039, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Ethereal Arcanist - In Combat - Cast ''Force Blast'''),
+(21405, 0, 3, 0, 2, 0, 100, 513, 0, 15, 0, 0, 0, 0, 25, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'Ethereal Arcanist - Between 0-15% Health - Flee For Assist (No Repeat)');

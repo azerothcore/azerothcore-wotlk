@@ -22,6 +22,7 @@
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "TotemPackets.h"
 
@@ -64,13 +65,20 @@ GameObject* TempSummon::GetSummonerGameObject() const
     return nullptr;
 }
 
+// a summon whose time is up stays until its hits that wait for the spell batch have landed (see SpellBatching.h)
+void TempSummon::UnSummonAfterBatch()
+{
+    if (!HasBatchedSpells())
+        UnSummon();
+}
+
 void TempSummon::Update(uint32 diff)
 {
     Creature::Update(diff);
 
     if (m_deathState == DeathState::Dead)
     {
-        UnSummon();
+        UnSummonAfterBatch();
         return;
     }
     switch (m_type)
@@ -82,7 +90,7 @@ void TempSummon::Update(uint32 diff)
             {
                 if (m_timer <= diff)
                 {
-                    UnSummon();
+                    UnSummonAfterBatch();
                     return;
                 }
 
@@ -95,7 +103,7 @@ void TempSummon::Update(uint32 diff)
                 {
                     if (m_timer <= diff)
                     {
-                        UnSummon();
+                        UnSummonAfterBatch();
                         return;
                     }
 
@@ -112,7 +120,7 @@ void TempSummon::Update(uint32 diff)
                 {
                     if (m_timer <= diff)
                     {
-                        UnSummon();
+                        UnSummonAfterBatch();
                         return;
                     }
 
@@ -129,7 +137,7 @@ void TempSummon::Update(uint32 diff)
                 {
                     if (m_timer <= diff)
                     {
-                        UnSummon();
+                        UnSummonAfterBatch();
                         return;
                     }
 
@@ -142,7 +150,7 @@ void TempSummon::Update(uint32 diff)
                 // if m_deathState is DEAD, CORPSE was skipped
                 if (m_deathState == DeathState::Corpse)
                 {
-                    UnSummon();
+                    UnSummonAfterBatch();
                     return;
                 }
 
@@ -157,7 +165,7 @@ void TempSummon::Update(uint32 diff)
                 // if m_deathState is DEAD, CORPSE was skipped
                 if (m_deathState == DeathState::Corpse)
                 {
-                    UnSummon();
+                    UnSummonAfterBatch();
                     return;
                 }
 
@@ -165,7 +173,7 @@ void TempSummon::Update(uint32 diff)
                 {
                     if (m_timer <= diff)
                     {
-                        UnSummon();
+                        UnSummonAfterBatch();
                         return;
                     }
                     else
@@ -181,7 +189,7 @@ void TempSummon::Update(uint32 diff)
                 {
                     if (m_timer <= diff)
                     {
-                        UnSummon();
+                        UnSummonAfterBatch();
                         return;
                     }
                     else
@@ -341,6 +349,13 @@ void TempSummon::UnSummon(Milliseconds msTime)
 
 bool ForcedUnsummonDelayEvent::Execute(uint64 /*e_time*/, uint32 /*p_time*/)
 {
+    // its hits that wait for the spell batch land first (see SpellBatching.h)
+    if (m_owner.HasBatchedSpells())
+    {
+        m_owner.m_Events.AddEvent(this, m_owner.m_Events.CalculateTime(1), false);
+        return false;
+    }
+
     m_owner.UnSummon();
     return true;
 }
@@ -435,7 +450,10 @@ void Minion::setDeathState(DeathState s, bool despawn)
                             player->SetMinionGUID(controlled->GetGUID());
                             player->SetPetGUID(controlled->GetGUID());
                             if (!player->GetCharmGUID())
+                            {
                                 player->CharmSpellInitialize();
+                                player->ResendGroupPet();
+                            }
 
                             break;
                         }
@@ -529,7 +547,7 @@ void Puppet::InitSummon()
     if (!SetCharmedBy(GetOwner(), CHARM_TYPE_POSSESS))
     {
         if (Player* p = GetOwner())
-            LOG_INFO("misc", "Puppet::InitSummon (A1) - {}, {}, {}, {}, {}, {}, {}, {}", p->GetGUID().ToString(), p->GetMapId(), p->GetInstanceId(), p->FindMap()->GetId(), p->IsInWorld() ? 1 : 0, p->IsDuringRemoveFromWorld() ? 1 : 0, p->IsBeingTeleported() ? 1 : 0, p->isBeingLoaded() ? 1 : 0);
+            LOG_INFO("misc", "Puppet::InitSummon (A1) - {}, {}, {}, {}, {}, {}, {}, {}", p->GetGUID().ToString(), p->GetMapId(), p->GetInstanceId(), p->FindMap()->GetId(), p->IsInWorld() ? 1 : 0, p->IsDuringRemoveFromWorld() ? 1 : 0, p->GetMovementMgr().IsBeingTeleported() ? 1 : 0, p->isBeingLoaded() ? 1 : 0);
         else
         {
             LOG_INFO("misc", "Puppet::InitSummon (B1)");

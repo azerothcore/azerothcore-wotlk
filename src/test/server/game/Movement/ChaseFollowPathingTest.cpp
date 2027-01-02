@@ -25,6 +25,7 @@
 #include "PathGenerator.h"
 #include "Random.h"
 #include "TargetedMovementGenerator.h"
+#include "World.h"
 #include "WorldConfig.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
@@ -410,11 +411,11 @@ namespace
             ON_CALL(*_worldMock, GetDataPath()).WillByDefault(ReturnRef(_dataPathStr));
             ON_CALL(*_worldMock, GetRealmName()).WillByDefault(ReturnRef(emptyString));
             ON_CALL(*_worldMock, GetDefaultDbcLocale()).WillByDefault(Return(LOCALE_enUS));
-            ON_CALL(*_worldMock, getRate(_)).WillByDefault(Return(1.0f));
             ON_CALL(*_worldMock, getBoolConfig(_)).WillByDefault(Return(false));
             ON_CALL(*_worldMock, getBoolConfig(CONFIG_ENABLE_MMAPS)).WillByDefault(Return(true));
             ON_CALL(*_worldMock, getIntConfig(_)).WillByDefault(Return(0));
             ON_CALL(*_worldMock, getFloatConfig(_)).WillByDefault(Return(0.0f));
+            ON_CALL(*_worldMock, getFloatConfig(AnyRate())).WillByDefault(Return(1.0f));
             ON_CALL(*_worldMock, GetPlayerSecurityLimit()).WillByDefault(Return(SEC_PLAYER));
 
             _map = std::make_unique<TestMap>();

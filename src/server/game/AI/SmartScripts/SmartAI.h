@@ -20,12 +20,17 @@
 
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "Define.h"
 #include "GameObjectAI.h"
 #include "SmartScript.h"
 #include "SmartScriptMgr.h"
 #include "Spell.h"
 #include "Unit.h"
 #include <memory>
+#include <unordered_map>
+#include <vector>
+
+struct Condition;
 
 enum SmartEscortState
 {
@@ -281,7 +286,7 @@ private:
 
     // Xinef: Vehicle conditions
     void CheckConditions(const uint32 diff);
-    ConditionList conditions;
+    std::vector<Condition*> conditions;
     uint32 m_ConditionsTimer;
 
     bool _chaseOnInterrupt;

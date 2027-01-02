@@ -17,11 +17,12 @@
 
 #include "CreatureScript.h"
 #include "ScriptedCreature.h"
-#include "SpellScriptLoader.h"
-#include "azjol_nerub.h"
+#include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "SpellScriptLoader.h"
+#include "azjol_nerub.h"
 
 enum Spells
 {

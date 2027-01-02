@@ -16,6 +16,7 @@
  */
 
 #include "AES.h"
+#include "AccountFlags.h"
 #include "AccountMgr.h"
 #include "Base32.h"
 #include "Chat.h"
@@ -797,7 +798,7 @@ public:
             handler->PSendSysMessage(LANG_ACCOUNT_FLAGS_PINFO);
             for (uint8 i = 0; i < MAX_ACCOUNT_FLAG; ++i)
                 if (accountFlags & (uint32(1) << i))
-                    handler->PSendSysMessage(LANG_SUBCMDS_LIST_ENTRY, accountFlagNames[i].full);
+                    handler->PSendSysMessage(LANG_SUBCMDS_LIST_ENTRY, accountFlagNames[i].Full);
         }
 
         if (banTime >= 0)
@@ -1103,7 +1104,7 @@ public:
     static Optional<uint8> ParseAccountFlagBit(std::string_view input)
     {
         for (uint8 i = 0; i < MAX_ACCOUNT_FLAG; ++i)
-            if (StringEqualI(input, accountFlagNames[i].full) || StringEqualI(input, accountFlagNames[i].shortName))
+            if (StringEqualI(input, accountFlagNames[i].Full) || StringEqualI(input, accountFlagNames[i].ShortName))
                 return i;
 
         return std::nullopt;
@@ -1159,7 +1160,7 @@ public:
         handler->PSendSysMessage(LANG_ACCOUNT_FLAG_LIST_HEADER, accountName, accountId);
         for (uint8 i = 0; i < MAX_ACCOUNT_FLAG; ++i)
             if (flags & (uint32(1) << i))
-                handler->PSendSysMessage(LANG_SUBCMDS_LIST_ENTRY, accountFlagNames[i].full);
+                handler->PSendSysMessage(LANG_SUBCMDS_LIST_ENTRY, accountFlagNames[i].Full);
 
         return true;
     }
@@ -1191,7 +1192,7 @@ public:
                 add ? "|" : "& ~", flag, account.GetID());
 
         handler->PSendSysMessage(add ? LANG_ACCOUNT_FLAG_ADDED : LANG_ACCOUNT_FLAG_REMOVED,
-            accountFlagNames[*bit].full, account.GetName(), account.GetID());
+            accountFlagNames[*bit].Full, account.GetName(), account.GetID());
         return true;
     }
 

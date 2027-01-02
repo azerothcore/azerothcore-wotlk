@@ -25,6 +25,7 @@
 #include "VMapMgr2.h"
 #include "WorldModel.h"
 #include "WorldModelStore.h"
+#include <G3D/Quat.h>
 
 using G3D::Vector3;
 using G3D::Ray;
@@ -42,6 +43,11 @@ struct GameobjectModelData
 
 typedef std::unordered_map<uint32, GameobjectModelData> ModelList;
 ModelList model_list;
+
+G3D::Quat GameObjectModelOwnerBase::GetRotation() const
+{
+    return G3D::Quat::fromAxisAngleRotation(G3D::Vector3::unitZ(), GetOrientation());
+}
 
 void LoadGameObjectModelList(std::string const& dataPath)
 {
@@ -104,6 +110,10 @@ void LoadGameObjectModelList(std::string const& dataPath)
 
 bool GameObjectModel::initialize(std::unique_ptr<GameObjectModelOwnerBase> modelOwner, std::string const& dataPath)
 {
+    float scale = modelOwner->GetScale();
+    if (!(scale > 0.0f))
+        return false;
+
     ModelList::const_iterator it = model_list.find(modelOwner->GetDisplayId());
     if (it == model_list.end())
     {
@@ -129,10 +139,10 @@ bool GameObjectModel::initialize(std::unique_ptr<GameObjectModelOwnerBase> model
     name = it->second.name;
     iPos = modelOwner->GetPosition();
     phasemask = modelOwner->GetPhaseMask();
-    iScale = modelOwner->GetScale();
+    iScale = scale;
     iInvScale = 1.f / iScale;
 
-    G3D::Matrix3 iRotation = G3D::Matrix3::fromEulerAnglesZYX(modelOwner->GetOrientation(), 0, 0);
+    G3D::Matrix3 iRotation = modelOwner->GetRotation().toRotationMatrix();
     iInvRot = iRotation.inverse();
     // transform bounding box:
     mdl_box = AABox(mdl_box.low() * iScale, mdl_box.high() * iScale);
@@ -231,13 +241,17 @@ bool GameObjectModel::GetLiquidLevel(G3D::Vector3 const& point, VMAP::LocationIn
 {
     // child bounds are defined in object space:
     Vector3 pModel = iInvRot * (point - iPos) * iInvScale;
-    //Vector3 zDirModel = iInvRot * Vector3(0.f, 0.f, -1.f);
-    float zDist;
-    if (info.hitModel->GetLiquidLevel(pModel, zDist))
+    Vector3 upModel = iInvRot * Vector3::unitZ();
+
+    // no water surface when the model lies on its side or upside down
+    if (upModel.z < 0.01f)
+        return false;
+
+    float modelLevel;
+    if (info.hitModel->GetLiquidLevel(pModel, modelLevel))
     {
-        // calculate world height (zDist in model coords):
-        // assume WMO not tilted (wouldn't make much sense anyway)
-        liqHeight = zDist * iScale + iPos.z;
+        // follow the world's vertical line through the point up or down to the surface
+        liqHeight = point.z + (modelLevel - pModel.z) * iScale / upModel.z;
         return true;
     }
     return false;
@@ -266,7 +280,13 @@ bool GameObjectModel::UpdatePosition()
     }
 
     iPos = owner->GetPosition();
-    G3D::Matrix3 iRotation = G3D::Matrix3::fromEulerAnglesZYX(owner->GetOrientation(), 0, 0);
+    if (float scale = owner->GetScale(); scale > 0.0f)
+    {
+        iScale = scale;
+        iInvScale = 1.f / iScale;
+    }
+
+    G3D::Matrix3 iRotation = owner->GetRotation().toRotationMatrix();
     iInvRot = iRotation.inverse();
 
     // transform bounding box:

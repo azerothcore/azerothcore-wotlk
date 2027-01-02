@@ -19,6 +19,7 @@
 #include "ObjectMgr.h"
 #include "PetDefines.h"
 #include "Player.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
@@ -26,7 +27,10 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "Totem.h"
+#include "Unit.h"
 #include "UnitAI.h"
+#include "UpdateFields.h"
+#include <cmath>
 /*
  * Scripts for spells with SPELLFAMILY_DEATHKNIGHT and SPELLFAMILY_GENERIC spells used by deathknight players.
  * Ordered alphabetically using scriptname.
@@ -724,11 +728,17 @@ class spell_dk_dancing_rune_weapon : public AuraScript
         dancingRuneWeapon->SetOrientation(dancingRuneWeapon->GetAngle(target));
         if (SpellInfo const* procSpell = eventInfo.GetSpellInfo())
         {
-            // xinef: ugly hack
-            if (!procSpell->IsAffectingArea())
-                GetUnitOwner()->SetFloatValue(UNIT_FIELD_COMBATREACH, 10.0f);
+            // The weapon follows the death knight, a larger reach keeps the target of its copy in range.
+            // Area spells do not need it.
+            bool const extendReach = !procSpell->IsAffectingArea();
+            float const oldCombatReach = dancingRuneWeapon->GetCombatReach();
+            if (extendReach)
+                dancingRuneWeapon->SetFloatValue(UNIT_FIELD_COMBATREACH, 10.0f);
+
             dancingRuneWeapon->CastSpell(target, procSpell->Id, true, nullptr, aurEff, dancingRuneWeapon->GetGUID());
-            GetUnitOwner()->SetFloatValue(UNIT_FIELD_COMBATREACH, 0.01f);
+
+            if (extendReach)
+                dancingRuneWeapon->SetFloatValue(UNIT_FIELD_COMBATREACH, oldCombatReach);
         }
         else if (eventInfo.GetDamageInfo())
         {
@@ -764,8 +774,9 @@ class spell_dk_dancing_rune_weapon_visual : public AuraScript
         PreventDefaultAction();
         if (Unit* owner = GetUnitOwner()->ToTempSummon()->GetSummonerUnit())
         {
-            GetUnitOwner()->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID, owner->GetUInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID));
-            GetUnitOwner()->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + 1, owner->GetUInt32Value(PLAYER_VISIBLE_ITEM_17_ENTRYID));
+            // The visible entry of a broken weapon is negative, the rune weapon still copies its look
+            GetUnitOwner()->SetVirtualItem(0, std::abs(owner->GetInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID)));
+            GetUnitOwner()->SetVirtualItem(1, std::abs(owner->GetInt32Value(PLAYER_VISIBLE_ITEM_17_ENTRYID)));
             GetUnitOwner()->SetFloatValue(UNIT_FIELD_COMBATREACH, 0.01f);
         }
     }
@@ -1439,10 +1450,15 @@ class spell_dk_death_coil : public SpellScript
         Unit* caster = GetCaster();
         if (Unit* target = GetExplTargetUnit())
         {
-            if (!caster->IsFriendlyTo(target) && !caster->isInFront(target))
-                return SPELL_FAILED_UNIT_NOT_INFRONT;
+            if (!caster->IsFriendlyTo(target))
+            {
+                if (!caster->IsValidAttackTarget(target))
+                    return SPELL_FAILED_BAD_TARGETS;
 
-            if (target->IsFriendlyTo(caster) && target->GetCreatureType() != CREATURE_TYPE_UNDEAD)
+                if (!caster->isInFront(target))
+                    return SPELL_FAILED_UNIT_NOT_INFRONT;
+            }
+            else if (target->GetCreatureType() != CREATURE_TYPE_UNDEAD || !caster->IsValidAssistTarget(target))
                 return SPELL_FAILED_BAD_TARGETS;
         }
         else
@@ -1567,8 +1583,9 @@ class spell_dk_death_grip : public SpellScript
             {
                 caster->CastSpell(target, 49560, true);
                 SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(1766); // Rogue kick
+                // a batched spell the target already cast still lands
                 if (!target->IsImmunedToSpellEffect(spellInfo, EFFECT_0))
-                    target->InterruptNonMeleeSpells(true);
+                    target->InterruptNonMeleeSpells(true, 0, true, false, false);
             }
         }
         else

@@ -18,18 +18,27 @@
 #include "AuctionHouseMgr.h"
 #include "AuctionHouseSearcher.h"
 #include "Chat.h"
+#include "Common.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
+#include "Item.h"
 #include "Language.h"
 #include "Log.h"
+#include "Mail.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "ReputationMgr.h"
 #include "ScriptMgr.h"
+#include "StringConvert.h"
+#include "Tokenize.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <string_view>
+#include <vector>
 
 namespace
 {
@@ -116,7 +125,8 @@ void WorldSession::SendAuctionCommandResult(AuctionEntry const* auction, uint32 
 }
 
 //this function sends notification, if bidder is online
-void WorldSession::SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff, uint32 item_template)
+void WorldSession::SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum,
+    uint32 diff, uint32 item_template, int32 randomPropertyId /*= 0*/)
 {
     WorldPacket data(SMSG_AUCTION_BIDDER_NOTIFICATION, (8 * 4));
     data << uint32(location);
@@ -125,21 +135,41 @@ void WorldSession::SendAuctionBidderNotification(uint32 location, uint32 auction
     data << uint32(bidSum);
     data << uint32(diff);
     data << uint32(item_template);
-    data << uint32(0);
+    data << int32(randomPropertyId);
     SendPacket(&data);
 }
 
-//this void causes on client to display: "Your auction sold"
-void WorldSession::SendAuctionOwnerNotification(AuctionEntry* auction)
+// Without a bidder the client says that the auction was sold or has expired, with one it updates the Auctions tab
+void WorldSession::SendAuctionOwnerNotification(AuctionEntry* auction, bool isLiveBid /*= false*/)
 {
+    Item const* item = sAuctionMgr->GetAItem(auction->item_guid);
+    int32 const randomPropertyId = item ? item->GetItemRandomPropertyId() : 0;
+    uint32 const minIncrement = isLiveBid ? auction->GetAuctionOutBid() : 0;
+    ObjectGuid const bidder = isLiveBid ? auction->bidder : ObjectGuid::Empty;
+    float const mailDelay = (!isLiveBid && auction->bid)
+        ? float(sWorld->getIntConfig(CONFIG_MAIL_DELIVERY_DELAY))
+        : 0.0f;
+
     WorldPacket data(SMSG_AUCTION_OWNER_NOTIFICATION, (8 * 4));
     data << uint32(auction->Id);
     data << uint32(auction->bid);
-    data << uint32(0);                                      //unk
-    data << uint64(0);                                      //unk (bidder guid?)
+    data << uint32(minIncrement);
+    data << bidder;
     data << uint32(auction->item_template);
-    data << uint32(0);                                      //unk
-    data << float(0);                                       //unk (time?)
+    data << int32(randomPropertyId);
+    data << float(mailDelay);
+    SendPacket(&data);
+}
+
+// Tells a bidder that the seller has cancelled the auction
+void WorldSession::SendAuctionRemovedNotification(AuctionEntry const* auction)
+{
+    Item const* item = sAuctionMgr->GetAItem(auction->item_guid);
+
+    WorldPacket data(SMSG_AUCTION_REMOVED_NOTIFICATION, (3 * 4));
+    data << uint32(auction->Id);
+    data << uint32(auction->item_template);
+    data << int32(item ? item->GetItemRandomPropertyId() : 0);
     SendPacket(&data);
 }
 
@@ -303,7 +333,7 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
     {
         Item* item = items[i];
 
-        uint32 auctionTime = uint32(etime * sWorld->getRate(RATE_AUCTION_TIME));
+        uint32 auctionTime = uint32(etime * sWorld->getFloatConfig(RATE_AUCTION_TIME));
         AuctionHouseObject* auctionHouse = sAuctionMgr->GetAuctionsMap(creature->GetFaction());
 
         uint32 deposit = sAuctionMgr->GetAuctionDeposit(auctionHouseEntry, etime, item, finalCount);
@@ -580,6 +610,9 @@ void WorldSession::HandleAuctionPlaceBid(WorldPacket& recvData)
 
         sAuctionMgr->GetAuctionHouseSearcher()->UpdateBid(auction);
 
+        if (auction_owner)
+            auction_owner->GetSession()->SendAuctionOwnerNotification(auction, true);
+
         GetPlayer()->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_AUCTION_BID, price);
 
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_AUCTION_BID);
@@ -689,7 +722,6 @@ void WorldSession::HandleAuctionRemoveItem(WorldPacket& recvData)
                 SendAuctionCommandResult(auction, AUCTION_CANCEL, ERR_AUCTION_NOT_ENOUGHT_MONEY);
                 return;
             }
-            //some auctionBidderNotification would be needed, but don't know that parts..
             sAuctionMgr->SendAuctionCancelledToBidderMail(auction, trans);
             player->ModifyMoney(-int32(auctionCut));
         }
@@ -910,6 +942,7 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
         usablePlayerInfo.classMask = GetPlayer()->getClassMask();
         usablePlayerInfo.raceMask = GetPlayer()->getRaceMask();
         usablePlayerInfo.level = GetPlayer()->GetLevel();
+        usablePlayerInfo.teamId = GetPlayer()->GetTeamId(true);
 
         SkillStatusMap const& skillMap = GetPlayer()->GetSkillStatusMap();
         for (auto const& pair : skillMap)
@@ -921,6 +954,12 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
             if (pair.second->State != PLAYERSPELL_REMOVED && pair.second->IsInSpec(GetPlayer()->GetActiveSpec()))
                 usablePlayerInfo.spells.insert(pair.first);
         }
+
+        FactionStateList const& factionStates = GetPlayer()->GetReputationMgr().GetStateList();
+        usablePlayerInfo.reputations.reserve(factionStates.size());
+        for (auto const& pair : factionStates)
+            usablePlayerInfo.reputations.emplace(pair.second.ID, GetPlayer()->GetReputationRank(pair.second.ID));
+
         ahPlayerInfo.usablePlayerInfo = std::move(usablePlayerInfo);
     }
 
@@ -931,17 +970,37 @@ void WorldSession::HandleAuctionListPendingSales(WorldPacket& recvData)
 {
     recvData.read_skip<uint64>();
 
+    time_t const now = GameTime::GetGameTime().count();
     uint32 count = 0;
 
-    WorldPacket data(SMSG_AUCTION_LIST_PENDING_SALES, 4);
-    data << uint32(count);                                  // count
-    /*for (uint32 i = 0; i < count; ++i)
+    WorldPacket data(SMSG_AUCTION_LIST_PENDING_SALES, 140);
+    data << uint32(count);                                  // placeholder
+
+    for (Mail const* mail : _player->GetMails())
     {
-        data << "";                                         // string
-        data << "";                                         // string
-        data << uint32(0);
-        data << uint32(0);
-        data << float(0);
-    }*/
+        // A sale is pending until its payment mail is delivered
+        if (mail->messageType != MAIL_AUCTION || mail->state == MAIL_STATE_DELETED || mail->deliver_time <= now)
+            continue;
+
+        // item entry:random property:mail type:auction id:item count
+        // The client skips every other mail type here, AUCTION_SALE_PENDING included
+        std::vector<std::string_view> const tokens = Acore::Tokenize(mail->subject, ':', true);
+        if (tokens.size() != 5 || Acore::StringTo<uint32>(tokens[2]) != uint32(AUCTION_SUCCESSFUL))
+            continue;
+
+        // Both null terminated strings, two uint32 and one float
+        std::size_t const entrySize = mail->subject.size() + 1 + mail->body.size() + 1 + 4 + 4 + 4;
+        if (data.wpos() + entrySize > MAX_NETCLIENT_PACKET_SIZE)
+            break;
+
+        data << mail->subject;
+        data << mail->body;
+        data << uint32(mail->messageID);
+        data << uint32(mail->mailTemplateId);
+        data << float(float(mail->deliver_time - now) / DAY); // days until the payment arrives
+        ++count;
+    }
+
+    data.put<uint32>(0, count);
     SendPacket(&data);
 }

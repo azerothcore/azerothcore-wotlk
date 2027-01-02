@@ -20,12 +20,14 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "Language.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "World.h"
 #include "WorldConfig.h"
 
 /// Ban function modes
@@ -311,16 +313,22 @@ public:
         if (!*args)
             return false;
 
-        Player* target = ObjectAccessor::FindPlayerByName(args, false);
-        ObjectGuid targetGuid;
         std::string name(args);
+        if (!normalizePlayerName(name))
+        {
+            handler->SendErrorMessage(LANG_PLAYER_NOT_FOUND);
+            return false;
+        }
+
+        Player* target = ObjectAccessor::FindPlayerByName(name, false);
+        ObjectGuid targetGuid;
 
         if (!target)
         {
             targetGuid = sCharacterCache->GetCharacterGuidByName(name);
             if (!targetGuid)
             {
-                handler->PSendSysMessage(LANG_BANINFO_NOCHARACTER);
+                handler->SendErrorMessage(LANG_PLAYER_NOT_FOUND);
                 return false;
             }
         }

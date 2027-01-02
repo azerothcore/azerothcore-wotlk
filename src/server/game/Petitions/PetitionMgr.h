@@ -20,8 +20,11 @@
 
 #include "ObjectGuid.h"
 
-#include <unordered_map>
 #include <map>
+#include <unordered_map>
+
+class Item;
+class Player;
 
 #define CHARTER_DISPLAY_ID 16161
 
@@ -87,6 +90,7 @@ public:
     void RemoveSignaturesByPlayerAndType(ObjectGuid playerGuid, uint8 type);
     Signatures const* GetSignature(ObjectGuid petitionGUID) const;
     SignatureContainer* GetSignatureStore() { return &SignatureStore; }
+    void SyncCharterSignatures(Item* charter, Player* owner) const;
 
     uint32 GeneratePetitionId();
     uint32 GetPetitionIdByItemGuid(ObjectGuid petitionItemGuid) const;

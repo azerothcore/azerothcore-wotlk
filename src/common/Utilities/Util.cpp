@@ -262,18 +262,12 @@ void utf8truncate(std::string& utf8str, std::size_t len)
 {
     try
     {
-        std::size_t wlen = utf8::distance(utf8str.c_str(), utf8str.c_str() + utf8str.size());
-        if (wlen <= len)
-        {
+        if (std::size_t(utf8::distance(utf8str.begin(), utf8str.end())) <= len)
             return;
-        }
 
-        std::wstring wstr;
-        wstr.resize(wlen);
-        utf8::utf8to16(utf8str.c_str(), utf8str.c_str() + utf8str.size(), &wstr[0]);
-        wstr.resize(len);
-        char* oend = utf8::utf16to8(wstr.c_str(), wstr.c_str() + wstr.size(), &utf8str[0]);
-        utf8str.resize(oend - (&utf8str[0]));               // remove unused tail
+        std::string::iterator end = utf8str.begin();
+        utf8::advance(end, len, utf8str.end());
+        utf8str.erase(end, utf8str.end());
     }
     catch (std::exception const&)
     {
@@ -492,11 +486,16 @@ void vutf8printf(FILE* out, char const* str, va_list* ap)
     char temp_buf[32 * 1024];
     wchar_t wtemp_buf[32 * 1024];
 
-    std::size_t temp_len = vsnprintf(temp_buf, 32 * 1024, str, *ap);
-    //vsnprintf returns -1 if the buffer is too small
-    if (temp_len == std::size_t(-1))
+    int const formatted_len = vsnprintf(temp_buf, 32 * 1024, str, *ap);
+    if (formatted_len < 0)
+        return;
+
+    std::size_t temp_len = formatted_len;
+    // vsnprintf returns the untruncated length if the buffer is too small
+    if (temp_len >= 32 * 1024)
     {
-        temp_len = 32 * 1024 - 1;
+        // The cut can split a multi-byte character, which Utf8toWStr would reject
+        temp_len = utf8::find_invalid(temp_buf, temp_buf + 32 * 1024 - 1) - temp_buf;
     }
 
     std::size_t wtemp_len = 32 * 1024 - 1;

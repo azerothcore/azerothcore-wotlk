@@ -18,6 +18,7 @@
 #include "CellImpl.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DatabaseEnv.h"
 #include "GameEventMgr.h"
 #include "GameObject.h"
 #include "GameTime.h"
@@ -29,6 +30,7 @@
 #include "Player.h"
 #include "PoolMgr.h"
 #include "RBAC.h"
+#include "SpawnData.h"
 #include "Transport.h"
 #include <unordered_set>
 
@@ -640,6 +642,17 @@ public:
         }
 
         handler->PSendSysMessage(LANG_GOINFO_NAME, name);
+
+        std::unordered_set<ObjectGuid::LowType> spawnIds;
+        if (spawnId)
+            spawnIds.insert(spawnId);
+        else
+            for (auto const& [guid, spawnData] : sObjectMgr->GetAllGOData())
+                if (spawnData.id == entry)
+                    spawnIds.insert(guid);
+
+        // An entry has many spawns, each with its own events, so show how many belong to each event
+        sGameEventMgr->SendSpawnEvents(handler, sGameEventMgr->GetSpawnEvents(SPAWN_TYPE_GAMEOBJECT, spawnIds), !spawnId);
 
         return true;
     }

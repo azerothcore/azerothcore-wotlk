@@ -19,9 +19,11 @@
 #include "Battleground.h"
 #include "Group.h"
 #include "InstanceSaveMgr.h"
+#include "InstanceScript.h"
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include <algorithm>
 
@@ -138,7 +140,7 @@ Map* MapInstanced::CreateInstanceForPlayer(const uint32 mapId, Player* player)
                 map = CreateBattleground(newInstanceId, bg);
             else
             {
-                player->TeleportToEntryPoint();
+                player->GetMovementMgr().TeleportToEntryPoint();
                 return nullptr;
             }
         }

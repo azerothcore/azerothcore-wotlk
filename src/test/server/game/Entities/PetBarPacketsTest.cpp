@@ -15,6 +15,7 @@
  */
 
 #include "CharmInfo.h"
+#include "DBCStores.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
@@ -23,12 +24,12 @@
 #include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
 #include "SpellInfo.h"
+#include "SpellInfoTestHelper.h"
 #include "TemporarySummon.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 // Last: the fixture opens the testing namespace, whose Optional and Field clash with those of the core headers
 #include "IntegrationTestFixture.h"
-#include "SpellInfoTestHelper.h"
 #include <algorithm>
 #include <memory>
 #include <vector>

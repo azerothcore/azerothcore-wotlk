@@ -23,6 +23,7 @@
 // asserted here without a live world.
 
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "SharedDefines.h"
 #include "WorldConfig.h"
 #include "gtest/gtest.h"

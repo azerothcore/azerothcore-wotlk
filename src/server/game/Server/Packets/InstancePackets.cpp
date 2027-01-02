@@ -71,3 +71,31 @@ void WorldPackets::Instance::InstanceLockResponse::Read()
 {
     _worldPacket >> Accept;
 }
+
+void WorldPackets::Instance::ChangePlayerDifficulty::Read()
+{
+    _worldPacket >> Difficulty;
+}
+
+WorldPacket const* WorldPackets::Instance::ChangePlayerDifficultyResult::Write()
+{
+    _worldPacket << Result;
+
+    switch (Result)
+    {
+        case DIFFICULTY_CHANGE_RESULT_SET_HEROIC:
+            _worldPacket << Heroic;
+            break;
+        case DIFFICULTY_CHANGE_RESULT_COOLDOWN:
+        case DIFFICULTY_CHANGE_RESULT_START:
+            _worldPacket << Cooldown;
+            break;
+        case DIFFICULTY_CHANGE_RESULT_MAP_DIFFICULTY:
+            _worldPacket << MapDifficultyId;
+            break;
+        default:
+            break;
+    }
+
+    return &_worldPacket;
+}

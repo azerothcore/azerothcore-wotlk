@@ -34,8 +34,10 @@
 #include "GroupMgr.h"
 #include "GuildMgr.h"
 #include "ItemEnchantmentMgr.h"
+#include "Language.h"
 #include "LFGMgr.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "MapMgr.h"
 #include "Pet.h"
 #include "Player.h"
@@ -55,11 +57,13 @@
 #include "Vehicle.h"
 #include "World.h"
 #include "WorldConfig.h"
+#include <algorithm>
 #include <array>
 #include <boost/regex.hpp>
 #include <cstddef>
 #include <numeric>
 #include <string_view>
+#include <unordered_set>
 
 ScriptMapMap sSpellScripts;
 ScriptMapMap sEventScripts;
@@ -2684,7 +2688,7 @@ void ObjectMgr::LoadCreatureSparring()
 
         if (!GetCreatureData(spawnId))
         {
-            LOG_ERROR("sql.sql", "Entry {} has a record in `creature_sparring` but doesn't exist in `creatures` table");
+            LOG_ERROR("sql.sql", "Creature (GUID: {}) has a record in `creature_sparring` but doesn't exist in `creature` table", spawnId);
             continue;
         }
 
@@ -3787,8 +3791,8 @@ void ObjectMgr::LoadItemTemplates()
         }
 
         // Set after checks to ensure valid item quality
-        itemTemplate.BuyPrice *= sWorld->getRate(qualityToBuyValueConfig[itemTemplate.Quality]);
-        itemTemplate.SellPrice *= sWorld->getRate(qualityToSellValueConfig[itemTemplate.Quality]);
+        itemTemplate.BuyPrice *= sWorld->getFloatConfig(qualityToBuyValueConfig[itemTemplate.Quality]);
+        itemTemplate.SellPrice *= sWorld->getFloatConfig(qualityToSellValueConfig[itemTemplate.Quality]);
 
         // Fill categories map
         for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
@@ -5107,8 +5111,8 @@ void ObjectMgr::LoadQuests()
                          "ItemDrop1, ItemDrop2, ItemDrop3, ItemDrop4, ItemDropQuantity1, ItemDropQuantity2, ItemDropQuantity3, ItemDropQuantity4, "
                          //      87               88               89               90               91               92                93                  94                  95                  96                  97                  98
                          "RequiredItemId1, RequiredItemId2, RequiredItemId3, RequiredItemId4, RequiredItemId5, RequiredItemId6, RequiredItemCount1, RequiredItemCount2, RequiredItemCount3, RequiredItemCount4, RequiredItemCount5, RequiredItemCount6, "
-                         //  99           100             101             102             103
-                         "Unknown0, ObjectiveText1, ObjectiveText2, ObjectiveText3, ObjectiveText4"
+                         //  99                 100             101             102             103
+                         "RewardFactionFlags, ObjectiveText1, ObjectiveText2, ObjectiveText3, ObjectiveText4"
                          " FROM quest_template");
     if (!result)
     {
@@ -5822,8 +5826,6 @@ void ObjectMgr::LoadQuests()
 
             if (qinfo->GetNextQuestId())
                 LOG_ERROR("sql.sql", "Quest {} is a breadcrumb quest but also has NextQuestID {} set", qinfo->GetQuestId(), qinfo->GetNextQuestId());
-            if (qinfo->GetExclusiveGroup())
-                LOG_ERROR("sql.sql", "Quest {} is a breadcrumb quest but also has ExclusiveGroup {} set", qinfo->GetQuestId(), qinfo->GetExclusiveGroup());
         }
 
         if (qinfo->TimeAllowed)
@@ -6343,47 +6345,90 @@ void ObjectMgr::LoadSpellScripts()
     }
 }
 
-void ObjectMgr::LoadEventScripts()
+void ObjectMgr::LoadEventSet()
 {
-    LoadScripts(SCRIPTS_EVENT);
+    _eventStore.clear();                                    // need for reload case
 
-    std::set<uint32> evt_scripts;
-    // Load all possible script entries from gameobjects
-    GameObjectTemplateContainer const* gotc = GetGameObjectTemplates();
-    for (GameObjectTemplateContainer::const_iterator itr = gotc->begin(); itr != gotc->end(); ++itr)
-        if (uint32 eventId = itr->second.GetEventScriptId())
-            evt_scripts.insert(eventId);
+    // Load all possible event ids from gameobjects
+    for (auto const& [entry, gameObjectTemplate] : *GetGameObjectTemplates())
+    {
+        if (uint32 eventId = gameObjectTemplate.GetEventScriptId())
+            _eventStore.insert(eventId);
 
-    // Load all possible script entries from spells
+        if (gameObjectTemplate.type == GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING)
+            for (uint32 eventId : { gameObjectTemplate.building.damagedEvent, gameObjectTemplate.building.destroyedEvent, gameObjectTemplate.building.rebuildingEvent })
+                if (eventId)
+                    _eventStore.insert(eventId);
+    }
+
+    // Load all possible event ids from spells
     for (uint32 i = 1; i < sSpellMgr->GetSpellInfoStoreSize(); ++i)
         if (SpellInfo const* spell = sSpellMgr->GetSpellInfo(i))
-            for (uint8 j = 0; j < MAX_SPELL_EFFECTS; ++j)
-                if (spell->Effects[j].Effect == SPELL_EFFECT_SEND_EVENT)
-                    if (spell->Effects[j].MiscValue)
-                        evt_scripts.insert(spell->Effects[j].MiscValue);
+            for (SpellEffectInfo const& effect : spell->Effects)
+                if (effect.Effect == SPELL_EFFECT_SEND_EVENT && effect.MiscValue)
+                    _eventStore.insert(effect.MiscValue);
 
-    for (std::size_t path_idx = 0; path_idx < sTaxiPathNodesByPath.size(); ++path_idx)
-    {
-        for (std::size_t node_idx = 0; node_idx < sTaxiPathNodesByPath[path_idx].size(); ++node_idx)
+    // Load all possible event ids from taxi path nodes
+    for (auto const& pathNodes : sTaxiPathNodesByPath)
+        for (TaxiPathNodeEntry const* node : pathNodes)
         {
-            TaxiPathNodeEntry const* node = sTaxiPathNodesByPath[path_idx][node_idx];
-
             if (node->arrivalEventID)
-                evt_scripts.insert(node->arrivalEventID);
+                _eventStore.insert(node->arrivalEventID);
 
             if (node->departureEventID)
-                evt_scripts.insert(node->departureEventID);
+                _eventStore.insert(node->departureEventID);
         }
-    }
+}
+
+void ObjectMgr::LoadEventScripts()
+{
+    LoadEventSet();
+
+    LoadScripts(SCRIPTS_EVENT);
 
     // Then check if all scripts are in above list of possible script entries
     for (ScriptMapMap::const_iterator itr = sEventScripts.begin(); itr != sEventScripts.end(); ++itr)
     {
-        std::set<uint32>::const_iterator itr2 = evt_scripts.find(itr->first);
-        if (itr2 == evt_scripts.end())
-            LOG_ERROR("sql.sql", "Table `event_scripts` has script (Id: {}) not referring to any gameobject_template type 10 data2 field, type 3 data6 field, type 13 data 2 field or any spell effect {}",
+        if (!IsValidEvent(itr->first))
+            LOG_ERROR("sql.sql", "Table `event_scripts` has script (Id: {}) not referring to any gameobject_template (type 3 data6 field, type 10 data2 field, type 13 data2 field, type 33 data9, data14 and data19 fields), any taxi path node or any spell effect {}",
                              itr->first, SPELL_EFFECT_SEND_EVENT);
     }
+
+    uint32 oldMSTime = getMSTime();
+
+    _eventScriptStore.clear();                              // need for reload case
+    WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_SEL_EVENT_SCRIPT_NAMES);
+    PreparedQueryResult result = WorldDatabase.Query(stmt);
+
+    if (!result)
+    {
+        LOG_INFO("server.loading", ">> Loaded 0 event script names. DB table `event_script_names` is empty.");
+        LOG_INFO("server.loading", " ");
+        return;
+    }
+
+    do
+    {
+        Field* fields = result->Fetch();
+
+        uint32 eventId         = fields[0].Get<uint32>();
+        std::string scriptName = fields[1].Get<std::string>();
+
+        if (!IsValidEvent(eventId))
+        {
+            LOG_ERROR("sql.sql", "Table `event_script_names` has event (Id: {}) that no gameobject_template, spell effect {} or taxi path node fires, skipped.",
+                             eventId, SPELL_EFFECT_SEND_EVENT);
+            continue;
+        }
+
+        if (sEventScripts.contains(eventId))
+            LOG_ERROR("sql.sql", "Event (Id: {}) has scripts in both `event_scripts` and `event_script_names`, both will run.", eventId);
+
+        _eventScriptStore[eventId] = GetScriptId(scriptName);
+    } while (result->NextRow());
+
+    LOG_INFO("server.loading", ">> Loaded {} event script names in {} ms", _eventScriptStore.size(), GetMSTimeDiffToNow(oldMSTime));
+    LOG_INFO("server.loading", " ");
 }
 
 //Load WP Scripts
@@ -6769,6 +6814,35 @@ GossipText const* ObjectMgr::GetGossipText(uint32 Text_ID) const
     if (itr != _gossipTextStore.end())
         return &itr->second;
     return nullptr;
+}
+
+std::array<QEmote, MAX_GOSSIP_TEXT_EMOTES> ObjectMgr::GetGossipTextEmotes(
+    GossipTextOption const& option, BroadcastText const* bct)
+{
+    std::array<QEmote, MAX_GOSSIP_TEXT_EMOTES> emotes{};
+
+    if (bct && bct->EmoteId1)
+    {
+        emotes[0] = { bct->EmoteId1, bct->EmoteDelay1 };
+        emotes[1] = { bct->EmoteId2, bct->EmoteDelay2 };
+        emotes[2] = { bct->EmoteId3, bct->EmoteDelay3 };
+        return emotes;
+    }
+
+    for (uint8 i = 0; i < MAX_GOSSIP_TEXT_EMOTES; ++i)
+        emotes[i] = option.Emotes[i];
+
+    return emotes;
+}
+
+void ObjectMgr::AddGossipTextForTest(uint32 id, GossipText const& gossipText)
+{
+    _gossipTextStore[id] = gossipText;
+}
+
+void ObjectMgr::RemoveGossipTextForTest(uint32 id)
+{
+    _gossipTextStore.erase(id);
 }
 
 void ObjectMgr::LoadGossipText()
@@ -7655,6 +7729,19 @@ AreaTriggerTeleport const* ObjectMgr::GetMapEntranceTrigger(uint32 Map) const
         }
     }
     return nullptr;
+}
+
+void ObjectMgr::AddAreaTriggerTeleportForTest(uint32 id, AreaTrigger const& trigger,
+    AreaTriggerTeleport const& teleport)
+{
+    _areaTriggerStore[id] = trigger;
+    _areaTriggerTeleportStore[id] = teleport;
+}
+
+void ObjectMgr::RemoveAreaTriggerTeleportForTest(uint32 id)
+{
+    _areaTriggerTeleportStore.erase(id);
+    _areaTriggerStore.erase(id);
 }
 
 void ObjectMgr::SetHighestGuids()
@@ -9377,32 +9464,74 @@ void ObjectMgr::LoadGameobjectQuestEnders()
     }
 }
 
+std::unordered_set<uint32> ObjectMgr::GetCreatureEntriesWithQuestGiverSpawn() const
+{
+    std::unordered_set<uint32> creatureEntries;
+    for (auto const& [spawnId, data] : _creatureDataStore)
+    {
+        // 0 means the spawn uses the template's npcflag
+        if (!(data.npcflag & UNIT_NPC_FLAG_QUESTGIVER))
+            continue;
+
+        // The spawn's npcflag applies to whichever entry it rolls; same precedence as Map::ChooseSpawnEntry
+        SpawnGroupRollData const* roll = GetSpawnGroupRollData(data.spawnGroupId, SPAWN_TYPE_CREATURE);
+        if (roll && !roll->entries.empty())
+        {
+            uint32 members = 0;
+            auto range = GetSpawnDataForGroup(data.spawnGroupId);
+            for (auto itr = range.first; itr != range.second; ++itr)
+                if (itr->second->type == SPAWN_TYPE_CREATURE)
+                    ++members;
+
+            uint32 minimum = 0;
+            for (SpawnGroupEntryLimit const& limit : roll->entries)
+                minimum += limit.minCount;
+
+            // Minimums are filled first: once they take every member, an entry without one is never picked
+            for (SpawnGroupEntryLimit const& limit : roll->entries)
+                if (limit.minCount || minimum < members)
+                    creatureEntries.insert(limit.entry);
+        }
+        else if (SpawnEntryList const* choices = GetSpawnEntries(SPAWN_TYPE_CREATURE, spawnId))
+        {
+            // An entry at weight 0 is never picked, unless all are: then they roll at equal odds
+            bool const hasWeight = std::any_of(choices->begin(), choices->end(),
+                [](SpawnEntryChoice const& choice) { return choice.probability > 0.0f; });
+            for (SpawnEntryChoice const& choice : *choices)
+                if (!hasWeight || choice.probability > 0.0f)
+                    creatureEntries.insert(choice.entry);
+        }
+        else
+            creatureEntries.insert(data.id);
+    }
+
+    return creatureEntries;
+}
+
+void ObjectMgr::CheckCreatureQuestRelations(QuestRelations const& relations, std::string_view table)
+{
+    std::unordered_set<uint32> const spawnQuestGivers = GetCreatureEntriesWithQuestGiverSpawn();
+
+    for (auto const& [entry, questId] : relations)
+    {
+        CreatureTemplate const* cInfo = GetCreatureTemplate(entry);
+        if (!cInfo)
+            LOG_ERROR("sql.sql", "Table `{}` have data for not existed creature entry ({}) and existed quest {}", table, entry, questId);
+        else if (!(cInfo->npcflag & UNIT_NPC_FLAG_QUESTGIVER) && !spawnQuestGivers.contains(entry))
+            LOG_ERROR("sql.sql", "Table `{}` has creature entry ({}) for quest {}, but npcflag does not include UNIT_NPC_FLAG_QUESTGIVER", table, entry, questId);
+    }
+}
+
 void ObjectMgr::LoadCreatureQuestStarters()
 {
     LoadQuestRelationsHelper(_creatureQuestRelations, "creature_queststarter", true, false);
-
-    for (QuestRelations::iterator itr = _creatureQuestRelations.begin(); itr != _creatureQuestRelations.end(); ++itr)
-    {
-        CreatureTemplate const* cInfo = GetCreatureTemplate(itr->first);
-        if (!cInfo)
-            LOG_ERROR("sql.sql", "Table `creature_queststarter` have data for not existed creature entry ({}) and existed quest {}", itr->first, itr->second);
-        else if (!(cInfo->npcflag & UNIT_NPC_FLAG_QUESTGIVER))
-            LOG_ERROR("sql.sql", "Table `creature_queststarter` has creature entry ({}) for quest {}, but npcflag does not include UNIT_NPC_FLAG_QUESTGIVER", itr->first, itr->second);
-    }
+    CheckCreatureQuestRelations(_creatureQuestRelations, "creature_queststarter");
 }
 
 void ObjectMgr::LoadCreatureQuestEnders()
 {
     LoadQuestRelationsHelper(_creatureQuestInvolvedRelations, "creature_questender", false, false);
-
-    for (QuestRelations::iterator itr = _creatureQuestInvolvedRelations.begin(); itr != _creatureQuestInvolvedRelations.end(); ++itr)
-    {
-        CreatureTemplate const* cInfo = GetCreatureTemplate(itr->first);
-        if (!cInfo)
-            LOG_ERROR("sql.sql", "Table `creature_questender` have data for not existed creature entry ({}) and existed quest {}", itr->first, itr->second);
-        else if (!(cInfo->npcflag & UNIT_NPC_FLAG_QUESTGIVER))
-            LOG_ERROR("sql.sql", "Table `creature_questender` has creature entry ({}) for quest {}, but npcflag does not include UNIT_NPC_FLAG_QUESTGIVER", itr->first, itr->second);
-    }
+    CheckCreatureQuestRelations(_creatureQuestInvolvedRelations, "creature_questender");
 }
 
 namespace
@@ -10370,6 +10499,12 @@ uint32 ObjectMgr::GetAreaTriggerScriptId(uint32 trigger_id)
     return 0;
 }
 
+uint32 ObjectMgr::GetEventScriptId(uint32 eventId) const
+{
+    EventScriptContainer::const_iterator itr = _eventScriptStore.find(eventId);
+    return itr != _eventScriptStore.end() ? itr->second : 0;
+}
+
 SpellScriptsBounds ObjectMgr::GetSpellScriptsBounds(uint32 spell_id)
 {
     return SpellScriptsBounds(_spellScriptsStore.lower_bound(spell_id), _spellScriptsStore.upper_bound(spell_id));
@@ -10714,7 +10849,7 @@ void ObjectMgr::LoadTrainers()
             if (trainerType == Trainer::Type::Class)
             {
                 if (!requirement || requirement >= MAX_CLASSES)
-                    LOG_ERROR("sql.sql", "Table `trainer` has invalid class requirement for trainer {}, ignoring");
+                    LOG_ERROR("sql.sql", "Table `trainer` has invalid class requirement for trainer {}, ignoring", trainerId);
                 else
                 {
                     uint8 classId = static_cast<uint8>(requirement);
@@ -10747,8 +10882,8 @@ void ObjectMgr::LoadTrainers()
             if (Trainer::Trainer* trainer = Acore::Containers::MapGetValuePtr(_trainers, trainerId))
                 trainer->AddGreetingLocale(locale, fields[2].Get<std::string>());
             else
-                LOG_ERROR("sql.sql", "Table `trainer_locale` references non-existing trainer (TrainerId: {}) for locale %s, ignoring",
-                    trainerId, localeName.c_str());
+                LOG_ERROR("sql.sql", "Table `trainer_locale` references non-existing trainer (TrainerId: {}) for locale {}, ignoring",
+                    trainerId, localeName);
         } while (trainerLocalesResult->NextRow());
     }
 
@@ -10771,7 +10906,7 @@ void ObjectMgr::LoadCreatureDefaultTrainers()
 
             if (!GetCreatureTemplate(creatureId))
             {
-                LOG_ERROR("sql.sql", "Table `creature_default_trainer` references non-existing creature template (CreatureId: %u), ignoring", creatureId);
+                LOG_ERROR("sql.sql", "Table `creature_default_trainer` references non-existing creature template (CreatureId: {}), ignoring", creatureId);
                 continue;
             }
 
@@ -11159,6 +11294,8 @@ void ObjectMgr::LoadScriptNames()
                              "UNION "
                              "SELECT DISTINCT(ScriptName) FROM areatrigger_scripts WHERE ScriptName <> '' "
                              "UNION "
+                             "SELECT DISTINCT(ScriptName) FROM event_script_names WHERE ScriptName <> '' "
+                             "UNION "
                              "SELECT DISTINCT(ScriptName) FROM spell_script_names WHERE ScriptName <> '' "
                              "UNION "
                              "SELECT DISTINCT(ScriptName) FROM transports WHERE ScriptName <> '' "
@@ -11293,6 +11430,16 @@ void ObjectMgr::LoadBroadcastTexts()
     } while (result->NextRow());
 
     LOG_INFO("server.loading", ">> Loaded {} Broadcast Texts in {} ms", _broadcastTextStore.size(), GetMSTimeDiffToNow(oldMSTime));
+}
+
+void ObjectMgr::AddBroadcastTextForTest(uint32 id, BroadcastText const& broadcastText)
+{
+    _broadcastTextStore[id] = broadcastText;
+}
+
+void ObjectMgr::RemoveBroadcastTextForTest(uint32 id)
+{
+    _broadcastTextStore.erase(id);
 }
 
 void ObjectMgr::LoadBroadcastTextLocales()

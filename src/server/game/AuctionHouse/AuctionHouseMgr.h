@@ -20,12 +20,15 @@
 
 #include "Common.h"
 #include "DBCStructure.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "EventProcessor.h"
 #include "ObjectGuid.h"
 #include "Timer.h"
 #include "WorldPacket.h"
+#include <ctime>
 #include <map>
+#include <string>
 #include <unordered_map>
 #include <vector>
 

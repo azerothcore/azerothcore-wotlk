@@ -22,6 +22,8 @@
 #include "Define.h"
 #include <array>
 #include <cstring>
+#include <ctime>
+#include <exception>
 #include <string>
 #include <vector>
 

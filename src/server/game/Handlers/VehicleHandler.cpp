@@ -276,9 +276,16 @@ void WorldSession::HandleEnterPlayerVehicle(WorldPacket& data)
 
     if (Player* player = ObjectAccessor::GetPlayer(*_player, guid))
     {
-        Vehicle* vehicle = player->GetVehicleKit();
-        if (!vehicle || !vehicle->IsBoardableByPlayers())
+        if (player == _player)
             return;
+
+        Vehicle* vehicle = player->GetVehicleKit();
+        if (!vehicle || !vehicle->IsBoardableByPlayers() || !vehicle->GetAvailableSeatCount())
+            return;
+
+        if (_player->IsInCombat())
+            return;
+
         if (!player->IsInRaidWith(_player))
             return;
         if (!player->IsWithinDistInMap(_player, INTERACTION_DISTANCE))
@@ -286,6 +293,13 @@ void WorldSession::HandleEnterPlayerVehicle(WorldPacket& data)
         // Xinef:
         if (!_player->FindMap() || _player->FindMap()->IsBattleArena())
             return;
+
+        if (Vehicle* currentVehicle = _player->GetVehicle())
+        {
+            VehicleSeatEntry const* seat = currentVehicle->GetSeatForPassenger(_player);
+            if (!seat || !seat->CanEnterOrExit())
+                return;
+        }
 
         _player->EnterVehicle(player);
     }
