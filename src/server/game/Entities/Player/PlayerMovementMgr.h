@@ -118,10 +118,27 @@ public:
     void OnMoveLanding();
     [[nodiscard]] bool MatchesPendingRoot(uint32 counter) const { return _pendingRootCounter == counter; }
     [[nodiscard]] bool MatchesPendingUnroot(uint32 counter) const { return _pendingUnrootCounter == counter; }
+    [[nodiscard]] bool HasPendingUnroot() const { return _pendingUnrootCounter.has_value(); }
     void ClearPendingUnroot() { _pendingUnrootCounter.reset(); }
     void SetPendingKnockback(Optional<uint32> counter);
     [[nodiscard]] bool MatchesPendingKnockback(uint32 counter) const { return _pendingKnockbackCounter == counter; }
     [[nodiscard]] bool IsRootEnforced() const;
+
+    void OnControlledMoveRootSent(ObjectGuid guid, bool apply, uint32 counter)
+    {
+        _pendingControlledRoot = PendingControlledRoot{ guid, counter, apply };
+    }
+    [[nodiscard]] bool MatchesPendingControlledRoot(ObjectGuid guid, uint32 counter, bool apply) const
+    {
+        return _pendingControlledRoot && _pendingControlledRoot->Guid == guid &&
+            _pendingControlledRoot->Counter == counter && _pendingControlledRoot->Apply == apply;
+    }
+    bool ClearPendingControlledRoot(ObjectGuid guid = ObjectGuid::Empty)
+    {
+        bool const matched = _pendingControlledRoot && _pendingControlledRoot->Guid == guid;
+        _pendingControlledRoot.reset();
+        return matched;
+    }
 
 private:
     void SendTeleportAckPacket();
@@ -164,6 +181,15 @@ private:
     Optional<uint32> _pendingUnrootCounter;
     bool _rootAcked = false;
     Optional<uint32> _pendingKnockbackCounter;
+
+    struct PendingControlledRoot
+    {
+        ObjectGuid Guid;
+        uint32 Counter = 0;
+        bool Apply = false;
+    };
+
+    Optional<PendingControlledRoot> _pendingControlledRoot;
 };
 
 #endif
