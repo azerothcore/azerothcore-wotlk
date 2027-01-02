@@ -1464,15 +1464,12 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
         return;
 
     uint32 const oldZone = m_zoneUpdateId;
-    if (m_zoneUpdateId != newZone || force)
+    if (m_zoneUpdateId != newZone)
     {
         sOutdoorPvPMgr->HandlePlayerLeaveZone(this, m_zoneUpdateId);
         sOutdoorPvPMgr->HandlePlayerEnterZone(this, newZone);
         sWorldState->HandlePlayerLeaveZone(this, static_cast<AreaTableIDs>(m_zoneUpdateId));
         sWorldState->HandlePlayerEnterZone(this, static_cast<AreaTableIDs>(newZone));
-    }
-    if (m_zoneUpdateId != newZone)
-    {
         sBattlefieldMgr->HandlePlayerLeaveZone(this, m_zoneUpdateId);
         sBattlefieldMgr->HandlePlayerEnterZone(this, newZone);
         SendInitWorldStates(newZone,
@@ -1480,6 +1477,11 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
                                       // just area change, works strange...
         if (Guild* guild = GetGuild())
             guild->UpdateMemberData(this, GUILD_MEMBER_DATA_ZONEID, newZone);
+    }
+    else if (force)
+    {
+        sWorldState->HandlePlayerLeaveZone(this, static_cast<AreaTableIDs>(m_zoneUpdateId));
+        sWorldState->HandlePlayerEnterZone(this, static_cast<AreaTableIDs>(newZone));
     }
 
     GetMap()->UpdatePlayerZoneStats(m_zoneUpdateId, newZone);
