@@ -158,6 +158,10 @@ public:
         return BATTLEGROUND_TYPE_NONE;
     }
 
+    // Can the player open the window of a battlemaster? The one for random battlegrounds shows all of them,
+    // so there the level for any battleground is enough.
+    [[nodiscard]] bool HasBattleMasterAccess(Player const* player, BattlegroundTypeId bgTypeId) const;
+
     static std::unordered_map<int, BattlegroundQueueTypeId> bgToQueue;      // BattlegroundTypeId -> BattlegroundQueueTypeId
     static std::unordered_map<int, BattlegroundTypeId> queueToBg;           // BattlegroundQueueTypeId -> BattlegroundTypeId
     static std::unordered_map<int, Battleground*> bgtypeToBattleground;     // BattlegroundTypeId -> Battleground*
@@ -168,6 +172,8 @@ public:
     static std::unordered_map<uint32, ArenaType> QueueToArenaType;                  // BattlegroundQueueTypeId -> ArenaType
 
 private:
+    friend class RandomBattlemasterAccessTest;
+
     bool CreateBattleground(BattlegroundTemplate const* bgTemplate);
     uint32 CreateClientVisibleInstanceId(BattlegroundTypeId bgTypeId, BattlegroundBracketId bracket_id);
     BattlegroundTypeId GetRandomBG(BattlegroundTypeId id, PvPDifficultyEntry const* bracketEntry, uint32 playersPerTeam);

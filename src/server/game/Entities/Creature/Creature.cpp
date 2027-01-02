@@ -1291,10 +1291,11 @@ bool Creature::isCanInteractWithBattleMaster(Player* player, bool msg) const
         return false;
 
     BattlegroundTypeId bgTypeId = sBattlegroundMgr->GetBattleMasterBG(GetEntry());
+    bool const hasAccess = sBattlegroundMgr->HasBattleMasterAccess(player, bgTypeId);
     if (!msg)
-        return player->GetBGAccessByLevel(bgTypeId);
+        return hasAccess;
 
-    if (!player->GetBGAccessByLevel(bgTypeId))
+    if (!hasAccess)
     {
         ClearGossipMenuFor(player);
         switch (bgTypeId)
