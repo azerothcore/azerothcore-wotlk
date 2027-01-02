@@ -27,6 +27,7 @@
 #include "Player.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
+#include "TestPlayer.h"
 #include "TradeData.h"
 #include "Unit.h"
 #include "WorldPacket.h"
