@@ -24,6 +24,7 @@
 #include "Group.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
@@ -35,6 +36,7 @@
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "Unit.h"
 #include "Util.h"
 #include "World.h"
 #include "WorldConfig.h"
@@ -167,7 +169,7 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
 
 void WorldSession::HandlePetStopAttack(WorldPackets::Pet::PetStopAttack& packet)
 {
-    Unit* pet = ObjectAccessor::GetCreatureOrPetOrVehicle(*_player, packet.PetGUID);
+    Unit* pet = ObjectAccessor::GetUnit(*_player, packet.PetGUID);
 
     if (!pet)
     {
@@ -175,17 +177,35 @@ void WorldSession::HandlePetStopAttack(WorldPackets::Pet::PetStopAttack& packet)
         return;
     }
 
-    if (pet != GetPlayer()->GetPet() && pet != GetPlayer()->GetCharm())
+    if (pet != GetPlayer()->GetFirstControlled() || pet->GetCharmerOrOwnerGUID() != GetPlayer()->GetGUID())
     {
-        LOG_ERROR("network.opcode", "HandlePetStopAttack: Pet {} isn't a pet or charmed creature of player {}", packet.PetGUID.ToString(), GetPlayer()->GetName());
+        LOG_ERROR("network.opcode", "HandlePetStopAttack: Pet {} isn't controlled by player {}",
+            packet.PetGUID.ToString(), GetPlayer()->GetName());
         return;
     }
 
     if (!pet->IsAlive())
         return;
 
-    pet->AttackStop();
-    pet->ClearInPetCombat();
+    // All of the same kind stop, as they all attack. Ending the combat can change m_Controlled.
+    GuidVector controlled;
+    for (Unit* unit : GetPlayer()->m_Controlled)
+        if (unit->GetEntry() == pet->GetEntry() && unit->GetCharmerOrOwnerGUID() == GetPlayer()->GetGUID())
+            controlled.push_back(unit->GetGUID());
+
+    for (ObjectGuid const& guid : controlled)
+    {
+        Unit* unit = ObjectAccessor::GetUnit(*_player, guid);
+        if (!unit || !unit->IsAlive())
+            continue;
+
+        unit->AttackStop();
+        if (CharmInfo* charmInfo = unit->GetCharmInfo())
+            charmInfo->SetIsCommandAttack(false);
+
+        if (!unit->IsPlayer())
+            unit->ClearInPetCombat();
+    }
 }
 
 void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spellId, uint16 flag, ObjectGuid guid2,

@@ -15,17 +15,24 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "CreatureData.h"
+#include "DBCStructure.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "TemporarySummon.h"
 #include "TotemPackets.h"
+#include "Unit.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -102,9 +109,23 @@ protected:
 
     void TearDown() override
     {
+        if (Owner->m_mover != Owner)
+            Owner->SetMover(Owner);
+
+        Owner->SetCharmerGUID(ObjectGuid::Empty);
+        for (TestPlayer* player : _extraPlayers)
+        {
+            for (ObjectGuid& slot : player->m_SummonSlot)
+                slot.Clear();
+
+            ObjectAccessor::RemoveObject(static_cast<Player*>(player));
+        }
+        _extraPlayers.clear();
+
         ObjectAccessor::RemoveObject(static_cast<Player*>(Owner));
         for (ObjectGuid& slot : Owner->m_SummonSlot)
             slot.Clear();
+
         _summons.clear();
         TotemCreatedCapture::Session = nullptr;
         TotemCreatedCapture::Sent.clear();
@@ -112,18 +133,31 @@ protected:
         IntegrationTestFixture::TearDown();
     }
 
-    TestSummon* Summon(ObjectGuid::LowType guidLow, uint32 slot)
+    TestPlayer* CreateExtraPlayer(ObjectGuid::LowType guidLow, std::string const& name)
+    {
+        TestPlayer* player = CreateTestPlayer(guidLow, name);
+        ObjectAccessor::AddObject(static_cast<Player*>(player));
+        _extraPlayers.push_back(player);
+        return player;
+    }
+
+    TestSummon* SummonFor(TestPlayer* owner, ObjectGuid::LowType guidLow, uint32 slot)
     {
         auto properties = std::make_unique<SummonPropertiesEntry>();
         properties->Category = SUMMON_CATEGORY_ALLY;
         properties->Type = SUMMON_TYPE_GUARDIAN;
         properties->Slot = slot;
 
-        _summons.push_back(std::make_unique<TestSummon>(properties.get(), Owner->GetGUID(), GetTestMap(), guidLow,
+        _summons.push_back(std::make_unique<TestSummon>(properties.get(), owner->GetGUID(), GetTestMap(), guidLow,
             _template.get()));
         _properties.push_back(std::move(properties));
         _summons.back()->InitStats(GHOUL_DURATION);
         return _summons.back().get();
+    }
+
+    TestSummon* Summon(ObjectGuid::LowType guidLow, uint32 slot)
+    {
+        return SummonFor(Owner, guidLow, slot);
     }
 
     void ClickTotemFrame(uint8 slot)
@@ -141,6 +175,7 @@ private:
     std::unique_ptr<CreatureTemplate> _template;
     std::vector<std::unique_ptr<SummonPropertiesEntry>> _properties;
     std::vector<std::unique_ptr<TestSummon>> _summons;
+    std::vector<TestPlayer*> _extraPlayers;
 };
 }
 
@@ -185,4 +220,28 @@ TEST_F(TotemFrameSummonTest, SummonIsDismissedFromTheFrame)
     EXPECT_EQ(summon->UnSummonCount, 1u);
     EXPECT_EQ(other->UnSummonCount, 0u);
     EXPECT_EQ(quest->UnSummonCount, 0u);
+}
+
+TEST_F(TotemFrameSummonTest, SummonIsDismissedWhileMovingAnotherUnitWithoutTouchingTheirs)
+{
+    TestPlayer* controlled = CreateExtraPlayer(9702, "Controlled");
+    TestSummon* ownSummon = SummonFor(Owner, 10, SUMMON_SLOT_TOTEM_FIRE);
+    TestSummon* otherSummon = SummonFor(controlled, 11, SUMMON_SLOT_TOTEM_FIRE);
+    Owner->SetMover(controlled);
+
+    ClickTotemFrame(0);
+
+    EXPECT_EQ(ownSummon->UnSummonCount, 1u);
+    EXPECT_EQ(otherSummon->UnSummonCount, 0u);
+}
+
+TEST_F(TotemFrameSummonTest, CharmedPlayerCannotDismissOwnSummon)
+{
+    TestPlayer* charmer = CreateExtraPlayer(9703, "Charmer");
+    TestSummon* ownSummon = SummonFor(Owner, 12, SUMMON_SLOT_TOTEM_FIRE);
+    Owner->SetCharmerGUID(charmer->GetGUID());
+
+    ClickTotemFrame(0);
+
+    EXPECT_EQ(ownSummon->UnSummonCount, 0u);
 }
