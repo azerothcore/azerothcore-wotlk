@@ -99,7 +99,7 @@ void WorldSocketMgr::StopNetwork()
     sScriptMgr->OnNetworkStop();
 }
 
-void WorldSocketMgr::OnSocketOpen(IoContextTcpSocket&& sock, uint32 threadIndex)
+std::shared_ptr<WorldSocket> WorldSocketMgr::OnWorldSocketOpen(IoContextTcpSocket&& sock, uint32 threadIndex)
 {
     // set some options here
     if (_socketSystemSendBufferSize >= 0)
@@ -109,8 +109,8 @@ void WorldSocketMgr::OnSocketOpen(IoContextTcpSocket&& sock, uint32 threadIndex)
 
         if (err && err != boost::system::errc::not_supported)
         {
-            LOG_ERROR("network", "WorldSocketMgr::OnSocketOpen sock.set_option(boost::asio::socket_base::send_buffer_size) err = {}", err.message());
-            return;
+            LOG_ERROR("network", "WorldSocketMgr::OnWorldSocketOpen sock.set_option(boost::asio::socket_base::send_buffer_size) err = {}", err.message());
+            return nullptr;
         }
     }
 
@@ -122,12 +122,12 @@ void WorldSocketMgr::OnSocketOpen(IoContextTcpSocket&& sock, uint32 threadIndex)
 
         if (err)
         {
-            LOG_ERROR("network", "WorldSocketMgr::OnSocketOpen sock.set_option(boost::asio::ip::tcp::no_delay) err = {}", err.message());
-            return;
+            LOG_ERROR("network", "WorldSocketMgr::OnWorldSocketOpen sock.set_option(boost::asio::ip::tcp::no_delay) err = {}", err.message());
+            return nullptr;
         }
     }
 
-    BaseSocketMgr::OnSocketOpen(std::move(sock), threadIndex);
+    return BaseSocketMgr::OnSocketOpen(std::move(sock), threadIndex);
 }
 
 NetworkThread<WorldSocket>* WorldSocketMgr::CreateThreads() const

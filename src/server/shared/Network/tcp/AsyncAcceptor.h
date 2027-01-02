@@ -20,8 +20,8 @@
 
 #include "IpAddress.h"
 #include "Log.h"
-#include "Socket.h"
 #include "Systemd.h"
+#include "TcpSocket.h"
 #include <atomic>
 #include <boost/asio/ip/tcp.hpp>
 #include <functional>

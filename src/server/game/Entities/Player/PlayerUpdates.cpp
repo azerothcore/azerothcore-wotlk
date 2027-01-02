@@ -517,12 +517,9 @@ void Player::UpdateLFGChannel()
     if (!sWorld->getBoolConfig(CONFIG_RESTRICTED_LFG_CHANNEL))
         return;
 
-    ChannelMgr* cMgr = ChannelMgr::forTeam(GetTeamId());
-    if (!cMgr)
-        return;
-
     ChatChannelsEntry const* cce = sChatChannelsStore.LookupEntry(26); /*LookingForGroup*/
-    Channel* cLFG = cMgr->GetJoinChannel(cce->pattern[m_session->GetSessionDbcLocale()], cce->ChannelID);
+    Channel* cLFG = sChannelMgr.GetOrCreateChannel(GetTeamId(), cce->pattern[m_session->GetSessionDbcLocale()],
+        cce->ChannelID);
     if (!cLFG)
         return;
 
@@ -601,10 +598,6 @@ void Player::UpdateLocalChannels(uint32 newZone)
     if (!candidateMask && highUsedChannels.empty())
         return;
 
-    ChannelMgr* cMgr = ChannelMgr::forTeam(GetTeamId());
-    if (!cMgr)
-        return;
-
     if (highUsedChannels.size() > 1)
     {
         std::sort(highUsedChannels.begin(), highUsedChannels.end(),
@@ -657,7 +650,7 @@ void Player::UpdateLocalChannels(uint32 newZone)
                 snprintf(newChannelNameBuf, sizeof(newChannelNameBuf),
                     channel->pattern[locale], currentNameExt);
 
-                joinChannel = cMgr->GetJoinChannel(newChannelNameBuf, channel->ChannelID);
+                joinChannel = sChannelMgr.GetOrCreateChannel(GetTeamId(), newChannelNameBuf, channel->ChannelID);
                 if (usedChannel)
                 {
                     if (joinChannel != usedChannel)
@@ -670,7 +663,7 @@ void Player::UpdateLocalChannels(uint32 newZone)
                 }
             }
             else if (!usedChannel)
-                joinChannel = cMgr->GetJoinChannel(channel->pattern[locale], channel->ChannelID);
+                joinChannel = sChannelMgr.GetOrCreateChannel(GetTeamId(), channel->pattern[locale], channel->ChannelID);
         }
         else
         {

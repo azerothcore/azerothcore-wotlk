@@ -70,6 +70,7 @@
 #include "Transport.h"
 #include "Unit.h"
 #include "Util.h"
+#include "VoiceChatMgr.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
@@ -945,9 +946,9 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     LoadAccountData(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_ACCOUNT_DATA), PER_CHARACTER_CACHE_MASK);
     SendAccountDataTimes(PER_CHARACTER_CACHE_MASK);
 
-    data.Initialize(SMSG_FEATURE_SYSTEM_STATUS, 2);         // added in 2.2.0
-    data << uint8(2);                                       // 2 - COMPLAINT_ENABLED_WITH_AUTO_IGNORE
-    data << uint8(0);                                       // enable(1)/disable(0) voice chat interface in client
+    data.Initialize(SMSG_FEATURE_SYSTEM_STATUS, 1 + 1);         // added in 2.2.0
+    data << uint8(2);                                           // 2 - COMPLAINT_ENABLED_WITH_AUTO_IGNORE
+    data << uint8(sVoiceChatMgr->IsEnabled());                  // enable(1)/disable(0) voice chat interface in client
     SendPacket(&data);
 
     // Send MOTD
@@ -1252,6 +1253,11 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
         }
     }
 
+    // join available voice channels; the voice state may already be known from
+    // the character screen or an earlier character of this session
+    if (IsVoiceChatEnabled())
+        sVoiceChatMgr->JoinAvailableVoiceChatChannels(this);
+
     sScriptMgr->OnPlayerLogin(pCurrChar);
 
     if (pCurrChar->HasAtLoginFlag(AT_LOGIN_FIRST))
@@ -1332,9 +1338,9 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
 
     SendAccountDataTimes(PER_CHARACTER_CACHE_MASK);
 
-    data.Initialize(SMSG_FEATURE_SYSTEM_STATUS, 2);         // added in 2.2.0
+    data.Initialize(SMSG_FEATURE_SYSTEM_STATUS, 1 + 1);     // added in 2.2.0
     data << uint8(2);                                       // unknown value
-    data << uint8(0);                                       // enable(1)/disable(0) voice chat interface in client
+    data << uint8(sVoiceChatMgr->IsEnabled());              // enable(1)/disable(0) voice chat interface in client
     SendPacket(&data);
 
     // Send MOTD
@@ -1412,6 +1418,11 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
     pCurrChar->UpdateObjectVisibility(false);
 
     pCurrChar->CleanupChannels();
+
+    // still a voice member from before the disconnect: leave, so that the new client is told about its
+    // voice sessions when it joins them again below
+    sVoiceChatMgr->RemoveFromVoiceChatChannels(pCurrChar->GetGUID());
+
     pCurrChar->SendInitialPacketsAfterAddToMap();
     int32 corpseReclaimDelay = pCurrChar->CalculateCorpseReclaimDelay(true);
     pCurrChar->SendCorpseReclaimDelay(corpseReclaimDelay > 0 ? uint32(corpseReclaimDelay) : 0);
@@ -1495,6 +1506,10 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
 
     if (pCurrChar->IsGameMaster())
         ChatHandler(pCurrChar->GetSession()).SendNotification(LANG_GM_ON);
+
+    // join available voice channels
+    if (IsVoiceChatEnabled())
+        sVoiceChatMgr->JoinAvailableVoiceChatChannels(this);
 
     m_playerLoading = false;
 }

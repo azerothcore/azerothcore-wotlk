@@ -878,17 +878,14 @@ TEST_F(ObjectAccessorPerMapPerfTest, UpdateLocalChannelsFastPathAndParity)
     EXPECT_TRUE(PerfPacketCapture::Packets.empty());
 
     // 2. Join General, Trade, WorldDefense, and a high (>32) zone channel in Stormwind
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
     std::string const cityExt = sObjectMgr->GetAcoreStringForDBCLocale(LANG_CHANNEL_CITY);
     std::string const tradeName = "Trade - " + cityExt;
 
     player->SetZoneAndAreaForTest(TEST_ZONE_STORMWIND, TEST_ZONE_STORMWIND);
-    Channel* generalSw = cMgr->GetJoinChannel("General - Stormwind City", TEST_CH_GENERAL);
-    Channel* tradeCity = cMgr->GetJoinChannel(tradeName, TEST_CH_TRADE);
-    Channel* worldDef = cMgr->GetJoinChannel("WorldDefense", TEST_CH_WORLD_DEFENSE);
-    Channel* highSw = cMgr->GetJoinChannel("HighChan - Stormwind City", TEST_CH_HIGH);
+    Channel* generalSw = sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, "General - Stormwind City", TEST_CH_GENERAL);
+    Channel* tradeCity = sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, tradeName, TEST_CH_TRADE);
+    Channel* worldDef = sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, "WorldDefense", TEST_CH_WORLD_DEFENSE);
+    Channel* highSw = sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, "HighChan - Stormwind City", TEST_CH_HIGH);
     generalSw->JoinChannel(player, "");
     tradeCity->JoinChannel(player, "");
     worldDef->JoinChannel(player, "");
@@ -901,8 +898,8 @@ TEST_F(ObjectAccessorPerMapPerfTest, UpdateLocalChannelsFastPathAndParity)
     EXPECT_FALSE(PerfPacketCapture::Packets.empty());
 
     EXPECT_TRUE(player->HasBuiltInChannelJoined(TEST_CH_TRADE));
-    Channel* generalElwynn = cMgr->GetChannel("General - Elwynn Forest", player, false);
-    Channel* highElwynn = cMgr->GetChannel("HighChan - Elwynn Forest", player, false);
+    Channel* generalElwynn = sChannelMgr.GetChannel(TEAM_ALLIANCE, "General - Elwynn Forest");
+    Channel* highElwynn = sChannelMgr.GetChannel(TEAM_ALLIANCE, "HighChan - Elwynn Forest");
     ASSERT_NE(generalElwynn, nullptr);
     ASSERT_NE(highElwynn, nullptr);
     EXPECT_EQ(generalElwynn->GetNumPlayers(), 1u);

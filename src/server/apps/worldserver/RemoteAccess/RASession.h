@@ -19,7 +19,7 @@
 #define __RASESSION_H__
 
 #include "IpAllowList.h"
-#include "Socket.h"
+#include "TcpSocket.h"
 #include <boost/asio/streambuf.hpp>
 #include <future>
 

@@ -22,7 +22,7 @@
 #include "Errors.h"
 #include "IoContext.h"
 #include "Log.h"
-#include "Socket.h"
+#include "TcpSocket.h"
 #include <algorithm>
 #include <atomic>
 #include <boost/asio/ip/tcp.hpp>
@@ -95,6 +95,8 @@ public:
     }
 
     IoContextTcpSocket* GetSocketForAccept() { return &_acceptSocket; }
+
+    Acore::Asio::IoContext& GetIoContext() { return _ioContext; }
 
     void EnableProxyProtocol() { _proxyHeaderReadingEnabled = true; }
 

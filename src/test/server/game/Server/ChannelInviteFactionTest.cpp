@@ -124,11 +124,8 @@ protected:
 
         for (std::string const& name : ChannelsToCleanup)
         {
-            if (ChannelMgr* mgr = ChannelMgr::forTeam(TEAM_ALLIANCE))
-                mgr->LeftChannel(name);
-
-            if (ChannelMgr* mgr = ChannelMgr::forTeam(TEAM_HORDE))
-                mgr->LeftChannel(name);
+            sChannelMgr.LeftChannel(TEAM_ALLIANCE, name);
+            sChannelMgr.LeftChannel(TEAM_HORDE, name);
         }
 
         ChannelsToCleanup.clear();

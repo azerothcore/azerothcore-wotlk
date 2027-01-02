@@ -252,9 +252,7 @@ TEST_F(ChannelModerationTest, ChannelMuteAndUnmuteToggleVoicedFlagAndNotifyWatch
     WorldPacket joinMember = MakeJoinCustomChannelPacket(channelName);
     Member->GetSession()->HandleJoinChannel(joinMember);
 
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-    Channel* channel = cMgr->GetChannel(channelName, Owner, false);
+    Channel* channel = sChannelMgr.GetChannel(TEAM_ALLIANCE, channelName);
     ASSERT_NE(channel, nullptr);
     channel->AddWatching(Owner);
 

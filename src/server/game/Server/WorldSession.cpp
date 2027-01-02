@@ -57,6 +57,7 @@
 #include "Tokenize.h"
 #include "Transport.h"
 #include "Vehicle.h"
+#include "VoiceChatMgr.h"
 #include "WardenWin.h"
 #include "WhoListCacheMgr.h"
 #include "World.h"
@@ -160,6 +161,9 @@ WorldSession::WorldSession(uint32 id, std::string&& name, uint32 accountFlags, s
     _calendarEventCreationCooldown(0),
     _mailListRefillTimer(0),
     _shownMailTracked(false),
+    _micEnabled(false),
+    _voiceEnabled(false),
+    _currentVoiceChannel(0),
     _addonMessageReceiveCount(0),
     _timeSyncClockDeltaQueue(6),
     _timeSyncClockDelta(0),
@@ -1099,6 +1103,10 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
                     _player->GetMovementMgr().TeleportToEntryPoint();
             }
         }
+
+        // Leave voice chat if player disconnects (or is redirected to another node)
+        sVoiceChatMgr->RemoveFromVoiceChatChannels(_player->GetGUID());
+        SetCurrentVoiceChannelId(0);
 
         if (!redirecting)
         {

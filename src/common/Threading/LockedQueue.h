@@ -90,6 +90,13 @@ public:
         _hasItems.store(true, std::memory_order_release);
     }
 
+    void emplace_back(T&& item)
+    {
+        std::lock_guard<std::mutex> lock(_lock);
+        _queue.emplace_back(std::move(item));
+        _hasItems.store(true, std::memory_order_release);
+    }
+
     /**
      * @brief Adds a range of items to the front of the queue.
      *
