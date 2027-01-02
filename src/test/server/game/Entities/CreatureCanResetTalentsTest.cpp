@@ -157,6 +157,8 @@ TEST_F(CreatureCanResetTalentsTest, OnlyPetTrainersCanResetPetTalents)
     TestCreature* pet = CreateTrainer(9617, TEST_PET_TRAINER_ENTRY, TEST_PET_TRAINER_ID,
         Trainer::Type::Pet, 0, UNIT_NPC_FLAG_TRAINER);
 
+    EXPECT_TRUE(classTrainer->CanResetTalents(Actor));
+    EXPECT_TRUE(classTrainer->CanResetTalents(Actor, false));
     EXPECT_FALSE(classTrainer->CanResetTalents(Actor, true));
     EXPECT_FALSE(tradeskill->CanResetTalents(Actor, true));
     EXPECT_FALSE(mount->CanResetTalents(Actor, true));
