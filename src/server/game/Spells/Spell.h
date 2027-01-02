@@ -898,6 +898,7 @@ public:
 
     uint32 _castResultParam = 0;    // first extra value of a cast result that a script returns
     bool _fromController = false;
+    bool _petCastFailedSent = false;
     SystemTimePoint _globalCooldownEnd; // of the global cooldown this spell started
 };
 
