@@ -42,6 +42,7 @@
 #include "ItemTemplate.h"
 #include "Language.h"
 #include "Log.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "Metric.h"
 #include "MotdMgr.h"
@@ -1472,6 +1473,12 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
                 uint32 timeleft = uint32(timeReset - GameTime::GetGameTime().count());
                 GetPlayer()->SendInstanceResetWarning(pCurrChar->GetMap()->GetId(), pCurrChar->GetMap()->GetDifficulty(), timeleft, true);
             }
+
+    // Re-show the pending instance lock prompt with the remaining time
+    if (pCurrChar->HasPendingBind() && pCurrChar->GetPendingBindTimer() > 0)
+        if (InstanceMap* instanceMap = pCurrChar->GetMap()->ToInstanceMap())
+            if (instanceMap->GetInstanceId() == pCurrChar->GetPendingBind())
+                instanceMap->SendInstanceLockWarningQuery(pCurrChar, pCurrChar->GetPendingBindTimer());
 
     // this shouldn't do anything, becaues offline can't be on taxi, but just in case
     pCurrChar->ContinueTaxiFlight();

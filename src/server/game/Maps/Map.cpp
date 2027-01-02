@@ -39,6 +39,7 @@
 #include "Object.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Opcodes.h"
 #include "Pet.h"
 #include "Player.h"
 #include "PlayerMovementMgr.h"
@@ -53,6 +54,7 @@
 #include "Weather.h"
 #include "WeatherMgr.h"
 #include "WorldConfig.h"
+#include "WorldPacket.h"
 #include <mutex>
 #include <shared_mutex>
 #include <vector>
@@ -2404,11 +2406,7 @@ bool InstanceMap::AddPlayerToMap(Player* player)
 
         if (!playerBind->perm && !mapSave->CanReset() && group && !group->isLFGGroup() && !group->IsLfgRandomInstance())
         {
-            WorldPacket data(SMSG_INSTANCE_LOCK_WARNING_QUERY, 9);
-            data << uint32(60000);
-            data << uint32(instance_data ? instance_data->GetCompletedEncounterMask() : 0);
-            data << uint8(0);
-            player->SendDirectMessage(&data);
+            SendInstanceLockWarningQuery(player, 60000);
             player->SetPendingBind(mapSave->GetInstanceId(), 60000);
         }
     }
@@ -2607,6 +2605,15 @@ void InstanceMap::SendResetWarnings(uint32 timeLeft) const
 {
     for (MapRefMgr::const_iterator itr = m_mapRefMgr.begin(); itr != m_mapRefMgr.end(); ++itr)
         itr->GetSource()->SendInstanceResetWarning(GetId(), GetDifficulty(), timeLeft, false);
+}
+
+void InstanceMap::SendInstanceLockWarningQuery(Player const* player, uint32 timeLeft) const
+{
+    WorldPacket data(SMSG_INSTANCE_LOCK_WARNING_QUERY, 9);
+    data << uint32(timeLeft);
+    data << uint32(instance_data ? instance_data->GetCompletedEncounterMask() : 0);
+    data << uint8(0);
+    player->SendDirectMessage(&data);
 }
 
 MapDifficulty const* Map::GetMapDifficulty() const
