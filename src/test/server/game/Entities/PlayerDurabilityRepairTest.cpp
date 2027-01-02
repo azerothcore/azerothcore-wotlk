@@ -22,6 +22,8 @@
 #include "GuildMgr.h"
 #include "Item.h"
 #include "ItemTemplate.h"
+#include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -37,6 +39,7 @@
 #include "TestPlayer.h"
 #include "gtest/gtest.h"
 #include <algorithm>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -51,7 +54,7 @@ constexpr float TEST_REPAIR_RARE_QUALITY_MOD = 1.25f;
 constexpr uint32 TEST_REPAIR_MAX_DURABILITY = 100;
 constexpr uint32 TEST_REPAIR_GUILD_ID = 9602;
 
-// Collects the SMSG_GUILD_COMMAND_RESULT packets sent to Session (the test session has no socket).
+// Collects SMSG_GUILD_COMMAND_RESULT and SMSG_GUILD_EVENT packets sent to Session (the test session has no socket).
 class RepairGuildResultCapture : public ServerScript
 {
 public:
@@ -65,15 +68,25 @@ public:
 
     void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
     {
-        if (session != Session || packet.GetOpcode() != SMSG_GUILD_COMMAND_RESULT)
+        if (session != Session)
             return;
 
-        WorldPacket copy(packet);
-        int32 command = 0;
-        std::string name;
-        int32 error = 0;
-        copy >> command >> name >> error;
-        Sent.push_back(Result{ command, error });
+        if (packet.GetOpcode() == SMSG_GUILD_COMMAND_RESULT)
+        {
+            WorldPacket copy(packet);
+            int32 command = 0;
+            std::string name;
+            int32 error = 0;
+            copy >> command >> name >> error;
+            Sent.push_back(Result{ command, error });
+        }
+        else if (packet.GetOpcode() == SMSG_GUILD_EVENT)
+        {
+            WorldPacket copy(packet);
+            uint8 eventType = 0;
+            copy >> eventType;
+            Events.push_back(eventType);
+        }
     }
 
     static void EnsureRegistered()
@@ -85,6 +98,55 @@ public:
     inline static RepairGuildResultCapture* Instance = nullptr;
     inline static WorldSession* Session = nullptr;
     inline static std::vector<Result> Sent;
+    inline static std::vector<uint8> Events;
+};
+
+class RepairGuildHookCapture : public GuildScript
+{
+public:
+    struct WithdrawCall
+    {
+        uint32 Amount;
+        bool IsRepair;
+    };
+
+    struct BankEventCall
+    {
+        uint8 EventType;
+        uint8 TabId;
+        uint32 ItemOrMoney;
+    };
+
+    RepairGuildHookCapture()
+        : GuildScript("RepairGuildHookCapture", { GUILDHOOK_ON_MEMBER_WITDRAW_MONEY, GUILDHOOK_ON_BANK_EVENT }) { }
+
+    void OnMemberWitdrawMoney(Guild* /*guild*/, Player* /*player*/, uint32& amount, bool isRepair) override
+    {
+        if (!Capturing)
+            return;
+
+        WithdrawCalls.push_back(WithdrawCall{ amount, isRepair });
+    }
+
+    void OnBankEvent(Guild* /*guild*/, uint8 eventType, uint8 tabId, ObjectGuid::LowType /*playerGuid*/,
+        uint32 itemOrMoney, uint16 /*itemStackCount*/, uint8 /*destTabId*/) override
+    {
+        if (!Capturing)
+            return;
+
+        BankEvents.push_back(BankEventCall{ eventType, tabId, itemOrMoney });
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new RepairGuildHookCapture();
+    }
+
+    inline static RepairGuildHookCapture* Instance = nullptr;
+    inline static bool Capturing = false;
+    inline static std::vector<WithdrawCall> WithdrawCalls;
+    inline static std::vector<BankEventCall> BankEvents;
 };
 
 class RepairTestGuild : public Guild
@@ -106,6 +168,11 @@ public:
     {
         m_members.emplace(std::piecewise_construct, std::forward_as_tuple(guid.GetCounter()),
             std::forward_as_tuple(m_id, guid, rankId));
+    }
+
+    std::size_t GetMoneyLogCountForTest() const
+    {
+        return m_bankEventLog[GUILD_BANK_MAX_TABS].GetGuildLog().size();
     }
 };
 
@@ -189,6 +256,7 @@ protected:
         IntegrationTestFixture::SetUp();
         EnsureDurabilityDBC();
         RepairGuildResultCapture::EnsureRegistered();
+        RepairGuildHookCapture::EnsureRegistered();
 
         CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
         DrainQueuedStatements();
@@ -219,15 +287,27 @@ protected:
 
         Tester = CreateTestPlayer(9602, "RepairTester");
         Tester->SetMoney(100000);
+        ObjectAccessor::AddObject<Player>(Tester);
 
         RepairGuildResultCapture::Session = Tester->GetSession();
         RepairGuildResultCapture::Sent.clear();
+        RepairGuildResultCapture::Events.clear();
+        RepairGuildHookCapture::WithdrawCalls.clear();
+        RepairGuildHookCapture::BankEvents.clear();
+        RepairGuildHookCapture::Capturing = true;
     }
 
     void TearDown() override
     {
         RepairGuildResultCapture::Session = nullptr;
         RepairGuildResultCapture::Sent.clear();
+        RepairGuildResultCapture::Events.clear();
+        RepairGuildHookCapture::Capturing = false;
+        RepairGuildHookCapture::WithdrawCalls.clear();
+        RepairGuildHookCapture::BankEvents.clear();
+
+        if (Tester)
+            ObjectAccessor::RemoveObject<Player>(Tester);
 
         sGuildMgr->RemoveGuild(TEST_REPAIR_GUILD_ID);
         delete GuildObj;
@@ -396,6 +476,148 @@ TEST_F(PlayerDurabilityRepairTest, GuildRepairAllSavesBankDebitWithRepairedItems
     }
 
     EXPECT_EQ(bankBatches, 1u);
+}
+
+// Repairing multiple items with guild money makes one withdrawal with the combined sum.
+TEST_F(PlayerDurabilityRepairTest, GuildRepairAllMakesOneWithdrawalForAllItems)
+{
+    RepairTestGuild* guild = CreateGuild(100000, 10000);
+    Item* first = AddDamagedChest(2);
+    Item* second = AddDamagedChest(4);
+    Item* third = AddDamagedChest(8);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(third, nullptr);
+    DrainQueuedStatements();
+
+    uint32 const expectedSum = 838u + 1675u + 3350u;
+    EXPECT_EQ(Tester->DurabilityRepairAll(true, 1.0f, true), expectedSum);
+    EXPECT_EQ(guild->GetTotalBankMoney(), 100000u - expectedSum);
+    EXPECT_EQ(first->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY);
+    EXPECT_EQ(second->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY);
+    EXPECT_EQ(third->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY);
+    EXPECT_EQ(guild->GetMember(Tester->GetGUID())->GetBankWithdrawValue(GUILD_BANK_MAX_TABS), int32(expectedSum));
+    EXPECT_EQ(guild->GetMoneyLogCountForTest(), 1u);
+    EXPECT_TRUE(RepairGuildResultCapture::Sent.empty());
+
+    ASSERT_EQ(RepairGuildResultCapture::Events.size(), 1u);
+    EXPECT_EQ(RepairGuildResultCapture::Events[0], uint8(GE_BANK_MONEY_SET));
+
+    ASSERT_EQ(RepairGuildHookCapture::WithdrawCalls.size(), 1u);
+    EXPECT_EQ(RepairGuildHookCapture::WithdrawCalls[0].Amount, expectedSum);
+    EXPECT_TRUE(RepairGuildHookCapture::WithdrawCalls[0].IsRepair);
+
+    ASSERT_EQ(RepairGuildHookCapture::BankEvents.size(), 1u);
+    EXPECT_EQ(RepairGuildHookCapture::BankEvents[0].EventType, uint8(GUILD_BANK_LOG_REPAIR_MONEY));
+    EXPECT_EQ(RepairGuildHookCapture::BankEvents[0].TabId, uint8(GUILD_BANK_MAX_TABS));
+    EXPECT_EQ(RepairGuildHookCapture::BankEvents[0].ItemOrMoney, expectedSum);
+
+    std::vector<std::vector<uint32>> batches = DrainQueuedStatements();
+    std::size_t bankBatches = 0;
+    for (std::vector<uint32> const& batch : batches)
+    {
+        if (!CountStatement(batch, CHAR_UPD_GUILD_BANK_MONEY))
+            continue;
+
+        ++bankBatches;
+        EXPECT_EQ(CountStatement(batch, CHAR_UPD_GUILD_BANK_MONEY), 1u);
+        EXPECT_EQ(CountStatement(batch, CHAR_INS_GUILD_MEMBER_WITHDRAW), 1u);
+        EXPECT_EQ(CountStatement(batch, CHAR_INS_GUILD_BANK_EVENTLOG), 1u);
+        EXPECT_EQ(CountStatement(batch, CHAR_UPD_ITEM_INSTANCE), 3u);
+    }
+
+    EXPECT_EQ(bankBatches, 1u);
+}
+
+// Partial repair under the daily limit makes one withdrawal with the sum of repaired items and one refusal.
+TEST_F(PlayerDurabilityRepairTest, GuildRepairAllPartialWithdrawLimitMakesOneWithdrawalAndOneRefusal)
+{
+    RepairTestGuild* guild = CreateGuild(100000, 3000);
+    Item* first = AddDamagedChest(4);
+    Item* tooExpensive = AddDamagedChest(8);
+    Item* second = AddDamagedChest(2);
+    Item* alsoTooExpensive = AddDamagedChest(4);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(tooExpensive, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(alsoTooExpensive, nullptr);
+    DrainQueuedStatements();
+
+    uint32 const expectedSum = 1675u + 838u;
+    EXPECT_EQ(Tester->DurabilityRepairAll(true, 1.0f, true), expectedSum);
+    EXPECT_EQ(guild->GetTotalBankMoney(), 100000u - expectedSum);
+    EXPECT_EQ(first->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY);
+    EXPECT_EQ(tooExpensive->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY - 8);
+    EXPECT_EQ(second->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY);
+    EXPECT_EQ(alsoTooExpensive->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY - 4);
+    EXPECT_EQ(guild->GetMember(Tester->GetGUID())->GetBankWithdrawValue(GUILD_BANK_MAX_TABS), int32(expectedSum));
+    EXPECT_EQ(guild->GetMoneyLogCountForTest(), 1u);
+
+    ASSERT_EQ(RepairGuildResultCapture::Sent.size(), 1u);
+    EXPECT_EQ(RepairGuildResultCapture::Sent[0].Command, int32(GUILD_COMMAND_REPAIR));
+    EXPECT_EQ(RepairGuildResultCapture::Sent[0].Error, int32(ERR_GUILD_WITHDRAW_LIMIT));
+
+    ASSERT_EQ(RepairGuildResultCapture::Events.size(), 1u);
+    EXPECT_EQ(RepairGuildResultCapture::Events[0], uint8(GE_BANK_MONEY_SET));
+
+    ASSERT_EQ(RepairGuildHookCapture::WithdrawCalls.size(), 1u);
+    EXPECT_EQ(RepairGuildHookCapture::WithdrawCalls[0].Amount, expectedSum);
+    EXPECT_TRUE(RepairGuildHookCapture::WithdrawCalls[0].IsRepair);
+
+    ASSERT_EQ(RepairGuildHookCapture::BankEvents.size(), 1u);
+    EXPECT_EQ(RepairGuildHookCapture::BankEvents[0].EventType, uint8(GUILD_BANK_LOG_REPAIR_MONEY));
+    EXPECT_EQ(RepairGuildHookCapture::BankEvents[0].ItemOrMoney, expectedSum);
+
+    std::vector<std::vector<uint32>> batches = DrainQueuedStatements();
+    std::size_t bankBatches = 0;
+    for (std::vector<uint32> const& batch : batches)
+    {
+        if (!CountStatement(batch, CHAR_UPD_GUILD_BANK_MONEY))
+            continue;
+
+        ++bankBatches;
+        EXPECT_EQ(CountStatement(batch, CHAR_UPD_GUILD_BANK_MONEY), 1u);
+        EXPECT_EQ(CountStatement(batch, CHAR_INS_GUILD_MEMBER_WITHDRAW), 1u);
+        EXPECT_EQ(CountStatement(batch, CHAR_INS_GUILD_BANK_EVENTLOG), 1u);
+        EXPECT_EQ(CountStatement(batch, CHAR_UPD_ITEM_INSTANCE), 2u);
+    }
+
+    EXPECT_EQ(bankBatches, 1u);
+}
+
+// Partial repair under the bank balance makes one withdrawal with the sum of repaired items and one refusal.
+TEST_F(PlayerDurabilityRepairTest, GuildRepairAllPartialBankMoneyMakesOneWithdrawalAndOneRefusal)
+{
+    RepairTestGuild* guild = CreateGuild(3000, 100000);
+    Item* first = AddDamagedChest(4);
+    Item* tooExpensive = AddDamagedChest(8);
+    Item* second = AddDamagedChest(2);
+    Item* alsoTooExpensive = AddDamagedChest(4);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(tooExpensive, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(alsoTooExpensive, nullptr);
+    DrainQueuedStatements();
+
+    uint32 const expectedSum = 1675u + 838u;
+    EXPECT_EQ(Tester->DurabilityRepairAll(true, 1.0f, true), expectedSum);
+    EXPECT_EQ(guild->GetTotalBankMoney(), 3000u - expectedSum);
+    EXPECT_EQ(first->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY);
+    EXPECT_EQ(tooExpensive->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY - 8);
+    EXPECT_EQ(second->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY);
+    EXPECT_EQ(alsoTooExpensive->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY - 4);
+    EXPECT_EQ(guild->GetMoneyLogCountForTest(), 1u);
+
+    ASSERT_EQ(RepairGuildResultCapture::Sent.size(), 1u);
+    EXPECT_EQ(RepairGuildResultCapture::Sent[0].Command, int32(GUILD_COMMAND_REPAIR));
+    EXPECT_EQ(RepairGuildResultCapture::Sent[0].Error, int32(ERR_GUILD_NOT_ENOUGH_MONEY));
+
+    ASSERT_EQ(RepairGuildResultCapture::Events.size(), 1u);
+    EXPECT_EQ(RepairGuildResultCapture::Events[0], uint8(GE_BANK_MONEY_SET));
+
+    ASSERT_EQ(RepairGuildHookCapture::WithdrawCalls.size(), 1u);
+    EXPECT_EQ(RepairGuildHookCapture::WithdrawCalls[0].Amount, expectedSum);
+    EXPECT_TRUE(RepairGuildHookCapture::WithdrawCalls[0].IsRepair);
 }
 
 TEST_F(PlayerDurabilityRepairTest, GuildRepairOneItemSavesBankDebitWithRepairedItem)

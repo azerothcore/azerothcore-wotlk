@@ -17,9 +17,10 @@
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field clashes with Field.h
 #include "Battleground.h"
-#include "DatabaseEnv.h"
-#include "DBCfmt.h"
+#include "CharacterDatabase.h"
 #include "DBCStores.h"
+#include "DBCfmt.h"
+#include "DatabaseEnv.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "InstanceSaveMgr.h"
@@ -30,10 +31,13 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "SQLOperation.h"
 #include "ScriptDefines/AllBattlegroundScript.h"
 #include "ScriptDefines/GlobalScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
+#include "UpdateFields.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -102,11 +106,12 @@ struct RaidBrowserPacketCapture : ServerScript
 
 struct RaidBrowserTestGroup : Group
 {
-    RaidBrowserTestGroup(uint32 id, std::vector<Player*> const& members, Battleground* bg = nullptr)
+    RaidBrowserTestGroup(uint32 id, std::vector<Player*> const& members, Battleground* bg = nullptr,
+        GroupType groupType = GROUPTYPE_NORMAL)
     {
         m_guid = ObjectGuid::Create<HighGuid::Group>(id);
         m_leaderGuid = members.front()->GetGUID();
-        m_groupType = bg ? GROUPTYPE_BGRAID : GROUPTYPE_NORMAL;
+        m_groupType = bg ? GROUPTYPE_BGRAID : groupType;
         if (bg)
             bg->SetBgRaid(TEAM_ALLIANCE, this);
 
@@ -191,6 +196,43 @@ std::string ReadUpdateComment(WorldPacket packet)
     packet >> comment;
     return comment;
 }
+
+struct ParsedLfgUpdate
+{
+    uint8 UpdateType = 0;
+    uint8 Joined = 0;
+    uint8 LfgJoined = 0;
+    uint8 Queued = 0;
+    lfg::LfgDungeonSet Dungeons;
+    std::string Comment;
+};
+
+ParsedLfgUpdate ReadLfgUpdate(WorldPacket packet, bool isParty)
+{
+    packet.rpos(0);
+    ParsedLfgUpdate parsed;
+    packet >> parsed.UpdateType >> parsed.Joined;
+    if (!parsed.Joined)
+        return parsed;
+
+    if (isParty)
+        packet >> parsed.LfgJoined;
+
+    packet >> parsed.Queued;
+    packet.read_skip(isParty ? 5 : 2);
+
+    uint8 count = 0;
+    packet >> count;
+    for (uint8 i = 0; i < count; ++i)
+    {
+        uint32 dungeon = 0;
+        packet >> dungeon;
+        parsed.Dungeons.insert(dungeon);
+    }
+
+    packet >> parsed.Comment;
+    return parsed;
+}
 }
 
 class LFGRaidBrowserAndLevelsTest : public IntegrationTestFixture
@@ -223,6 +265,9 @@ protected:
         RaidBrowserPacketCapture::Sent.clear();
         DungeonLockOverrideScript::Active = false;
         DungeonLockOverrideScript::Overrides.clear();
+        sLFGMgr->RoleChecksStore.clear();
+        sLFGMgr->ProposalsStore.clear();
+        sLFGMgr->QueuesStore.clear();
         sLFGMgr->SetOptions(_savedOptions);
 
         for (uint8 groupId : _addedGroups)
@@ -253,6 +298,9 @@ protected:
 
         _groups.clear();
         _battleground.reset(); // its destructor needs the world mock
+        while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+            delete operation;
+
         IntegrationTestFixture::TearDown();
     }
 
@@ -278,16 +326,30 @@ protected:
         return basePlayer;
     }
 
-    Group* AddGroup(uint32 id, std::vector<Player*> const& members)
+    Group* AddGroup(uint32 id, std::vector<Player*> const& members, GroupType groupType = GROUPTYPE_NORMAL)
     {
-        RaidBrowserTestGroup* group = _groups.emplace_back(std::make_unique<RaidBrowserTestGroup>(id, members)).get();
+        RaidBrowserTestGroup* group =
+            _groups.emplace_back(std::make_unique<RaidBrowserTestGroup>(id, members, nullptr, groupType)).get();
         sGroupMgr->AddGroup(group);
+        sLFGMgr->SetLeader(group->GetGUID(), members.front()->GetGUID());
         for (Player* member : members)
         {
             sLFGMgr->SetGroup(member->GetGUID(), group->GetGUID());
             sLFGMgr->AddPlayerToGroup(group->GetGUID(), member->GetGUID());
         }
         return group;
+    }
+
+    static void SetLfgState(ObjectGuid guid, lfg::LfgState state) { sLFGMgr->SetState(guid, state); }
+    static void SetSelected(ObjectGuid guid, lfg::LfgDungeonSet const& dungeons)
+    {
+        sLFGMgr->SetSelectedDungeons(guid, dungeons);
+    }
+    static void RemoveTestProposal(uint32 proposalId, lfg::LfgUpdateType reason)
+    {
+        auto itr = sLFGMgr->ProposalsStore.find(proposalId);
+        ASSERT_NE(itr, sLFGMgr->ProposalsStore.end());
+        sLFGMgr->RemoveProposal(itr, reason);
     }
 
     Group* AddBattlegroundRaid(uint32 id, std::vector<Player*> const& members)
@@ -720,4 +782,286 @@ TEST_F(LFGRaidBrowserAndLevelsTest, PartyLockInfoSendsEmptyListWithoutGroup)
     ASSERT_EQ(packets.size(), 1u);
     EXPECT_EQ(packets[0].size(), 1u);
     EXPECT_EQ(packets[0].read<uint8>(0), 0u);
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, StatusAnswerClearsActiveDungeonAndKeepsActiveQueueStates)
+{
+    AddLockDungeon(TEST_LOCK_DUNGEON, 1, 80);
+    Player* leader = AddPlayer(9350, 80);
+    Player* member = AddPlayer(9351, 80);
+    AddGroup(9350, { leader, member }, GROUPTYPE_LFG);
+    Player* solo = AddPlayer(9352, 80);
+
+    lfg::LfgDungeonSet const selected{ TEST_LOCK_DUNGEON };
+    SetSelected(leader->GetGUID(), selected);
+    sLFGMgr->SetComment(leader->GetGUID(), "group note");
+    SetSelected(solo->GetGUID(), selected);
+    sLFGMgr->SetComment(solo->GetGUID(), "solo note");
+
+    WorldPacket statusReq(CMSG_LFG_GET_STATUS, 0);
+
+    // Active dungeon and vote-kick states are not queued, so status answers report empty slots and join = 0
+    for (lfg::LfgState inactiveState : { lfg::LFG_STATE_DUNGEON, lfg::LFG_STATE_BOOT })
+    {
+        SetLfgState(leader->GetGUID(), inactiveState);
+        RaidBrowserPacketCapture::Sent.clear();
+        leader->GetSession()->HandleLfgGetStatus(statusReq);
+
+        std::vector<WorldPacket> partyPackets = PacketsFor(leader->GetGUID(), SMSG_LFG_UPDATE_PARTY);
+        ASSERT_EQ(partyPackets.size(), 1u);
+        ParsedLfgUpdate status = ReadLfgUpdate(partyPackets[0], true);
+        EXPECT_EQ(status.UpdateType, uint8(lfg::LFG_UPDATETYPE_UPDATE_STATUS));
+        EXPECT_EQ(status.Joined, 0u);
+
+        RaidBrowserPacketCapture::Sent.clear();
+        leader->GetSession()->SendLfgUpdateParty(
+            lfg::LfgUpdateData(lfg::LFG_UPDATETYPE_UPDATE_STATUS, inactiveState, selected));
+        partyPackets = PacketsFor(leader->GetGUID(), SMSG_LFG_UPDATE_PARTY);
+        ASSERT_EQ(partyPackets.size(), 1u);
+        ParsedLfgUpdate direct = ReadLfgUpdate(partyPackets[0], true);
+        EXPECT_EQ(direct.LfgJoined, 0u);
+        EXPECT_EQ(direct.Queued, 0u);
+    }
+
+    // Active queue states survive a loading screen with their dungeons, flags and comment intact
+    SetLfgState(leader->GetGUID(), lfg::LFG_STATE_ROLECHECK);
+    RaidBrowserPacketCapture::Sent.clear();
+    leader->GetSession()->HandleLfgGetStatus(statusReq);
+    std::vector<WorldPacket> roleCheckPackets = PacketsFor(leader->GetGUID(), SMSG_LFG_UPDATE_PARTY);
+    ASSERT_EQ(roleCheckPackets.size(), 1u);
+    ParsedLfgUpdate roleCheck = ReadLfgUpdate(roleCheckPackets[0], true);
+    EXPECT_EQ(roleCheck.Joined, 1u);
+    EXPECT_EQ(roleCheck.LfgJoined, 0u);
+    EXPECT_EQ(roleCheck.Queued, 0u);
+    EXPECT_EQ(roleCheck.Dungeons, selected);
+    EXPECT_EQ(roleCheck.Comment, "group note");
+
+    SetLfgState(leader->GetGUID(), lfg::LFG_STATE_QUEUED);
+    RaidBrowserPacketCapture::Sent.clear();
+    leader->GetSession()->HandleLfgGetStatus(statusReq);
+    std::vector<WorldPacket> queuedPartyPackets = PacketsFor(leader->GetGUID(), SMSG_LFG_UPDATE_PARTY);
+    ASSERT_EQ(queuedPartyPackets.size(), 1u);
+    ParsedLfgUpdate queuedParty = ReadLfgUpdate(queuedPartyPackets[0], true);
+    EXPECT_EQ(queuedParty.Joined, 1u);
+    EXPECT_EQ(queuedParty.LfgJoined, 1u);
+    EXPECT_EQ(queuedParty.Queued, 1u);
+    EXPECT_EQ(queuedParty.Dungeons, selected);
+    EXPECT_EQ(queuedParty.Comment, "group note");
+
+    SetLfgState(leader->GetGUID(), lfg::LFG_STATE_PROPOSAL);
+    RaidBrowserPacketCapture::Sent.clear();
+    leader->GetSession()->HandleLfgGetStatus(statusReq);
+    std::vector<WorldPacket> proposalPartyPackets = PacketsFor(leader->GetGUID(), SMSG_LFG_UPDATE_PARTY);
+    ASSERT_EQ(proposalPartyPackets.size(), 1u);
+    ParsedLfgUpdate proposalParty = ReadLfgUpdate(proposalPartyPackets[0], true);
+    EXPECT_EQ(proposalParty.Joined, 1u);
+    EXPECT_EQ(proposalParty.LfgJoined, 1u);
+    EXPECT_EQ(proposalParty.Queued, 0u);
+    EXPECT_EQ(proposalParty.Dungeons, selected);
+    EXPECT_EQ(proposalParty.Comment, "group note");
+
+    SetLfgState(solo->GetGUID(), lfg::LFG_STATE_QUEUED);
+    RaidBrowserPacketCapture::Sent.clear();
+    solo->GetSession()->HandleLfgGetStatus(statusReq);
+    std::vector<WorldPacket> queuedSoloPackets = PacketsFor(solo->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(queuedSoloPackets.size(), 1u);
+    ParsedLfgUpdate queuedSolo = ReadLfgUpdate(queuedSoloPackets[0], false);
+    EXPECT_EQ(queuedSolo.Joined, 1u);
+    EXPECT_EQ(queuedSolo.Queued, 1u);
+    EXPECT_EQ(queuedSolo.Dungeons, selected);
+    EXPECT_EQ(queuedSolo.Comment, "solo note");
+
+    SetLfgState(solo->GetGUID(), lfg::LFG_STATE_PROPOSAL);
+    RaidBrowserPacketCapture::Sent.clear();
+    solo->GetSession()->HandleLfgGetStatus(statusReq);
+    std::vector<WorldPacket> proposalSoloPackets = PacketsFor(solo->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(proposalSoloPackets.size(), 1u);
+    ParsedLfgUpdate proposalSolo = ReadLfgUpdate(proposalSoloPackets[0], false);
+    EXPECT_EQ(proposalSolo.Joined, 1u);
+    EXPECT_EQ(proposalSolo.Queued, 0u);
+    EXPECT_EQ(proposalSolo.Dungeons, selected);
+    EXPECT_EQ(proposalSolo.Comment, "solo note");
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, StatusAnswerKeepsRaidBrowserListingAndComment)
+{
+    WorldPacket statusReq(CMSG_LFG_GET_STATUS, 0);
+    lfg::LfgDungeonSet raids{ TEST_RAID_DUNGEON };
+
+    // Solo Horde listing (even when LFG team is remapped) keeps listed raid and comment across status queries
+    Player* solo = AddPlayer(9355, 80);
+    solo->setTeamId(TEAM_HORDE);
+    solo->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_MAGE);
+    sLFGMgr->SetTeam(solo->GetGUID(), TEAM_ALLIANCE);
+    sLFGMgr->JoinLfg(solo, lfg::PLAYER_ROLE_DAMAGE, raids, "LFR solo note");
+
+    RaidBrowserPacketCapture::Sent.clear();
+    solo->GetSession()->HandleLfgGetStatus(statusReq);
+
+    std::vector<WorldPacket> soloPlayer = PacketsFor(solo->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    std::vector<WorldPacket> soloParty = PacketsFor(solo->GetGUID(), SMSG_LFG_UPDATE_PARTY);
+    ASSERT_EQ(soloPlayer.size(), 1u);
+    ASSERT_EQ(soloParty.size(), 1u);
+    ParsedLfgUpdate soloStatus = ReadLfgUpdate(soloPlayer[0], false);
+    EXPECT_EQ(soloStatus.UpdateType, uint8(lfg::LFG_UPDATETYPE_UPDATE_STATUS));
+    EXPECT_EQ(soloStatus.Joined, 1u);
+    EXPECT_EQ(soloStatus.Queued, 0u);
+    EXPECT_EQ(soloStatus.Dungeons, raids);
+    EXPECT_EQ(soloStatus.Comment, "LFR solo note");
+    EXPECT_EQ(ReadLfgUpdate(soloParty[0], true).Joined, 0u);
+
+    WorldPacket setComment(CMSG_SET_LFG_COMMENT);
+    setComment << std::string("LFR updated note");
+    solo->GetSession()->HandleLfgSetCommentOpcode(setComment);
+
+    RaidBrowserPacketCapture::Sent.clear();
+    solo->GetSession()->HandleLfgGetStatus(statusReq);
+    soloPlayer = PacketsFor(solo->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(soloPlayer.size(), 1u);
+    EXPECT_EQ(ReadLfgUpdate(soloPlayer[0], false).Comment, "LFR updated note");
+
+    // Party leader listing keeps listed raid, join = 1, queued = 0 and comment on the party update
+    Player* leader = AddPlayer(9356, 80);
+    Player* member = AddPlayer(9357, 80);
+    AddGroup(9356, { leader, member });
+    sLFGMgr->JoinLfg(leader, lfg::PLAYER_ROLE_LEADER, raids, "LFR party note");
+
+    RaidBrowserPacketCapture::Sent.clear();
+    leader->GetSession()->HandleLfgGetStatus(statusReq);
+
+    std::vector<WorldPacket> grpParty = PacketsFor(leader->GetGUID(), SMSG_LFG_UPDATE_PARTY);
+    std::vector<WorldPacket> grpPlayer = PacketsFor(leader->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(grpParty.size(), 1u);
+    ASSERT_EQ(grpPlayer.size(), 1u);
+    ParsedLfgUpdate grpStatus = ReadLfgUpdate(grpParty[0], true);
+    EXPECT_EQ(grpStatus.UpdateType, uint8(lfg::LFG_UPDATETYPE_UPDATE_STATUS));
+    EXPECT_EQ(grpStatus.Joined, 1u);
+    EXPECT_EQ(grpStatus.LfgJoined, 1u);
+    EXPECT_EQ(grpStatus.Queued, 0u);
+    EXPECT_EQ(grpStatus.Dungeons, raids);
+    EXPECT_EQ(grpStatus.Comment, "LFR party note");
+    EXPECT_EQ(ReadLfgUpdate(grpPlayer[0], false).Joined, 0u);
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, LonePlayerInDungeonFinderGroupReceivesPlayerUpdates)
+{
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
+    AddLockDungeon(TEST_LOCK_DUNGEON, 1, 80);
+
+    Player* lone = AddPlayer(9360, 80);
+    lone->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_PRIEST);
+    sLFGMgr->SetTeam(lone->GetGUID(), TEAM_ALLIANCE);
+    Group* lfgGroup = AddGroup(9360, { lone }, GROUPTYPE_LFG);
+    sLFGMgr->SetDungeon(lfgGroup->GetGUID(), TEST_LOCK_DUNGEON);
+    SetLfgState(lfgGroup->GetGUID(), lfg::LFG_STATE_DUNGEON);
+    SetLfgState(lone->GetGUID(), lfg::LFG_STATE_DUNGEON);
+    SetSelected(lone->GetGUID(), { TEST_LOCK_DUNGEON });
+
+    // Queuing while alone in a non-raid LFG group sends player updates, never party updates
+    lfg::LfgDungeonSet dungeons{ TEST_LOCK_DUNGEON };
+    RaidBrowserPacketCapture::Sent.clear();
+    sLFGMgr->JoinLfg(lone, lfg::PLAYER_ROLE_HEALER, dungeons, "");
+
+    EXPECT_TRUE(PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PARTY).empty());
+    std::vector<WorldPacket> joinUpdates = PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(joinUpdates.size(), 2u);
+    EXPECT_EQ(ReadLfgUpdate(joinUpdates[0], false).UpdateType, uint8(lfg::LFG_UPDATETYPE_JOIN_QUEUE));
+    ParsedLfgUpdate added = ReadLfgUpdate(joinUpdates[1], false);
+    EXPECT_EQ(added.UpdateType, uint8(lfg::LFG_UPDATETYPE_ADDED_TO_QUEUE));
+    EXPECT_EQ(added.Joined, 1u);
+    EXPECT_EQ(added.Queued, 1u);
+    EXPECT_EQ(added.Dungeons, dungeons);
+
+    // Status request while queued reports the queue on the player update
+    WorldPacket statusReq(CMSG_LFG_GET_STATUS, 0);
+    RaidBrowserPacketCapture::Sent.clear();
+    lone->GetSession()->HandleLfgGetStatus(statusReq);
+    std::vector<WorldPacket> statusPlayer = PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    std::vector<WorldPacket> statusParty = PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PARTY);
+    ASSERT_EQ(statusPlayer.size(), 1u);
+    ASSERT_EQ(statusParty.size(), 1u);
+    EXPECT_EQ(ReadLfgUpdate(statusPlayer[0], false).Joined, 1u);
+    EXPECT_EQ(ReadLfgUpdate(statusPlayer[0], false).Queued, 1u);
+    EXPECT_EQ(ReadLfgUpdate(statusParty[0], true).Joined, 0u);
+
+    // Leaving the queue ends the player status and the party status, the group may have had more members
+    RaidBrowserPacketCapture::Sent.clear();
+    sLFGMgr->LeaveLfg(lfgGroup->GetGUID());
+    EXPECT_EQ(PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PARTY).size(), 1u);
+    std::vector<WorldPacket> leaveUpdates = PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(leaveUpdates.size(), 1u);
+    EXPECT_EQ(ReadLfgUpdate(leaveUpdates[0], false).UpdateType, uint8(lfg::LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
+
+    // A proposal begins on the player update; decline, accept and disband end both
+    lfg::LfgProposal declinedProp(TEST_LOCK_DUNGEON);
+    declinedProp.isNew = false;
+    declinedProp.group = lfgGroup->GetGUID();
+    declinedProp.leader = lone->GetGUID();
+    declinedProp.queues = lfg::Lfg5Guids(lfgGroup->GetGUID());
+    lfg::LfgProposalPlayer& declMember = declinedProp.players[lone->GetGUID()];
+    declMember.role = lfg::PLAYER_ROLE_HEALER;
+    declMember.accept = lfg::LFG_ANSWER_DENY;
+    declMember.group = lfgGroup->GetGUID();
+    uint32 const declinedId = sLFGMgr->AddProposal(declinedProp);
+
+    RaidBrowserPacketCapture::Sent.clear();
+    sLFGMgr->Update(0, 2);
+    EXPECT_TRUE(PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PARTY).empty());
+    std::vector<WorldPacket> beginUpdates = PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(beginUpdates.size(), 1u);
+    EXPECT_EQ(ReadLfgUpdate(beginUpdates[0], false).UpdateType, uint8(lfg::LFG_UPDATETYPE_PROPOSAL_BEGIN));
+
+    RaidBrowserPacketCapture::Sent.clear();
+    RemoveTestProposal(declinedId, lfg::LFG_UPDATETYPE_PROPOSAL_DECLINED);
+    EXPECT_EQ(PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PARTY).size(), 1u);
+    std::vector<WorldPacket> declineUpdates = PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(declineUpdates.size(), 1u);
+    EXPECT_EQ(ReadLfgUpdate(declineUpdates[0], false).UpdateType, uint8(lfg::LFG_UPDATETYPE_PROPOSAL_DECLINED));
+
+    lfg::LfgProposal acceptProp(TEST_LOCK_DUNGEON);
+    acceptProp.isNew = false;
+    acceptProp.group = lfgGroup->GetGUID();
+    acceptProp.leader = lone->GetGUID();
+    acceptProp.queues = lfg::Lfg5Guids(lfgGroup->GetGUID());
+    lfg::LfgProposalPlayer& acceptMember = acceptProp.players[lone->GetGUID()];
+    acceptMember.role = lfg::PLAYER_ROLE_HEALER;
+    acceptMember.accept = lfg::LFG_ANSWER_PENDING;
+    acceptMember.group = lfgGroup->GetGUID();
+    uint32 const acceptId = sLFGMgr->AddProposal(acceptProp);
+
+    RaidBrowserPacketCapture::Sent.clear();
+    sLFGMgr->UpdateProposal(acceptId, lone->GetGUID(), true);
+    std::vector<WorldPacket> acceptPlayer = PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    std::vector<WorldPacket> acceptParty = PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PARTY);
+    ASSERT_EQ(acceptPlayer.size(), 2u);
+    EXPECT_EQ(ReadLfgUpdate(acceptPlayer[0], false).UpdateType, uint8(lfg::LFG_UPDATETYPE_GROUP_FOUND));
+    EXPECT_EQ(ReadLfgUpdate(acceptPlayer[1], false).UpdateType, uint8(lfg::LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
+    ASSERT_EQ(acceptParty.size(), 2u);
+    EXPECT_EQ(ReadLfgUpdate(acceptParty[1], true).UpdateType, uint8(lfg::LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
+
+    RaidBrowserPacketCapture::Sent.clear();
+    sLFGMgr->RemoveGroupData(lfgGroup->GetGUID());
+    EXPECT_EQ(PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PARTY).size(), 1u);
+    std::vector<WorldPacket> disbandUpdates = PacketsFor(lone->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(disbandUpdates.size(), 1u);
+    EXPECT_EQ(ReadLfgUpdate(disbandUpdates[0], false).UpdateType, uint8(lfg::LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
+
+    // A 1-member raid group still receives party updates
+    Player* raidSolo = AddPlayer(9361, 80);
+    AddGroup(9361, { raidSolo }, GROUPTYPE_RAID);
+    lfg::LfgDungeonSet raids{ TEST_RAID_DUNGEON };
+    sLFGMgr->JoinLfg(raidSolo, lfg::PLAYER_ROLE_LEADER, raids, "Solo raid");
+
+    RaidBrowserPacketCapture::Sent.clear();
+    raidSolo->GetSession()->HandleLfgGetStatus(statusReq);
+    std::vector<WorldPacket> raidParty = PacketsFor(raidSolo->GetGUID(), SMSG_LFG_UPDATE_PARTY);
+    std::vector<WorldPacket> raidPlayer = PacketsFor(raidSolo->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(raidParty.size(), 1u);
+    ASSERT_EQ(raidPlayer.size(), 1u);
+    ParsedLfgUpdate raidStatus = ReadLfgUpdate(raidParty[0], true);
+    EXPECT_EQ(raidStatus.Joined, 1u);
+    EXPECT_EQ(raidStatus.LfgJoined, 1u);
+    EXPECT_EQ(raidStatus.Dungeons, raids);
+    EXPECT_EQ(raidStatus.Comment, "Solo raid");
+    EXPECT_EQ(ReadLfgUpdate(raidPlayer[0], false).Joined, 0u);
 }

@@ -152,6 +152,7 @@ public:
     void SetWorldRotationAngles(float z_rot, float y_rot, float x_rot);
     void SetWorldRotation(G3D::Quat const& rot);
     void SetTransportPathRotation(float qx, float qy, float qz, float qw);
+    void SetObjectScale(float scale) override;
     [[nodiscard]] G3D::Quat const& GetWorldRotation() const { return WorldRotation; }
     [[nodiscard]] int64 GetPackedWorldRotation() const { return m_packedRotation; }
     [[nodiscard]] G3D::Quat GetFinalWorldRotation() const;

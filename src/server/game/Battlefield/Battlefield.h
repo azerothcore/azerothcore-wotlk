@@ -327,7 +327,6 @@ public:
     uint32 GetBattleId() const { return BattleId; }
     void AskToLeaveQueue(Player* player);
     /// The queue outlives a logout, but the client forgets it: tell it again at login.
-    /// A login that enters the zone again removes the player from the queue first, see HandlePlayerEnterZone.
     void SendQueueStatusOnLogin(Player* player) const;
     void PlayerAskToLeave(Player* player);
 
