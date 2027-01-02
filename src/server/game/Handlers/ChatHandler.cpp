@@ -46,6 +46,7 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <string_view>
 
 inline bool isNasty(uint8 c)
 {
@@ -763,20 +764,18 @@ namespace Acore
         EmoteChatBuilder(Player const& player, uint32 text_emote, uint32 emote_num, Unit const* target)
             : i_player(player), i_text_emote(text_emote), i_emote_num(emote_num), i_target(target) {}
 
-        void operator()(WorldPacket& data, LocaleConstant loc_idx)
+        void operator()(WorldPacket& data, LocaleConstant loc_idx) const
         {
-            std::string const name(i_target ? i_target->GetNameForLocaleIdx(loc_idx) : "");
-            uint32 namlen = name.size();
+            using namespace std::string_view_literals;
 
-            data.Initialize(SMSG_TEXT_EMOTE, 20 + namlen);
-            data << i_player.GetGUID();
-            data << uint32(i_text_emote);
-            data << uint32(i_emote_num);
-            data << uint32(namlen);
-            if (namlen > 1)
-                data << name;
-            else
-                data << uint8(0x00);
+            WorldPackets::Chat::STextEmote packet;
+            packet.SourceGUID = i_player.GetGUID();
+            packet.TargetName = i_target ? i_target->GetNameForLocaleIdx(loc_idx) : ""sv;
+            packet.EmoteID = int32(i_text_emote);
+            packet.SoundIndex = int32(i_emote_num);
+            packet.Write();
+
+            data = packet.Move();
         }
 
     private:

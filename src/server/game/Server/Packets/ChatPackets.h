@@ -18,13 +18,29 @@
 #ifndef ChatPackets_h__
 #define ChatPackets_h__
 
+#include "Define.h"
 #include "ObjectGuid.h"
 #include "Packet.h"
+#include <string>
+#include <string_view>
 
 namespace WorldPackets
 {
     namespace Chat
     {
+        class STextEmote final : public ServerPacket
+        {
+        public:
+            explicit STextEmote() : ServerPacket(SMSG_TEXT_EMOTE, 8 + 4 + 4 + 4 + 48) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid SourceGUID;
+            std::string_view TargetName;
+            int32 EmoteID = 0;
+            int32 SoundIndex = 0;
+        };
+
         class Emote final : public ServerPacket
         {
         public:

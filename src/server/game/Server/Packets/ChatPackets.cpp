@@ -17,6 +17,17 @@
 
 #include "ChatPackets.h"
 
+WorldPacket const* WorldPackets::Chat::STextEmote::Write()
+{
+    _worldPacket << SourceGUID;
+    _worldPacket << int32(EmoteID);
+    _worldPacket << int32(SoundIndex);
+    _worldPacket << uint32(TargetName.size() + 1); // includes the trailing null byte
+    _worldPacket << TargetName;
+
+    return &_worldPacket;
+}
+
 WorldPacket const* WorldPackets::Chat::Emote::Write()
 {
     _worldPacket << EmoteID;
