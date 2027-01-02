@@ -58,6 +58,8 @@ constexpr uint32 INSTANT_CHAIN_START_ID = 99209;
 constexpr uint32 INSTANT_FOLLOWUP_ID = 99210;
 constexpr uint32 GO_INSTANT_CHAIN_START_ID = 99211;
 constexpr uint32 GO_INSTANT_FOLLOWUP_ID = 99212;
+constexpr uint32 LOGGED_ITEM_QUEST_ID = 99213;
+constexpr uint32 AUTO_ACCEPT_INSTANT_QUEST_ID = 99214;
 constexpr uint32 TURNIN_NPC_ENTRY = 900922;
 constexpr uint32 REPEATABLE_NPC_ENTRY = 900923;
 constexpr uint32 CHAIN_GO_ENTRY = 900924;
@@ -197,6 +199,30 @@ std::vector<WorldPacket> SentTo(Player const* player, uint16 opcode)
     return packets;
 }
 
+uint8 ReadDetailsAutoLaunched(WorldPacket packet)
+{
+    ObjectGuid npcGuid;
+    ObjectGuid sharerGuid;
+    uint32 questId = 0;
+    std::string title;
+    std::string details;
+    std::string objectives;
+    uint8 autoLaunched = 0xFF;
+    packet >> npcGuid >> sharerGuid >> questId >> title >> details >> objectives >> autoLaunched;
+    return autoLaunched;
+}
+
+uint8 ReadOfferRewardAutoLaunched(WorldPacket packet)
+{
+    ObjectGuid npcGuid;
+    uint32 questId = 0;
+    std::string title;
+    std::string rewardText;
+    uint8 autoLaunched = 0xFF;
+    packet >> npcGuid >> questId >> title >> rewardText >> autoLaunched;
+    return autoLaunched;
+}
+
 class QuestFrameFollowUpTest : public IntegrationTestFixture
 {
 protected:
@@ -224,6 +250,8 @@ protected:
         AddQuest(INSTANT_CHAIN_START_ID, 0, QUEST_FLAGS_AUTOCOMPLETE, 0, 1, INSTANT_FOLLOWUP_ID);
         AddItemTurnIn(GO_INSTANT_FOLLOWUP_ID);
         AddQuest(GO_INSTANT_CHAIN_START_ID, 0, QUEST_FLAGS_AUTOCOMPLETE, 0, 1, GO_INSTANT_FOLLOWUP_ID);
+        AddQuest(LOGGED_ITEM_QUEST_ID, 2, 0, QUEST_SPECIAL_FLAGS_DELIVER, 1, 0, TURNIN_ITEM_ID, 2);
+        AddQuest(AUTO_ACCEPT_INSTANT_QUEST_ID, 0, QUEST_FLAGS_AUTO_ACCEPT, QUEST_SPECIAL_FLAGS_AUTO_ACCEPT, 1);
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         OldTemplateSize = templates->size();
@@ -342,6 +370,13 @@ protected:
         WorldPacket packet(CMSG_QUESTGIVER_REQUEST_REWARD, 12);
         packet << questGiver << questId;
         player->GetSession()->HandleQuestgiverRequestRewardOpcode(packet);
+    }
+
+    static void CompleteQuest(Player* player, ObjectGuid questGiver, uint32 questId)
+    {
+        WorldPacket packet(CMSG_QUESTGIVER_COMPLETE_QUEST, 12);
+        packet << questGiver << questId;
+        player->GetSession()->HandleQuestgiverCompleteQuest(packet);
     }
 
     std::vector<std::unique_ptr<TestQuest>> Quests;
@@ -487,4 +522,86 @@ TEST_F(QuestFrameFollowUpTest, ObjectInstantFollowUpWithItemsOpensRequestItems)
     requests[0] >> senderGuid >> requestedQuestId;
     EXPECT_EQ(senderGuid, QuestGo->GetGUID());
     EXPECT_EQ(requestedQuestId, GO_INSTANT_FOLLOWUP_ID);
+}
+
+TEST_F(QuestFrameFollowUpTest, QueryQuestDetailsLeavesAutoLaunchedClear)
+{
+    TestCreature* npc = MakeNpc(9209, TURNIN_NPC_ENTRY);
+    sObjectMgr->GetCreatureQuestInvolvedRelationMap()->insert({ TURNIN_NPC_ENTRY, GO_CHAIN_QUEST_ID });
+    sObjectMgr->GetCreatureQuestRelationMap()->insert({ TURNIN_NPC_ENTRY, FOLLOWUP_QUEST_ID });
+
+    TestPlayer* player = MakePlayer(9223, "QueryDetails", 12);
+
+    QueryQuest(player, npc->GetGUID(), FOLLOWUP_QUEST_ID);
+    std::vector<WorldPacket> details = SentTo(player, SMSG_QUESTGIVER_QUEST_DETAILS);
+    ASSERT_EQ(details.size(), 1u);
+    EXPECT_EQ(ReadDetailsAutoLaunched(details[0]), 0u);
+
+    // follow-up after reward and single-quest hello keep autoLaunched set
+    ChooseReward(player, npc->GetGUID(), GO_CHAIN_QUEST_ID);
+    details = SentTo(player, SMSG_QUESTGIVER_QUEST_DETAILS);
+    ASSERT_EQ(details.size(), 2u);
+    EXPECT_EQ(ReadDetailsAutoLaunched(details[1]), 1u);
+
+    player->PrepareQuestMenu(npc->GetGUID());
+    player->SendPreparedQuest(npc->GetGUID());
+    details = SentTo(player, SMSG_QUESTGIVER_QUEST_DETAILS);
+    ASSERT_EQ(details.size(), 3u);
+    EXPECT_EQ(ReadDetailsAutoLaunched(details[2]), 1u);
+}
+
+TEST_F(QuestFrameFollowUpTest, RequestRewardOfferLeavesAutoLaunchedClear)
+{
+    TestCreature* npc = MakeNpc(9210, TURNIN_NPC_ENTRY);
+    sObjectMgr->GetCreatureQuestRelationMap()->insert({ TURNIN_NPC_ENTRY, ITEM_TURNIN_QUEST_ID });
+    sObjectMgr->GetCreatureQuestInvolvedRelationMap()->insert({ TURNIN_NPC_ENTRY, ITEM_TURNIN_QUEST_ID });
+    sObjectMgr->GetCreatureQuestInvolvedRelationMap()->insert({ TURNIN_NPC_ENTRY, LOGGED_ITEM_QUEST_ID });
+
+    TestPlayer* player = MakePlayer(9224, "RewardCancel", 60);
+    GiveTurnInItems(player, 2);
+
+    RequestReward(player, npc->GetGUID(), ITEM_TURNIN_QUEST_ID);
+    std::vector<WorldPacket> offers = SentTo(player, SMSG_QUESTGIVER_OFFER_REWARD);
+    ASSERT_EQ(offers.size(), 1u);
+    EXPECT_EQ(ReadOfferRewardAutoLaunched(offers[0]), 0u);
+
+    QuestStatusData status;
+    status.Status = QUEST_STATUS_COMPLETE;
+    player->getQuestStatusMap()[LOGGED_ITEM_QUEST_ID] = status;
+    player->SetQuestSlot(0, LOGGED_ITEM_QUEST_ID);
+
+    RequestReward(player, npc->GetGUID(), LOGGED_ITEM_QUEST_ID);
+    offers = SentTo(player, SMSG_QUESTGIVER_OFFER_REWARD);
+    ASSERT_EQ(offers.size(), 2u);
+    EXPECT_EQ(ReadOfferRewardAutoLaunched(offers[1]), 0u);
+}
+
+TEST_F(QuestFrameFollowUpTest, AutoAcceptInstantQuestOpensOfferReward)
+{
+    TestCreature* npc = MakeNpc(9211, TURNIN_NPC_ENTRY);
+    sObjectMgr->GetCreatureQuestRelationMap()->insert({ TURNIN_NPC_ENTRY, AUTO_ACCEPT_INSTANT_QUEST_ID });
+    sObjectMgr->GetCreatureQuestInvolvedRelationMap()->insert({ TURNIN_NPC_ENTRY, AUTO_ACCEPT_INSTANT_QUEST_ID });
+
+    TestPlayer* queryPlayer = MakePlayer(9225, "AutoInstantQuery", 10);
+    QueryQuest(queryPlayer, npc->GetGUID(), AUTO_ACCEPT_INSTANT_QUEST_ID);
+    EXPECT_EQ(queryPlayer->GetQuestStatus(AUTO_ACCEPT_INSTANT_QUEST_ID), QUEST_STATUS_COMPLETE);
+    EXPECT_TRUE(SentTo(queryPlayer, SMSG_QUESTGIVER_REQUEST_ITEMS).empty());
+    std::vector<WorldPacket> offers = SentTo(queryPlayer, SMSG_QUESTGIVER_OFFER_REWARD);
+    ASSERT_EQ(offers.size(), 1u);
+    EXPECT_EQ(ReadOfferRewardAutoLaunched(offers[0]), 0u);
+
+    TestPlayer* helloPlayer = MakePlayer(9226, "AutoInstantHello", 10);
+    helloPlayer->PrepareQuestMenu(npc->GetGUID());
+    helloPlayer->SendPreparedQuest(npc->GetGUID());
+    EXPECT_EQ(helloPlayer->GetQuestStatus(AUTO_ACCEPT_INSTANT_QUEST_ID), QUEST_STATUS_COMPLETE);
+    EXPECT_TRUE(SentTo(helloPlayer, SMSG_QUESTGIVER_REQUEST_ITEMS).empty());
+    offers = SentTo(helloPlayer, SMSG_QUESTGIVER_OFFER_REWARD);
+    ASSERT_EQ(offers.size(), 1u);
+    EXPECT_EQ(ReadOfferRewardAutoLaunched(offers[0]), 1u);
+
+    // The same quest again, now completed in the log and clicked in the quest list
+    CompleteQuest(helloPlayer, npc->GetGUID(), AUTO_ACCEPT_INSTANT_QUEST_ID);
+    offers = SentTo(helloPlayer, SMSG_QUESTGIVER_OFFER_REWARD);
+    ASSERT_EQ(offers.size(), 2u);
+    EXPECT_EQ(ReadOfferRewardAutoLaunched(offers[1]), 0u);
 }

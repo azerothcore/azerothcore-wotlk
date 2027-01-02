@@ -35,6 +35,7 @@ class Group;
 class LFGDungeonCooldownTest;
 class LFGProposalAndRewardTest;
 class LFGRaidBrowserAndLevelsTest;
+class LFGTeleportTest;
 class Player;
 class Quest;
 class WorldLocation;
@@ -361,6 +362,9 @@ namespace lfg
     // Shown XP of a dungeon reward: none for a player who gets money instead or is at the level cap of the account
     uint32 GetDungeonRewardXP(Player* player, Quest const* quest);
 
+    // True when this group uses party LFG updates; a lone player left in a non-raid group uses player updates
+    [[nodiscard]] bool UsesPartyLfgUpdate(Group const* group);
+
     // Reward info
     struct LfgReward
     {
@@ -453,6 +457,7 @@ namespace lfg
         friend class ::LFGDungeonCooldownTest;
         friend class ::LFGProposalAndRewardTest;
         friend class ::LFGRaidBrowserAndLevelsTest;
+        friend class ::LFGTeleportTest;
 
     private:
         LFGMgr();

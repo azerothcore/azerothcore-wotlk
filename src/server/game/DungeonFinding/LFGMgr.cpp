@@ -50,6 +50,7 @@
 #include <algorithm>
 #include <map>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -101,6 +102,28 @@ namespace lfg
 
             return 0;
         }
+
+        void SendLfgGroupUpdate(ObjectGuid guid, LfgUpdateData const& data)
+        {
+            Player* player = ObjectAccessor::FindConnectedPlayer(guid);
+            if (!player)
+                return;
+
+            // An update without dungeons ends the status. The group size may have changed since it began: end both.
+            bool const clears = data.dungeons.empty();
+            Group const* group = player->GetGroup();
+            bool const party = !group || UsesPartyLfgUpdate(group);
+            if (clears || party)
+                player->GetSession()->SendLfgUpdateParty(data);
+
+            if (clears || !party)
+                player->GetSession()->SendLfgUpdatePlayer(data);
+        }
+    }
+
+    bool UsesPartyLfgUpdate(Group const* group)
+    {
+        return group && (group->isRaidGroup() || group->GetMembersCount() > 1);
     }
 
     uint32 GetDungeonRewardXP(Player* player, Quest const* quest)
@@ -528,7 +551,9 @@ namespace lfg
                         if (ObjectGuid gguid = GetGroup(guid))
                         {
                             SetState(gguid, LFG_STATE_PROPOSAL);
-                            SendLfgUpdateParty(guid, LfgUpdateData(LFG_UPDATETYPE_PROPOSAL_BEGIN, GetSelectedDungeons(guid), GetComment(guid)));
+                            SendLfgGroupUpdate(guid,
+                                LfgUpdateData(LFG_UPDATETYPE_PROPOSAL_BEGIN, GetSelectedDungeons(guid),
+                                    GetComment(guid)));
                         }
                         else
                             SendLfgUpdatePlayer(guid, LfgUpdateData(LFG_UPDATETYPE_PROPOSAL_BEGIN, GetSelectedDungeons(guid), GetComment(guid)));
@@ -965,12 +990,17 @@ namespace lfg
             SetState(gguid, LFG_STATE_ROLECHECK);
             // Send update to player
             LfgUpdateData updateData = LfgUpdateData(LFG_UPDATETYPE_JOIN_QUEUE, dungeons, lfgComment);
+            bool partyUpdate = UsesPartyLfgUpdate(grp);
             for (GroupReference* itr = grp->GetFirstMember(); itr != nullptr; itr = itr->next())
             {
                 if (Player* plrg = itr->GetSource())
                 {
                     ObjectGuid pguid = plrg->GetGUID();
-                    plrg->GetSession()->SendLfgUpdateParty(updateData);
+                    if (partyUpdate)
+                        plrg->GetSession()->SendLfgUpdateParty(updateData);
+                    else
+                        plrg->GetSession()->SendLfgUpdatePlayer(updateData);
+
                     SetState(pguid, LFG_STATE_ROLECHECK);
                     if (!isContinue)
                         SetSelectedDungeons(pguid, dungeons);
@@ -1040,7 +1070,7 @@ namespace lfg
                     for (LfgGuidSet::const_iterator it = players.begin(); it != players.end(); ++it)
                     {
                         SetState(*it, newState);
-                        SendLfgUpdateParty(*it, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
+                        SendLfgGroupUpdate(*it, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
                     }
                 }
                 else
@@ -1135,7 +1165,7 @@ namespace lfg
         LfgJoinResultData joinData;
         p->GetSession()->SendLfgJoinResult(joinData);
         LfgUpdateData updateData = LfgUpdateData(LFG_UPDATETYPE_JOIN_RAIDBROWSER, dungeons, comment);
-        if (p->GetGroup())
+        if (UsesPartyLfgUpdate(p->GetGroup()))
             p->GetSession()->SendLfgUpdateParty(updateData);
         else
             p->GetSession()->SendLfgUpdatePlayer(updateData);
@@ -1594,7 +1624,7 @@ namespace lfg
                 for (LfgGuidSet::const_iterator it = players.begin(); it != players.end(); ++it)
                 {
                     SetState(*it, newState);
-                    SendLfgUpdateParty(*it, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
+                    SendLfgGroupUpdate(*it, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
                 }
             }
         }
@@ -1624,7 +1654,7 @@ namespace lfg
                 if (guid == roleCheck.leader)
                     SendLfgJoinResult(guid, LfgJoinResultData(LFG_JOIN_FAILED, LFG_ROLECHECK_MISSING_ROLE));
 
-                SendLfgUpdateParty(guid, LfgUpdateData(LFG_UPDATETYPE_ROLECHECK_FAILED));
+                SendLfgGroupUpdate(guid, LfgUpdateData(LFG_UPDATETYPE_ROLECHECK_FAILED));
             }
 
             RestoreState(itRoleCheck->first, "Remove Obsolete RoleCheck");
@@ -1731,12 +1761,14 @@ namespace lfg
                 case LFG_ROLECHECK_FINISHED:
                     SetState(pguid, LFG_STATE_QUEUED);
                     SetRoles(pguid, it->second);
-                    SendLfgUpdateParty(pguid, LfgUpdateData(LFG_UPDATETYPE_ADDED_TO_QUEUE, dungeons, GetComment(pguid)));
+                    SendLfgGroupUpdate(pguid,
+                        LfgUpdateData(LFG_UPDATETYPE_ADDED_TO_QUEUE, dungeons, GetComment(pguid)));
                     break;
                 default:
                     if (roleCheck.leader == pguid)
                         SendLfgJoinResult(pguid, joinData);
-                    SendLfgUpdateParty(pguid, LfgUpdateData(LFG_UPDATETYPE_ROLECHECK_FAILED));
+
+                    SendLfgGroupUpdate(pguid, LfgUpdateData(LFG_UPDATETYPE_ROLECHECK_FAILED));
                     RestoreState(pguid, "Rolecheck Failed");
                     break;
             }
@@ -2183,7 +2215,7 @@ namespace lfg
             if (gguid)
             {
                 waitTime = int32(joinTime - queue.GetJoinTime(gguid));
-                SendLfgUpdateParty(pguid, updateData);
+                SendLfgGroupUpdate(pguid, updateData);
             }
             else
             {
@@ -2301,7 +2333,7 @@ namespace lfg
                 if (gguid != guid)
                 {
                     RestoreState(it->second.group, "Proposal Fail (someone in group didn't accepted)");
-                    SendLfgUpdateParty(guid, updateData);
+                    SendLfgGroupUpdate(guid, updateData);
                 }
                 else
                     SendLfgUpdatePlayer(guid, updateData);
@@ -2313,7 +2345,8 @@ namespace lfg
                 if (gguid != guid)
                 {
                     SetState(gguid, LFG_STATE_QUEUED);
-                    SendLfgUpdateParty(guid, LfgUpdateData(LFG_UPDATETYPE_ADDED_TO_QUEUE, GetSelectedDungeons(guid), GetComment(guid)));
+                    SendLfgGroupUpdate(guid,
+                        LfgUpdateData(LFG_UPDATETYPE_ADDED_TO_QUEUE, GetSelectedDungeons(guid), GetComment(guid)));
                 }
                 else
                     SendLfgUpdatePlayer(guid, LfgUpdateData(LFG_UPDATETYPE_ADDED_TO_QUEUE, GetSelectedDungeons(guid), GetComment(guid)));
@@ -2482,7 +2515,7 @@ namespace lfg
         {
             error = LFG_TELEPORTERROR_PLAYER_DEAD;
         }
-        else if (player->IsFalling() || player->HasUnitState(UNIT_STATE_JUMPING))
+        else if (player->Unit::IsFalling() || player->IsOnParabolicSpline() || player->HasUnitState(UNIT_STATE_JUMPING))
         {
             error = LFG_TELEPORTERROR_FALLING;
         }
@@ -2927,7 +2960,7 @@ namespace lfg
             if (state != LFG_STATE_PROPOSAL)
             {
                 SetState(*iterator, LFG_STATE_NONE);
-                SendLfgUpdateParty(objectGuid, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
+                SendLfgGroupUpdate(objectGuid, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
             }
         }
         GroupsStore.erase(it);
@@ -3137,8 +3170,42 @@ namespace lfg
 
     LfgUpdateData LFGMgr::GetLfgStatus(ObjectGuid guid)
     {
-        LfgPlayerData& playerData = PlayersStore[guid];
-        return LfgUpdateData(LFG_UPDATETYPE_UPDATE_STATUS, playerData.GetState(), playerData.GetSelectedDungeons());
+        LfgPlayerData const& playerData = PlayersStore[guid];
+        LfgState state = playerData.GetState();
+        switch (state)
+        {
+            case LFG_STATE_ROLECHECK:
+            case LFG_STATE_QUEUED:
+            case LFG_STATE_PROPOSAL:
+                return LfgUpdateData(LFG_UPDATETYPE_UPDATE_STATUS, state, playerData.GetSelectedDungeons(),
+                    playerData.GetComment());
+            case LFG_STATE_RAIDBROWSER:
+            {
+                LfgDungeonSet dungeons;
+                std::string comment;
+                bool hasComment = false;
+                for (uint8 team = 0; team < 2; ++team)
+                {
+                    for (auto const& [dungeonId, entries] : RaidBrowserStore[team])
+                    {
+                        auto itr = entries.find(guid);
+                        if (itr == entries.end())
+                            continue;
+
+                        dungeons.insert(dungeonId);
+                        if (!hasComment)
+                        {
+                            comment = itr->second.comment;
+                            hasComment = true;
+                        }
+                    }
+                }
+
+                return LfgUpdateData(LFG_UPDATETYPE_UPDATE_STATUS, state, std::move(dungeons), std::move(comment));
+            }
+            default:
+                return LfgUpdateData(LFG_UPDATETYPE_UPDATE_STATUS, state, LfgDungeonSet());
+        }
     }
 
     bool LFGMgr::IsSeasonActive(uint32 dungeonId)

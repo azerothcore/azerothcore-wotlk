@@ -2044,12 +2044,17 @@ void Player::UpdateForQuestWorldObjects()
                     ConditionList const& conds = sConditionMgr->GetConditionsForSpellClickEvent(obj->GetEntry(), _itr->second.spellId);
                     bool buildUpdateBlock = false;
                     for (ConditionList::const_iterator jtr = conds.begin(); jtr != conds.end() && !buildUpdateBlock; ++jtr)
-                        if ((*jtr)->ConditionType == CONDITION_QUESTREWARDED || (*jtr)->ConditionType == CONDITION_QUESTTAKEN)
+                        if ((*jtr)->ConditionType == CONDITION_QUESTREWARDED ||
+                            (*jtr)->ConditionType == CONDITION_QUESTTAKEN ||
+                            (*jtr)->ConditionType == CONDITION_QUEST_COMPLETE ||
+                            (*jtr)->ConditionType == CONDITION_QUEST_NONE ||
+                            (*jtr)->ConditionType == CONDITION_ITEM)
                             buildUpdateBlock = true;
 
                     if (buildUpdateBlock)
                     {
                         obj->BuildValuesUpdateBlockForPlayer(&udata, this);
+                        obj->InvalidateValuesUpdateCache();
                         break;
                     }
                 }

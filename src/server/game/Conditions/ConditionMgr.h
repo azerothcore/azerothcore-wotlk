@@ -253,6 +253,7 @@ typedef std::unordered_map<uint32, ConditionList> ConditionReferenceContainer;//
 class ConditionMgr
 {
     friend class ItemWorldObjectUpdateTest;
+    friend class QuestDialogStatusTest;
 private:
     ConditionMgr();
     ~ConditionMgr();
