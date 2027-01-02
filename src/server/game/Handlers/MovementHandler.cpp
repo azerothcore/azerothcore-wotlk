@@ -29,6 +29,7 @@
 #include "MapMgr.h"
 #include "MathUtil.h"
 #include "MoveSpline.h"
+#include "Object.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -471,6 +472,20 @@ void WorldSession::CompleteNearTeleport()
     // pussywizard: client forgets about losing control, resend it
     if (plMover->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED) || plMover->IsCharmed()) // only in such cases SetClientControl(self, false) is sent
         plMover->SetClientControl(plMover, false, true);
+    else if (Unit* mover = plMover->m_mover; mover && mover != plMover && !plMover->GetVehicle() &&
+             mover->IsAlive() && !mover->IsDuringRemoveFromWorld() && mover->IsInMap(plMover))
+    {
+        // The client gives the control back to the player when it confirms the teleport, resend it.
+        // Vehicles do that on their own when the player is seated again.
+        if (!mover->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED))
+            plMover->SetClientControl(mover, true, true);
+        else
+        {
+            // A fleeing or confused unit can not be steered, but the player must not move either
+            plMover->SetClientControl(plMover, false, true);
+            plMover->SetClientControl(plMover, true, true);
+        }
+    }
 }
 
 void WorldSession::HandleMovementOpcodes(WorldPacket& recvData)
