@@ -127,6 +127,17 @@ enum ArchmageLandalockImages
     NPC_LORD_MARROWGAR_IMAGE            = 37864
 };
 
+enum ArchmageLandalockSpells
+{
+    // Channeled by the image on the Northrend Daily Dungeon Image Bunny (set by conditions)
+    SPELL_NORTHREND_HEROIC_IMAGE_CHANNEL = 60316
+};
+
+// Sniffed spawns: the images use one of three positions
+Position const LandalockImagePos       = { 5703.0747f, 583.9792f, 654.91754f, 3.9095376f };
+Position const LandalockNaxxImagePos   = { 5703.077f, 583.9757f, 654.9343f, 3.9095376f };
+Position const LandalockDragonImagePos = { 5703.077f, 583.9757f, 656.9372f, 3.9269907f };
+
 class npc_archmage_landalock : public CreatureScript
 {
 public:
@@ -178,17 +189,63 @@ public:
             }
         }
 
+        Position const& GetImagePosition(uint32 imageEntry)
+        {
+            switch (imageEntry)
+            {
+                case NPC_ANUBREKHAN_IMAGE:
+                case NPC_NOTH_THE_PLAGUEBINGER_IMAGE:
+                case NPC_INSTRUCTOR_RAZUVIOUS_IMAGE:
+                case NPC_PATCHWERK_IMAGE:
+                    return LandalockNaxxImagePos;
+                case NPC_SARTHARION_IMAGE:
+                case NPC_MALYGOS_IMAGE:
+                case NPC_RAZORSCALE_IMAGE:
+                    return LandalockDragonImagePos;
+                default:
+                    return LandalockImagePos;
+            }
+        }
+
         void JustSummoned(Creature* image) override
         {
-            // xinef: screams like a baby
-            if (image->GetEntry() != NPC_ANUBREKHAN_IMAGE)
-                image->SetUnitMovementFlags(MOVEMENTFLAG_RIGHT);
             _summonGUID = image->GetGUID();
+            StartImageChannel(image);
+        }
+
+        // The image channels on the bunny and keeps it as its target, so it turns to face the bunny
+        // as it flies its loop. A channel starts on the caster's next update, so its target
+        // is only known from then on: UpdateAI sets the target once it is.
+        void StartImageChannel(Creature* image)
+        {
+            if (!image->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+                image->CastSpell(image, SPELL_NORTHREND_HEROIC_IMAGE_CHANNEL, false);
+
+            _imageNeedsTarget = true;
+        }
+
+        // Returns false while the channel is still starting
+        bool UpdateImageTarget(Creature* image)
+        {
+            ObjectGuid const bunnyGUID = image->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT);
+            if (!bunnyGUID)
+                return !image->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+
+            if (image->GetTarget() != bunnyGUID)
+                image->SetTarget(bunnyGUID);
+
+            return true;
         }
 
         void UpdateAI(uint32 diff) override
         {
             ScriptedAI::UpdateAI(diff);
+
+            if (_imageNeedsTarget)
+            {
+                Creature* image = ObjectAccessor::GetCreature(*me, _summonGUID);
+                _imageNeedsTarget = image && !UpdateImageTarget(image);
+            }
 
             _switchImageTimer += diff;
             if (_switchImageTimer > MINUTE * IN_MILLISECONDS)
@@ -203,22 +260,23 @@ public:
                         continue;
 
                     uint32 newEntry = GetImageEntry(questId);
+                    Creature* image = ObjectAccessor::GetCreature(*me, _summonGUID);
                     if (_summonGUID.GetEntry() != newEntry)
                     {
-                        if (Creature* image = ObjectAccessor::GetCreature(*me, _summonGUID))
+                        if (image)
                             image->DespawnOrUnsummon();
 
-                        float z = 653.622f;
-                        if (newEntry == NPC_MALYGOS_IMAGE || newEntry == NPC_RAZORSCALE_IMAGE || newEntry == NPC_SARTHARION_IMAGE)
-                            z += 3.0f;
-                        me->SummonCreature(newEntry, 5703.077f, 583.9757f, z, 3.926991f);
+                        me->SummonCreature(newEntry, GetImagePosition(newEntry));
                     }
+                    else if (image)
+                        StartImageChannel(image);
                 }
             }
         }
     private:
         uint32 _switchImageTimer;
         ObjectGuid _summonGUID;
+        bool _imageNeedsTarget = false;
     };
 };
 
