@@ -8523,6 +8523,8 @@ void Unit::SetGroupPetUpdateFlag(uint32 flag) const
 
     if (IsPet() && static_cast<Pet const*>(this)->isControlled())
         setFlag(static_cast<Pet const*>(this)->GetOwner());
+    else if (!IsPet() && IsControllableGuardian() && GetOwnerGUID().IsPlayer())
+        setFlag(ObjectAccessor::GetPlayer(*this, GetOwnerGUID()));
 }
 
 void Unit::SetPvP(bool state)
@@ -8620,10 +8622,11 @@ void Unit::SetMinion(Minion* minion, bool apply)
                     player->ResendGroupPet();
         }
 
-        if (minion->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
-        {
-            AddGuidValue(UNIT_FIELD_SUMMON, minion->GetGUID());
-        }
+        if (minion->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN)
+            && AddGuidValue(UNIT_FIELD_SUMMON, minion->GetGUID()))
+            if (Player* player = ToPlayer())
+                if (!minion->IsPet() && !GetCharmGUID())
+                    player->ResendGroupPet();
 
         if (minion->m_Properties && minion->m_Properties->Slot == SUMMON_SLOT_MINIPET)
             SetCritterGUID(minion->GetGUID());
@@ -8750,6 +8753,10 @@ void Unit::SetMinion(Minion* minion, bool apply)
                     ToPlayer()->SendDirectMessage(WorldPackets::Pet::PetGUIDs().Write());
                     ToPlayer()->SendRemoveControlBar();
                 }
+
+                if (Player* player = ToPlayer())
+                    if (!minion->IsPet() && !GetCharmGUID())
+                        player->ResendGroupPet();
             }
             else if (IsPlayer() && !GetCharmGUID() && minion->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
             {

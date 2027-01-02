@@ -9455,7 +9455,15 @@ Unit* Player::GetGroupPet() const
     if (Unit* charm = GetCharm())
         return charm;
 
-    return GetPet();
+    if (Pet* pet = GetPet())
+        return pet;
+
+    if (ObjectGuid summonGuid = GetMinionGUID())
+        if (Creature* summon = ObjectAccessor::GetCreatureOrPetOrVehicle(*this, summonGuid))
+            if (summon->IsControllableGuardian())
+                return summon;
+
+    return nullptr;
 }
 
 void Player::ResendGroupPet()
@@ -11879,7 +11887,16 @@ void Player::SetGroup(Group* group, int8 subgroup)
         m_group.setSubGroup((uint8)subgroup);
     }
 
+    UpdateGroupLeaderFlag();
     UpdateGroupVisibility();
+}
+
+void Player::UpdateGroupLeaderFlag()
+{
+    if (Group const* group = GetGroup(); group && group->IsLeader(GetGUID()))
+        SetPlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
+    else
+        RemovePlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
 }
 
 void Player::UpdateGroupVisibility()
@@ -13729,6 +13746,7 @@ void Player::SetBattlegroundOrBattlefieldRaid(Group* group, int8 subgroup)
     m_group.link(group, this);
     m_group.setSubGroup((uint8)subgroup);
 
+    UpdateGroupLeaderFlag();
     UpdateGroupVisibility();
 }
 
@@ -13744,6 +13762,7 @@ void Player::RemoveFromBattlegroundOrBattlefieldRaid()
     }
     SetOriginalGroup(nullptr);
 
+    UpdateGroupLeaderFlag();
     UpdateGroupVisibility();
 }
 
