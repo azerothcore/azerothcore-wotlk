@@ -1069,7 +1069,11 @@ enum AcoreStrings : uint32
     LANG_CHATFILTER_SAY                 = 5145,
     LANG_CHATFILTER_YELL                = 5146,
 
-    // Room for more strings    5147-6603
+    // Player settings
+    LANG_CMD_SETTINGS_ANNOUNCER_IS_ON   = 5147,
+    LANG_CMD_SETTINGS_ANNOUNCER_IS_OFF  = 5148,
+
+    // Room for more strings    5149-6603
 
     // Level requirement notifications
     LANG_SAY_REQ                        = 6604,
