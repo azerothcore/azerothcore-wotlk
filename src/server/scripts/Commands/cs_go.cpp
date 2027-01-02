@@ -17,19 +17,25 @@
 
 #include "Chat.h"
 #include "CommandScript.h"
-#include "DatabaseEnv.h"
+#include "CreatureData.h"
 #include "GameGraveyard.h"
 #include "Language.h"
 #include "MapMgr.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "PlayerMovementMgr.h"
 #include "RBAC.h"
 #include "TicketMgr.h"
 #include "Transport.h"
-
-#include "boost/algorithm/string.hpp"
+#include "Util.h"
+#include <algorithm>
+#include <boost/algorithm/string.hpp>
 #include <regex>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
 
 using namespace Acore::ChatCommands;
 
@@ -218,27 +224,41 @@ public:
 
     static bool HandleGoCreatureNameCommand(ChatHandler* handler, Tail name)
     {
-        if (!name.data())
+        if (name.empty())
             return false;
 
-        // Make sure we don't pass double quotes into the SQL query. Otherwise it causes a MySQL error
-        std::string str = name.data(); // Making subtractions to the last character does not with in string_view
-        WorldDatabase.EscapeString(str);
-
-        QueryResult result = WorldDatabase.Query("SELECT entry FROM creature_template WHERE name = '{}' LIMIT 1", str);
-        if (!result)
+        // Several templates can share a name, so search the spawns: a template without one is never picked
+        CreatureData const* spawnpoint = nullptr;
+        ObjectGuid::LowType lowestSpawnId = 0;
+        bool multiple = false;
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
         {
-            handler->SendErrorMessage(LANG_COMMAND_GOCREATNOTFOUND);
-            return false;
+            CreatureTemplate const* creatureTemplate = sObjectMgr->GetCreatureTemplate(data.id);
+            if (!creatureTemplate)
+                continue;
+
+            // Ignore trailing spaces, since the command parser strips them from the input
+            std::string_view templateName = creatureTemplate->Name;
+            templateName = templateName.substr(0, templateName.find_last_not_of(' ') + 1);
+            if (!StringEqualI(templateName, name))
+                continue;
+
+            multiple = spawnpoint != nullptr;
+            if (!spawnpoint || spawnId < lowestSpawnId)
+            {
+                spawnpoint = &data;
+                lowestSpawnId = spawnId;
+            }
         }
 
-        uint32 entry = result->Fetch()[0].Get<uint32>();
-        CreatureData const* spawnpoint = GetCreatureData(handler, entry);
         if (!spawnpoint)
         {
             handler->SendErrorMessage(LANG_COMMAND_GOCREATNOTFOUND);
             return false;
         }
+
+        if (multiple)
+            handler->SendSysMessage(LANG_COMMAND_GOCREATMULTIPLE);
 
         return DoTeleport(handler, { spawnpoint->posX, spawnpoint->posY, spawnpoint->posZ }, spawnpoint->mapid);
     }
