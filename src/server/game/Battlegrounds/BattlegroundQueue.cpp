@@ -316,13 +316,14 @@ void BattlegroundQueue::RemovePlayer(ObjectGuid guid, bool decreaseInvitedCount)
         {
             bg->DecreaseInvitedCount(groupInfo->teamId);
 
-            // re-enqueue BG if free slots reopened due to invite expiration
-            if (bg->HasFreeSlots())
-                bg->AddToBGFreeSlotQueue();
-
-            // even without free slots: waiters this BG was holding got no update when it started or ended
-            if (bg->isBattleground() || bg->HasFreeSlots())
+            // Arenas never backfill declined slots from the queue.
+            if (bg->isBattleground())
             {
+                // re-enqueue BG if free slots reopened due to invite expiration
+                if (bg->HasFreeSlots())
+                    bg->AddToBGFreeSlotQueue();
+
+                // even without free slots: waiters this BG was holding got no update when it started or ended
                 BattlegroundQueueTypeId queueTypeId =
                     BattlegroundMgr::BGQueueTypeId(bg->GetBgTypeID(), bg->GetArenaType());
 

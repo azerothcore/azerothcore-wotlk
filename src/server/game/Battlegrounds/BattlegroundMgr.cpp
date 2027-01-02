@@ -325,10 +325,13 @@ Battleground* BattlegroundMgr::GetBattleground(uint32 instanceId, BattlegroundTy
         return nullptr;
     };
 
-    if (bgTypeId == BATTLEGROUND_TYPE_NONE)
+    if (bgTypeId == BATTLEGROUND_TYPE_NONE || bgTypeId == BATTLEGROUND_AA)
     {
         for (auto const& [bgType, bgData] : bgDataStore)
         {
+            if (bgTypeId == BATTLEGROUND_AA && !IsArenaType(bgType))
+                continue;
+
             if (auto bg = GetBgWithInstanceID(&bgData))
                 return bg;
         }
