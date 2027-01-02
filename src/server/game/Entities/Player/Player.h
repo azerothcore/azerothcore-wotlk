@@ -47,6 +47,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 struct AreaTrigger;
@@ -3074,8 +3075,7 @@ private:
     bool _resurrectUseTimer = false;
     TimePoint _corpseReclaimAllowedTime = TimePoint::min();
 
-    ObjectGuid _pendingLevelGrantGranter;
-    TimePoint _pendingLevelGrantExpireTime = TimePoint::min();
+    std::unordered_map<ObjectGuid, TimePoint> _pendingLevelGrants;
 
     Optional<float> _farSightDistance = { };
 
