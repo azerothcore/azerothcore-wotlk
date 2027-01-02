@@ -1703,7 +1703,7 @@ public:
     /*** MAILED ITEMS SYSTEM ***/
     /*********************************************************/
 
-    uint8 unReadMails;
+    uint32 unReadMails;
     time_t m_nextMailDelivereTime;
 
     typedef std::unordered_map<ObjectGuid::LowType, Item*> ItemMap;
