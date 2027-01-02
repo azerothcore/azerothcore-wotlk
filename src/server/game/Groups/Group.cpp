@@ -2746,25 +2746,6 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
     {
         case INSTANCE_RESET_ALL:
             {
-                // A member who is offline or on the way into an instance keeps all of them from being reset
-                Optional<InstanceResetFailureReason> memberFailure;
-                for (MemberSlot const& slot : m_memberSlots)
-                {
-                    Player const* member = ObjectAccessor::FindConnectedPlayer(slot.guid);
-                    if (!member)
-                    {
-                        memberFailure = INSTANCE_RESET_FAILED_OFFLINE;
-                        break;
-                    }
-
-                    if (!member->GetMovementMgr().IsBeingTeleportedFar())
-                        continue;
-
-                    MapEntry const* dest = sMapStore.LookupEntry(member->GetMovementMgr().GetTeleportDest().GetMapId());
-                    if (dest && dest->IsDungeon())
-                        memberFailure = INSTANCE_RESET_FAILED_ZONING;
-                }
-
                 std::vector<InstanceSave*> toUnbind;
                 BoundInstancesMap const& m_boundInstances = sInstanceSaveMgr->PlayerGetBoundInstances(leader->GetGUID(), Difficulty(DUNGEON_DIFFICULTY_NORMAL));
                 for (BoundInstancesMap::const_iterator itr = m_boundInstances.begin(); itr != m_boundInstances.end(); ++itr)
@@ -2773,6 +2754,26 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
                     MapEntry const* entry = sMapStore.LookupEntry(itr->first);
                     if (!entry || entry->IsRaid() || !instanceSave->CanReset())
                         continue;
+
+                    // A member who is saved to it and offline, or on the way in, keeps the instance from being reset
+                    Optional<InstanceResetFailureReason> memberFailure;
+                    for (MemberSlot const& slot : m_memberSlots)
+                    {
+                        Player const* member = ObjectAccessor::FindConnectedPlayer(slot.guid);
+                        if (!member)
+                        {
+                            InstancePlayerBind const* bind = sInstanceSaveMgr->PlayerGetBoundInstance(slot.guid,
+                                instanceSave->GetMapId(), instanceSave->GetDifficulty());
+                            if (bind && bind->save == instanceSave)
+                            {
+                                memberFailure = INSTANCE_RESET_FAILED_OFFLINE;
+                                break;
+                            }
+                        }
+                        else if (member->GetMovementMgr().IsBeingTeleportedFar() &&
+                                 member->GetMovementMgr().GetTeleportDest().GetMapId() == instanceSave->GetMapId())
+                            memberFailure = INSTANCE_RESET_FAILED_ZONING;
+                    }
 
                     if (memberFailure)
                     {

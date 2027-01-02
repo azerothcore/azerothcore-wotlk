@@ -42,7 +42,6 @@
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
-#include <algorithm>
 #include <ctime>
 #include <map>
 #include <optional>
@@ -297,6 +296,13 @@ protected:
         return save;
     }
 
+    void BindOfflineMember(ObjectGuid guid, InstanceSave* save)
+    {
+        sInstanceSaveMgr->PlayerCreateBoundInstancesMaps(guid);
+        sInstanceSaveMgr->PlayerBindToInstance(guid, save, false);
+        _createdBinds.emplace_back(guid, save->GetMapId(), save->GetDifficulty());
+    }
+
     static void StartFarTeleportTo(Player* player, uint32 destMapId)
     {
         if (player->IsInWorld())
@@ -380,7 +386,7 @@ TEST_F(InstanceResetTest, GroupResetAllOnHeroicWorksForConvertedGroupBgAndExitin
 }
 
 // cppcheck-suppress syntaxError
-TEST_F(InstanceResetTest, GroupResetFailsPerMapWhenMemberIsOffline)
+TEST_F(InstanceResetTest, GroupResetFailsOnlyForTheInstanceOfAnOfflineMember)
 {
     TestPlayer* leader = CreateOnlinePlayer(97301, "LeaderOfflineTest");
     ObjectGuid const offlineGuid = ObjectGuid::Create<HighGuid::Player>(97302);
@@ -388,34 +394,31 @@ TEST_F(InstanceResetTest, GroupResetFailsPerMapWhenMemberIsOffline)
     TestResetGroup group(97301, leader);
     group.AddOfflineMember(offlineGuid, "OfflineMember");
 
-    ASSERT_NE(CreateAndBindSave(MAP_STORMWIND_STOCKADE, 97301, DUNGEON_DIFFICULTY_NORMAL, { leader }), nullptr);
+    InstanceSave* stockade = CreateAndBindSave(MAP_STORMWIND_STOCKADE, 97301, DUNGEON_DIFFICULTY_NORMAL, { leader });
+    ASSERT_NE(stockade, nullptr);
+    BindOfflineMember(offlineGuid, stockade);
     ASSERT_NE(CreateAndBindSave(MAP_DEADMINES, 97302, DUNGEON_DIFFICULTY_NORMAL, { leader }), nullptr);
     ASSERT_NE(CreateAndBindSave(MAP_NAXXRAMAS, 97303, RAID_DIFFICULTY_10MAN_NORMAL, { leader }), nullptr);
 
     group.ResetInstances(INSTANCE_RESET_ALL, false, leader);
 
-    EXPECT_TRUE(InstanceResetPacketCapture::SuccessMaps[leader->GetSession()].empty());
     EXPECT_NE(sInstanceSaveMgr->PlayerGetBoundInstance(
         leader->GetGUID(), MAP_STORMWIND_STOCKADE, DUNGEON_DIFFICULTY_NORMAL), nullptr);
-    EXPECT_NE(sInstanceSaveMgr->PlayerGetBoundInstance(
+    EXPECT_EQ(sInstanceSaveMgr->PlayerGetBoundInstance(
         leader->GetGUID(), MAP_DEADMINES, DUNGEON_DIFFICULTY_NORMAL), nullptr);
 
     auto const& failed = InstanceResetPacketCapture::FailedRecords[leader->GetSession()];
-    ASSERT_EQ(failed.size(), 2u);
+    ASSERT_EQ(failed.size(), 1u);
+    EXPECT_EQ(failed[0].Reason, uint32(INSTANCE_RESET_FAILED_OFFLINE));
+    EXPECT_EQ(failed[0].MapId, uint32(MAP_STORMWIND_STOCKADE));
 
-    std::vector<uint32> failedMaps;
-    for (ResetFailedRecord const& record : failed)
-    {
-        EXPECT_EQ(record.Reason, uint32(INSTANCE_RESET_FAILED_OFFLINE));
-        failedMaps.push_back(record.MapId);
-    }
-
-    std::sort(failedMaps.begin(), failedMaps.end());
-    EXPECT_EQ(failedMaps, (std::vector<uint32>{ MAP_STORMWIND_STOCKADE, MAP_DEADMINES }));
+    auto const& resets = InstanceResetPacketCapture::SuccessMaps[leader->GetSession()];
+    ASSERT_EQ(resets.size(), 1u);
+    EXPECT_EQ(resets[0], uint32(MAP_DEADMINES));
 }
 
 // cppcheck-suppress syntaxError
-TEST_F(InstanceResetTest, GroupResetFailsWhenMemberIsZoningIntoInstanceAndAllowsOpenWorldExit)
+TEST_F(InstanceResetTest, GroupResetFailsWhenMemberIsZoningIntoThatInstance)
 {
     TestPlayer* leader = CreateOnlinePlayer(97401, "LeaderZoningTest");
     TestPlayer* zoningMember = CreateOnlinePlayer(97402, "ZoningMember");
@@ -425,8 +428,10 @@ TEST_F(InstanceResetTest, GroupResetFailsWhenMemberIsZoningIntoInstanceAndAllows
     group.AddOnlineMember(zoningMember);
     group.AddOfflineMember(offlineGuid, "OfflineMember");
 
-    ASSERT_NE(CreateAndBindSave(MAP_STORMWIND_STOCKADE, 97401, DUNGEON_DIFFICULTY_NORMAL,
-        { leader, zoningMember }), nullptr);
+    InstanceSave* stockade = CreateAndBindSave(MAP_STORMWIND_STOCKADE, 97401, DUNGEON_DIFFICULTY_NORMAL,
+        { leader, zoningMember });
+    ASSERT_NE(stockade, nullptr);
+    BindOfflineMember(offlineGuid, stockade);
 
     StartFarTeleportTo(zoningMember, MAP_STORMWIND_STOCKADE);
 
@@ -451,8 +456,8 @@ TEST_F(InstanceResetTest, GroupResetFailsWhenMemberIsZoningIntoInstanceAndAllows
     EXPECT_EQ(zoningOnly[0].Reason, uint32(INSTANCE_RESET_FAILED_ZONING));
     EXPECT_EQ(zoningOnly[0].MapId, uint32(MAP_STORMWIND_STOCKADE));
 
-    // Teleporting out to the open world instead does not block the reset.
-    StartFarTeleportTo(zoningMember, MAP_EASTERN_KINGDOMS);
+    // A teleport into another dungeon does not block the reset.
+    StartFarTeleportTo(zoningMember, MAP_DEADMINES);
     InstanceResetPacketCapture::Clear();
     group.ResetInstances(INSTANCE_RESET_ALL, false, leader);
 
