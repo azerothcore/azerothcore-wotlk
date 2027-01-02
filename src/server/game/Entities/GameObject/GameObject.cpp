@@ -2601,9 +2601,17 @@ void GameObject::SetWorldRotation(G3D::Quat const& rot)
     // fall back to computing rotation from orientation to avoid NaN from unitize()
     if (G3D::fuzzyEq(rotation.magnitude(), 0.0f))
         rotation = G3D::Quat::fromAxisAngleRotation(G3D::Vector3::unitZ(), GetOrientation());
+
     rotation.unitize();
     WorldRotation = rotation;
     UpdatePackedRotation();
+    UpdateModelPosition();
+}
+
+void GameObject::SetObjectScale(float scale)
+{
+    Object::SetObjectScale(scale);
+    UpdateModelPosition();
 }
 
 void GameObject::SetTransportPathRotation(float qx, float qy, float qz, float qw)
@@ -3277,12 +3285,14 @@ void GameObject::UpdateModelPosition()
     if (!m_model)
         return;
 
-    if (GetMap()->ContainsGameObjectModel(*m_model))
+    if (Map* map = FindMap(); map && map->ContainsGameObjectModel(*m_model))
     {
-        GetMap()->RemoveGameObjectModel(*m_model);
+        map->RemoveGameObjectModel(*m_model);
         m_model->UpdatePosition();
-        GetMap()->InsertGameObjectModel(*m_model);
+        map->InsertGameObjectModel(*m_model);
     }
+    else
+        m_model->UpdatePosition();
 }
 
 time_t GameObject::GetRespawnTimeEx() const
@@ -3312,6 +3322,13 @@ public:
     uint32 GetPhaseMask() const override { return (_owner->GetGoState() == GO_STATE_READY || _owner->IsTransport()) ? _owner->GetPhaseMask() : 0; }
     G3D::Vector3 GetPosition() const override { return G3D::Vector3(_owner->GetPositionX(), _owner->GetPositionY(), _owner->GetPositionZ()); }
     float GetOrientation() const override { return _owner->GetOrientation(); }
+    G3D::Quat GetRotation() const override
+    {
+        if (_owner->IsTransport() || _owner->GetTransport())
+            return GameObjectModelOwnerBase::GetRotation();
+
+        return _owner->GetWorldRotation();
+    }
     float GetScale() const override { return _owner->GetObjectScale(); }
     void DebugVisualizeCorner(G3D::Vector3 const& corner) const override { const_cast<GameObject*>(_owner)->SummonCreature(1, corner.x, corner.y, corner.z, 0.0f, TEMPSUMMON_TIMED_DESPAWN, 10000); }
 

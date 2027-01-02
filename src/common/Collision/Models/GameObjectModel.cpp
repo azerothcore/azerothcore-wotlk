@@ -25,6 +25,7 @@
 #include "VMapMgr2.h"
 #include "WorldModel.h"
 #include "WorldModelStore.h"
+#include <G3D/Quat.h>
 
 using G3D::Vector3;
 using G3D::Ray;
@@ -42,6 +43,11 @@ struct GameobjectModelData
 
 typedef std::unordered_map<uint32, GameobjectModelData> ModelList;
 ModelList model_list;
+
+G3D::Quat GameObjectModelOwnerBase::GetRotation() const
+{
+    return G3D::Quat::fromAxisAngleRotation(G3D::Vector3::unitZ(), GetOrientation());
+}
 
 void LoadGameObjectModelList(std::string const& dataPath)
 {
@@ -104,6 +110,10 @@ void LoadGameObjectModelList(std::string const& dataPath)
 
 bool GameObjectModel::initialize(std::unique_ptr<GameObjectModelOwnerBase> modelOwner, std::string const& dataPath)
 {
+    float scale = modelOwner->GetScale();
+    if (!(scale > 0.0f))
+        return false;
+
     ModelList::const_iterator it = model_list.find(modelOwner->GetDisplayId());
     if (it == model_list.end())
     {
@@ -129,10 +139,10 @@ bool GameObjectModel::initialize(std::unique_ptr<GameObjectModelOwnerBase> model
     name = it->second.name;
     iPos = modelOwner->GetPosition();
     phasemask = modelOwner->GetPhaseMask();
-    iScale = modelOwner->GetScale();
+    iScale = scale;
     iInvScale = 1.f / iScale;
 
-    G3D::Matrix3 iRotation = G3D::Matrix3::fromEulerAnglesZYX(modelOwner->GetOrientation(), 0, 0);
+    G3D::Matrix3 iRotation = modelOwner->GetRotation().toRotationMatrix();
     iInvRot = iRotation.inverse();
     // transform bounding box:
     mdl_box = AABox(mdl_box.low() * iScale, mdl_box.high() * iScale);
@@ -236,8 +246,7 @@ bool GameObjectModel::GetLiquidLevel(G3D::Vector3 const& point, VMAP::LocationIn
     if (info.hitModel->GetLiquidLevel(pModel, zDist))
     {
         // calculate world height (zDist in model coords):
-        // assume WMO not tilted (wouldn't make much sense anyway)
-        liqHeight = zDist * iScale + iPos.z;
+        liqHeight = (Vector3(pModel.x, pModel.y, zDist) * iInvRot * iScale + iPos).z;
         return true;
     }
     return false;
@@ -266,7 +275,13 @@ bool GameObjectModel::UpdatePosition()
     }
 
     iPos = owner->GetPosition();
-    G3D::Matrix3 iRotation = G3D::Matrix3::fromEulerAnglesZYX(owner->GetOrientation(), 0, 0);
+    if (float scale = owner->GetScale(); scale > 0.0f)
+    {
+        iScale = scale;
+        iInvScale = 1.f / iScale;
+    }
+
+    G3D::Matrix3 iRotation = owner->GetRotation().toRotationMatrix();
     iInvRot = iRotation.inverse();
 
     // transform bounding box:
