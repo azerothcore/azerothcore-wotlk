@@ -18,6 +18,7 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "Define.h"
 #include "Group.h"
 #include "Language.h"
 #include "MailMgr.h"
