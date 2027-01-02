@@ -101,6 +101,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
 #include "TemporarySummon.h"
@@ -10331,11 +10332,26 @@ template AC_GAME_API void Player::ApplySpellMod(uint32 spellId, SpellModOp op, i
 template AC_GAME_API void Player::ApplySpellMod(uint32 spellId, SpellModOp op, uint32& basevalue, Spell* spell, bool temporaryPet);
 template AC_GAME_API void Player::ApplySpellMod(uint32 spellId, SpellModOp op, float& basevalue, Spell* spell, bool temporaryPet);
 
+// The client uses every modifier it gets for the spells of its own class
+bool Player::IsSpellModOfOwnClass(SpellModifier const* mod) const
+{
+    if (!mod)
+        return false;
+
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(mod->spellId);
+    if (!spellInfo || !spellInfo->SpellFamilyName)
+        return true;
+
+    ChrClassesEntry const* classEntry = sChrClassesStore.LookupEntry(getClass());
+    return !classEntry || spellInfo->SpellFamilyName == classEntry->spellfamily;
+}
+
 void Player::AddSpellMod(SpellModifier* mod, bool apply)
 {
     LOG_DEBUG("spells.aura", "Player::AddSpellMod {}", mod->spellId);
     uint16 Opcode = (mod->type == SPELLMOD_FLAT) ? SMSG_SET_FLAT_SPELL_MODIFIER : SMSG_SET_PCT_SPELL_MODIFIER;
 
+    bool const isOwnClass = IsSpellModOfOwnClass(mod);
     int i = 0;
     flag96 _mask = 0;
     for (int eff = 0; eff < 96; ++eff)
@@ -10344,12 +10360,12 @@ void Player::AddSpellMod(SpellModifier* mod, bool apply)
             _mask[i++] = 0;
 
         _mask[i] = uint32(1) << (eff - (32 * i));
-        if (mod->mask & _mask)
+        if (isOwnClass && mod->mask & _mask)
         {
             int32 val = 0;
             for (SpellModContainer::iterator itr = m_spellMods[mod->op].begin(); itr != m_spellMods[mod->op].end(); ++itr)
             {
-                if ((*itr)->type == mod->type && (*itr)->mask & _mask)
+                if ((*itr)->type == mod->type && (*itr)->mask & _mask && IsSpellModOfOwnClass(*itr))
                     val += (*itr)->value;
             }
             val += apply ? mod->value : -(mod->value);
