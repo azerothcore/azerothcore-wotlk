@@ -572,3 +572,53 @@ TEST_F(LFGProposalAndRewardTest, FullPartyWithMultipleRolesPreservesRoleCheckMas
     EXPECT_EQ(healers, 1u);
     EXPECT_EQ(dps, 3u);
 }
+
+// Finishing an LFG dungeon queues an SMSG_GROUP_LIST with finished status (2) for the main-thread update pass
+TEST_F(LFGProposalAndRewardTest, FinishDungeonQueuesGroupListWithFinishedStatus)
+{
+    EnableDungeonFinder();
+
+    Player* p1 = AddPlayer(9421);
+    Player* p2 = AddPlayer(9422);
+    Player* p3 = AddPlayer(9423);
+    LfgTestGroup* grp = AddGroup(9420, { p1, p2, p3 }, true);
+
+    sLFGMgr->SetDungeon(grp->GetGUID(), SPECIFIC_DUNGEON);
+    SetStates(grp->GetGUID(), p1->GetGUID(), lfg::LFG_STATE_DUNGEON);
+    SetStates(grp->GetGUID(), p2->GetGUID(), lfg::LFG_STATE_DUNGEON);
+    SetStates(grp->GetGUID(), p3->GetGUID(), lfg::LFG_STATE_DUNGEON);
+
+    LfgPacketCapture::Sent.clear();
+    sLFGMgr->FinishDungeon(grp->GetGUID(), SPECIFIC_DUNGEON, GetTestMap());
+
+    EXPECT_EQ(sLFGMgr->GetState(grp->GetGUID()), lfg::LFG_STATE_FINISHED_DUNGEON);
+    EXPECT_TRUE(PacketsFor(p1->GetGUID(), SMSG_GROUP_LIST).empty());
+
+    sLFGMgr->Update(0, 2);
+
+    for (Player* member : { p1, p2, p3 })
+    {
+        std::vector<WorldPacket> lists = PacketsFor(member->GetGUID(), SMSG_GROUP_LIST);
+        ASSERT_EQ(lists.size(), 1u);
+
+        WorldPacket pkt = lists[0];
+        pkt.rpos(0);
+        uint8 groupType = 0;
+        uint8 subgroup = 0;
+        uint8 flags = 0;
+        uint8 roles = 0;
+        uint8 lfgStatus = 0;
+        uint32 lfgDungeon = 0;
+        ObjectGuid groupGuid;
+        pkt >> groupType >> subgroup >> flags >> roles >> lfgStatus >> lfgDungeon >> groupGuid;
+
+        EXPECT_EQ(groupType, uint8(GROUPTYPE_LFG));
+        EXPECT_EQ(lfgStatus, uint8(2));
+        EXPECT_EQ(lfgDungeon, SPECIFIC_DUNGEON);
+        EXPECT_EQ(groupGuid, grp->GetGUID());
+    }
+
+    LfgPacketCapture::Sent.clear();
+    sLFGMgr->Update(0, 2);
+    EXPECT_TRUE(PacketsFor(p1->GetGUID(), SMSG_GROUP_LIST).empty());
+}

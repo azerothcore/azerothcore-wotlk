@@ -26,7 +26,10 @@
 #include "LFGPlayerData.h"
 #include "LFGQueue.h"
 #include "Map.h"
+#include "ObjectGuid.h"
+#include <mutex>
 #include <utility>
+#include <vector>
 
 class Group;
 class LFGDungeonCooldownTest;
@@ -701,6 +704,9 @@ namespace lfg
         static constexpr uint32 DUNGEON_COOLDOWN_CLEANUP_INTERVAL = MINUTE * IN_MILLISECONDS;
         LfgDungeonCooldownContainer DungeonCooldownStore;  ///< Stores dungeon cooldowns per player
         uint32 _dungeonCooldownCleanupTimer{0};
+        std::mutex _finishedGroupsLock;
+        std::vector<ObjectGuid> _finishedGroups;
+
         void AddDungeonCooldown(ObjectGuid guid, uint32 dungeonId);
         void CleanupDungeonCooldowns();
         [[nodiscard]] Seconds GetDungeonCooldownDuration() const;
