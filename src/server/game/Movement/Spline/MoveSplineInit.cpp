@@ -16,6 +16,7 @@
  */
 
 #include "MoveSplineInit.h"
+#include "Log.h"
 #include "MoveSpline.h"
 #include "MovementPacketBuilder.h"
 #include "Opcodes.h"
@@ -23,7 +24,6 @@
 #include "Unit.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
-#include "Log.h"
 
 namespace Movement
 {
@@ -131,17 +131,17 @@ namespace Movement
         return move_spline.Duration();
     }
 
-    void MoveSplineInit::Stop()
+    void MoveSplineInit::Stop(bool force /*= false*/)
     {
         MoveSpline& move_spline = *unit->movespline;
 
         // No need to stop if we are not moving
-        if (move_spline.Finalized())
+        if (!force && move_spline.Finalized())
             return;
 
         bool transport = unit->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT) && unit->GetTransGUID();
         Location loc;
-        if (move_spline.onTransport == transport)
+        if (!move_spline.Finalized() && move_spline.onTransport == transport)
             loc = move_spline.ComputePosition();
         else
         {

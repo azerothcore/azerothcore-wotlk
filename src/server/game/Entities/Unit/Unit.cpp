@@ -42,10 +42,12 @@
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
+#include "GridTerrainData.h"
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "LootStore.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "MovementGenerator.h"
 #include "MovementPackets.h"
@@ -13897,7 +13899,7 @@ MovementGeneratorType Unit::GetDefaultMovementType() const
     return IDLE_MOTION_TYPE;
 }
 
-void Unit::StopMoving()
+void Unit::StopMoving(bool force /*= false*/)
 {
     ClearUnitState(UNIT_STATE_MOVING);
 
@@ -13905,15 +13907,15 @@ void Unit::StopMoving()
     if (!IsInWorld())
         return;
 
-    if (movespline->Finalized())
+    if (!force && movespline->Finalized())
         return;
 
     // Update position now since Stop does not start a new movement that can be updated later
-    if (movespline->HasStarted())
+    if (!movespline->Finalized() && movespline->HasStarted())
         UpdateSplinePosition();
 
     Movement::MoveSplineInit init(this);
-    init.Stop();
+    init.Stop(force);
 }
 
 // A client that loses control of a unit stops it without a packet: it clears the moving and turning flags, not the ones
@@ -15850,25 +15852,67 @@ void Unit::RemoveCharmedBy(Unit* charmer)
     CastStop();
     AttackStop();
 
+    bool const stopClientControl = type != CHARM_TYPE_CHARM && !IsPlayer();
+    bool const hasControlledMotion = GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) != NULL_MOTION_TYPE;
+    uint32 const splineId = movespline->GetId();
+
     // xinef: do not break any controlled motion slot
-    if (GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) == NULL_MOTION_TYPE)
+    if (!hasControlledMotion)
     {
-        StopMoving();
+        if (stopClientControl)
+            ClearUnitState(UNIT_STATE_MOVING);
+        else
+            StopMoving();
+
         GetMotionMaster()->MovementExpired();
     }
     // xinef: if we have any controlled movement, clear active and idle only
     else
         GetMotionMaster()->MovementExpiredOnSlot(MOTION_SLOT_ACTIVE, false);
 
+    // Clear player movement flags; keep falling flags until a stop is sent, and forward/backward for an active spline
+    if (stopClientControl)
+    {
+        uint32 flags = MOVEMENTFLAG_MASK_MOVING_OR_TURN & ~(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
+        if (!movespline->Finalized())
+            flags &= ~(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD);
+
+        RemoveUnitMovementFlag(flags);
+    }
+
     GetMotionMaster()->InitDefault();
+
+    // A new server movement replaces the fall
+    if (stopClientControl && movespline->GetId() != splineId)
+        RemoveUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
 
     // xinef: remove stunned flag if owner was mounted
     if (IsCreature() && !HasUnitState(UNIT_STATE_STUNNED))
         RemoveUnitFlag(UNIT_FLAG_STUNNED);
 
+    // Others still see the last movement of the player. Not for a unit in the air: others would see it hang there
+    auto stopClientMovement = [&]()
+    {
+        if (!stopClientControl || hasControlledMotion || !IsAlive() || !IsInWorld() || IsDuringRemoveFromWorld() ||
+            movespline->GetId() != splineId)
+            return;
+
+        float const floorZ = GetMap()->GetHeight(GetPhaseMask(), GetPositionX(), GetPositionY(),
+            GetPositionZ() + Z_OFFSET_FIND_HEIGHT, true, MAX_FALL_DISTANCE);
+        if (IsFlying() || IsInWater() || GetDirectTransport() || floorZ <= INVALID_HEIGHT ||
+            GetPositionZ() - GetHoverHeight() - floorZ < 2.0f)
+        {
+            RemoveUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
+            StopMoving(true);
+        }
+    };
+
     // If charmer still exists
     if (!charmer)
+    {
+        stopClientMovement();
         return;
+    }
 
     ASSERT(type != CHARM_TYPE_POSSESS || charmer->IsPlayer());
     ASSERT(type != CHARM_TYPE_VEHICLE || (IsCreature() && IsVehicle()));
@@ -15896,12 +15940,14 @@ void Unit::RemoveCharmedBy(Unit* charmer)
             case CHARM_TYPE_VEHICLE:
                 playerCharmer->SetClientControl(this, false);
                 playerCharmer->SetClientControl(charmer, true); // verified
+                stopClientMovement();
                 RemoveUnitFlag(UNIT_FLAG_POSSESSED);
                 ClearUnitState(UNIT_STATE_NO_ENVIRONMENT_UPD);
                 break;
             case CHARM_TYPE_POSSESS:
                 playerCharmer->SetClientControl(this, false);
                 playerCharmer->SetClientControl(charmer, true); // verified
+                stopClientMovement();
                 charmer->RemoveUnitFlag(UNIT_FLAG_DISABLE_MOVE);
                 RemoveUnitFlag(UNIT_FLAG_POSSESSED);
                 ClearUnitState(UNIT_STATE_POSSESSED);
