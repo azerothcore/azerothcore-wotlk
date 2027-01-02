@@ -900,44 +900,73 @@ void Channel::Invite(Player const* player, std::string const& newname)
 
 void Channel::SetOwner(ObjectGuid guid, bool exclaim)
 {
-    if (_ownerGUID)
+    PlayerContainer::iterator newItr = guid ? playersStore.find(guid) : playersStore.end();
+    if (guid && newItr == playersStore.end())
+        return;
+
+    Player* newPlayer = newItr != playersStore.end() ? newItr->second.plrPtr : nullptr;
+    bool const announceNew = newPlayer && ShouldAnnouncePlayer(newPlayer);
+
+    if (newItr != playersStore.end() && !newItr->second.IsModerator())
+    {
+        uint8 const oldFlag = newItr->second.flags;
+        newItr->second.SetModerator(true);
+
+        if (exclaim && announceNew)
+        {
+            WorldPacket data;
+            MakeModeChange(&data, guid, oldFlag);
+            SendToAll(&data);
+        }
+    }
+
+    if (_ownerGUID && _ownerGUID != guid)
     {
         // [] will re-add player after it possible removed
         PlayerContainer::iterator p_itr = playersStore.find(_ownerGUID);
         if (p_itr != playersStore.end())
         {
+            uint8 const oldFlag = p_itr->second.flags;
             p_itr->second.SetOwner(false);
-            FlagsNotify(p_itr->second.plrPtr);
+
+            if (Player* oldPlayer = p_itr->second.plrPtr)
+            {
+                if (ShouldAnnouncePlayer(oldPlayer))
+                {
+                    WorldPacket data;
+                    MakeModeChange(&data, _ownerGUID, oldFlag);
+                    SendToAll(&data);
+                }
+
+                FlagsNotify(oldPlayer);
+            }
         }
     }
 
     _ownerGUID = guid;
-    if (_ownerGUID)
+    if (newItr != playersStore.end())
     {
-        PlayerInfo& pinfo = playersStore[_ownerGUID];
-
-        pinfo.SetModerator(true);
-        uint8 oldFlag = pinfo.flags;
-        pinfo.SetOwner(true);
-        FlagsNotify(pinfo.plrPtr);
-
-        Player* player = ObjectAccessor::FindPlayer(_ownerGUID);
-        if (player)
+        if (!newItr->second.IsOwner())
         {
-            if (ShouldAnnouncePlayer(player))
+            uint8 const oldFlag = newItr->second.flags;
+            newItr->second.SetOwner(true);
+
+            if (announceNew)
             {
                 WorldPacket data;
-
                 MakeModeChange(&data, _ownerGUID, oldFlag);
                 SendToAll(&data);
-
-                if (exclaim)
-                {
-                    // MakeOwnerChanged will reset the packet for us
-                    MakeOwnerChanged(&data, _ownerGUID);
-                    SendToAll(&data);
-                }
             }
+
+            if (newPlayer)
+                FlagsNotify(newPlayer);
+        }
+
+        if (exclaim && announceNew)
+        {
+            WorldPacket data;
+            MakeOwnerChanged(&data, _ownerGUID);
+            SendToAll(&data);
         }
     }
 }
