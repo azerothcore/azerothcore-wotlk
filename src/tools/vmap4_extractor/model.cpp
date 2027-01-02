@@ -180,7 +180,8 @@ void Doodad::Extract(ADT::MDDF const& doodadDef, char const* ModelInstName, uint
 
 void Doodad::ExtractSet(WMODoodadData const& doodadData, ADT::MODF const& wmo, uint32 mapID, uint32 tileX, uint32 tileY, FILE* pDirfile)
 {
-    if ((wmo.Flags & 0x1) != 0 || doodadData.Sets.empty())
+    // Objects in destructible buildings are kept: the model of the game object has only the building itself
+    if (doodadData.Sets.empty())
         return;
 
     G3D::Vector3 wmoPosition(wmo.Position.z, wmo.Position.x, wmo.Position.y);
