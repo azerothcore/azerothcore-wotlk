@@ -48,6 +48,7 @@ namespace lfg
 
         // VoteKick
         void DecreaseKicksLeft();
+        void SetVoteKick(bool active);
 
         // General
         [[nodiscard]] LfgState GetState() const;
@@ -61,6 +62,7 @@ namespace lfg
 
         // VoteKick
         [[nodiscard]] uint8 GetKicksLeft() const;
+        [[nodiscard]] bool IsVoteKickActive() const;
 
     private:
         // General
@@ -74,6 +76,7 @@ namespace lfg
         bool _isLFGGroup;
         // Vote Kick
         uint8 m_KicksLeft;                  ///< Number of kicks left
+        bool _voteKickActive;               ///< Vote kick active
     };
 
 } // namespace lfg

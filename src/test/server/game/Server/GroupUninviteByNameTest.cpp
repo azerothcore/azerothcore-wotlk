@@ -224,7 +224,7 @@ TEST_F(GroupUninviteByNameTest, DungeonFinderUninviteByNameNeedsReason)
     WorldPacket packet = MakeUninviteByName("Member");
     Leader->GetSession()->HandleGroupUninviteOpcode(packet);
 
-    EXPECT_NE(sLFGMgr->GetState(grp.GetGUID()), lfg::LFG_STATE_BOOT);
+    EXPECT_FALSE(sLFGMgr->IsVoteKickActive(grp.GetGUID()));
     EXPECT_TRUE(grp.IsMember(Member->GetGUID()));
 
     auto const results = PartyResultCapture::ForSession(Leader->GetSession());
