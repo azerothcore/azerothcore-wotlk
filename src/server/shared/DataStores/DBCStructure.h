@@ -1441,11 +1441,20 @@ struct MapDifficultyEntry
     uint32      Id;                                         // 0
     uint32      MapId;                                      // 1
     uint32      Difficulty;                                 // 2 (for arenas: arena slot)
-    char const*       areaTriggerText;                      // 3-18 text showed when transfer to map failed (missing requirements)
+    char const* areaTriggerText[16];                        // 3-18 text shown when map transfer fails
     //uint32      textFlags;                                // 19
     uint32      resetTime;                                  // 20
     uint32      maxPlayers;                                 // 21
     //char const*       difficultyString;                         // 22
+
+    [[nodiscard]] bool HasErrorMessage() const
+    {
+        for (char const* text : areaTriggerText)
+            if (text && text[0] != '\0')
+                return true;
+
+        return false;
+    }
 };
 
 struct MovieEntry
