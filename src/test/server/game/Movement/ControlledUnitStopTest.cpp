@@ -20,6 +20,10 @@
 #include "DBCEnums.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
+#include "GridDefines.h"
+#include "GridTerrainData.h"
+#include "GridTerrainLoader.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
@@ -40,6 +44,7 @@
 #include "SpellAuraDefines.h"
 #include "SpellInfo.h"
 #include "SpellInfoTestHelper.h"
+#include "StringFormat.h"
 #include "Transport.h"
 #include "Unit.h"
 #include "UnitDefines.h"
@@ -47,11 +52,17 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "TestMap.h"
+#include "WorldMock.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <G3D/Vector3.h>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
 /*
@@ -82,6 +93,7 @@ namespace
         ObjectGuid UnitGuid;
         uint8 MoveType = 0;
         uint8 AllowMove = 0;
+        uint32 MoveFlags = 0;
         Position Pos;
     };
 
@@ -129,14 +141,15 @@ namespace
                 uint8 const moveType = copy.read<uint8>();
 
                 Packets.push_back(CapturedPacket{
-                    session->GetPlayer(), opcode, guid, moveType, 0, Position(x, y, z) });
+                    session->GetPlayer(), opcode, guid, moveType, 0, 0, Position(x, y, z) });
             }
             else if (opcode == MSG_MOVE_HEARTBEAT)
             {
                 WorldPacket copy(packet);
                 ObjectGuid guid;
                 copy >> guid.ReadAsPacked();
-                Packets.push_back(CapturedPacket{ session->GetPlayer(), opcode, guid, 0, 0, Position() });
+                uint32 const moveFlags = copy.read<uint32>();
+                Packets.push_back(CapturedPacket{ session->GetPlayer(), opcode, guid, 0, 0, moveFlags, Position() });
             }
             else if (opcode == SMSG_CLIENT_CONTROL_UPDATE)
             {
@@ -144,7 +157,7 @@ namespace
                 ObjectGuid guid;
                 copy >> guid.ReadAsPacked();
                 uint8 const allowMove = copy.read<uint8>();
-                Packets.push_back(CapturedPacket{ session->GetPlayer(), opcode, guid, 0, allowMove, Position() });
+                Packets.push_back(CapturedPacket{ session->GetPlayer(), opcode, guid, 0, allowMove, 0, Position() });
             }
         }
 
@@ -291,6 +304,14 @@ namespace
 
             sObjectMgr->RemoveCreatureTemplateForTest(TEST_VEHICLE_ENTRY);
             IntegrationTestFixture::TearDown();
+
+            if (!_terrainDir.empty())
+            {
+                GridTerrainLoader::ResetTileCache();
+                std::error_code ec;
+                std::filesystem::remove_all(_terrainDir, ec);
+                _terrainDir.clear();
+            }
         }
 
         TestPlayer* CreatePlayer(ObjectGuid::LowType guidLow, std::string const& name)
@@ -348,12 +369,48 @@ namespace
             return mi;
         }
 
+        void InstallFlatTerrain(float x, float y, float groundZ)
+        {
+            _terrainDir = std::filesystem::temp_directory_path() / "ac_controlled_unit_stop_falling";
+            _terrainDataPath = _terrainDir.generic_string() + "/";
+            std::filesystem::create_directories(_terrainDir / "maps");
+
+            map_fileheader header{};
+            header.mapMagic = MapMagic.asUInt;
+            header.versionMagic = MapVersionMagic;
+            header.heightMapOffset = sizeof(map_fileheader);
+            header.heightMapSize = sizeof(map_heightHeader);
+
+            map_heightHeader height{};
+            height.fourcc = MapHeightMagic.asUInt;
+            height.flags = MAP_HEIGHT_NO_HEIGHT;
+            height.gridHeight = groundZ;
+            height.gridMaxHeight = groundZ;
+
+            GridCoord const gc = Acore::ComputeGridCoord(x, y);
+            {
+                std::ofstream file(
+                    Acore::StringFormat("{}maps/000{:02}{:02}.map", _terrainDataPath, gc.x_coord, gc.y_coord),
+                    std::ios::binary | std::ios::trunc);
+                ASSERT_TRUE(file.is_open());
+                file.write(reinterpret_cast<char const*>(&header), sizeof(header));
+                file.write(reinterpret_cast<char const*>(&height), sizeof(height));
+            }
+
+            GridTerrainLoader::ResetTileCache();
+            ON_CALL(*GetWorldMock(), GetDataPath()).WillByDefault(ReturnRef(_terrainDataPath));
+            ASSERT_FLOAT_EQ(GetTestMap()->GetHeight(1, x, y, StartPos.GetPositionZ() + Z_OFFSET_FIND_HEIGHT,
+                true, MAX_FALL_DISTANCE), groundZ);
+        }
+
         std::unique_ptr<SpellInfo> _rideSpell;
         SpellDurationEntry _durationEntry{};
         TestPlayer* _driver = nullptr;
         TestPlayer* _observer = nullptr;
         TestCreature* _vehicle = nullptr;
         std::vector<TestCreature*> _vehicles;
+        std::filesystem::path _terrainDir;
+        std::string _terrainDataPath;
     };
 }
 
@@ -377,10 +434,11 @@ TEST_F(ControlledUnitStopTest, DismissControlledVehicleSendsStopPacketForVehicle
     EXPECT_TRUE(FilterPackets(_observer, _vehicle->GetGUID(), MSG_MOVE_HEARTBEAT).empty());
     EXPECT_FALSE(_vehicle->HasUnitMovementFlag(MOVEMENTFLAG_MASK_MOVING_OR_TURN));
 
-    std::size_t revokeIdx = ControlledStopPacketCapture::Packets.size();
-    std::size_t vehicleStopIdx = ControlledStopPacketCapture::Packets.size();
-    std::size_t playerExitIdx = ControlledStopPacketCapture::Packets.size();
-    for (std::size_t i = 0; i < ControlledStopPacketCapture::Packets.size(); ++i)
+    std::size_t const packetCount = ControlledStopPacketCapture::Packets.size();
+    std::size_t revokeIdx = packetCount;
+    std::size_t vehicleStopIdx = packetCount;
+    std::size_t playerExitIdx = packetCount;
+    for (std::size_t i = 0; i < packetCount; ++i)
     {
         CapturedPacket const& pkt = ControlledStopPacketCapture::Packets[i];
         if (pkt.Opcode == SMSG_CLIENT_CONTROL_UPDATE && pkt.Receiver == _driver &&
@@ -394,6 +452,9 @@ TEST_F(ControlledUnitStopTest, DismissControlledVehicleSendsStopPacketForVehicle
             playerExitIdx = i;
     }
 
+    ASSERT_LT(revokeIdx, packetCount);
+    ASSERT_LT(vehicleStopIdx, packetCount);
+    ASSERT_LT(playerExitIdx, packetCount);
     EXPECT_LT(revokeIdx, vehicleStopIdx);
     EXPECT_LT(vehicleStopIdx, playerExitIdx);
 }
@@ -564,4 +625,34 @@ TEST_F(ControlledUnitStopTest, TransportUnitSendsMonsterMoveTransportStop)
     EXPECT_FLOAT_EQ(moves[0].Pos.GetPositionY(), transportOffset.GetPositionY());
     EXPECT_FLOAT_EQ(moves[0].Pos.GetPositionZ(), transportOffset.GetPositionZ());
     EXPECT_EQ(turret->GetUnitMovementFlags(), uint32(MOVEMENTFLAG_ONTRANSPORT));
+}
+
+// A walking creature released high above the ground while falling keeps its falling flags and gets no stop packet.
+// cppcheck-suppress syntaxError
+TEST_F(ControlledUnitStopTest, WalkingCreatureReleasedWhileFallingKeepsFallingFlags)
+{
+    ASSERT_NO_FATAL_FAILURE(InstallFlatTerrain(StartPos.GetPositionX(), StartPos.GetPositionY(), 0.0f));
+
+    TestCreature* creature = CreateVehicle(9990, 0);
+    creature->SetWalk(true);
+    ASSERT_TRUE(creature->IsWalking());
+    ASSERT_TRUE(creature->SetCharmedBy(_driver, CHARM_TYPE_POSSESS));
+    ASSERT_FALSE(creature->IsWalking());
+
+    creature->SetUnitMovementFlags(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
+    ControlledStopPacketCapture::Clear();
+
+    creature->RemoveCharmedBy(_driver);
+
+    EXPECT_TRUE(FilterPackets(_observer, creature->GetGUID(), SMSG_MONSTER_MOVE).empty());
+    EXPECT_TRUE(creature->IsWalking());
+    EXPECT_FALSE(creature->HasUnitMovementFlag(MOVEMENTFLAG_FORWARD));
+    EXPECT_TRUE(creature->HasUnitMovementFlag(MOVEMENTFLAG_FALLING));
+    EXPECT_TRUE(creature->HasUnitMovementFlag(MOVEMENTFLAG_FALLING_FAR));
+
+    std::vector<CapturedPacket> const heartbeats =
+        FilterPackets(_observer, creature->GetGUID(), MSG_MOVE_HEARTBEAT);
+    ASSERT_EQ(heartbeats.size(), 1u);
+    EXPECT_NE(heartbeats[0].MoveFlags & MOVEMENTFLAG_FALLING, 0u);
+    EXPECT_NE(heartbeats[0].MoveFlags & MOVEMENTFLAG_FALLING_FAR, 0u);
 }

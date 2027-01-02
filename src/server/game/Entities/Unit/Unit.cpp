@@ -15864,10 +15864,10 @@ void Unit::RemoveCharmedBy(Unit* charmer)
     else
         GetMotionMaster()->MovementExpiredOnSlot(MOTION_SLOT_ACTIVE, false);
 
-    // Clear flags left over by player movement control, keeping forward/backward if a server spline is still active
+    // Clear player movement flags; keep falling flags until a stop is sent, and forward/backward for an active spline
     if (stopClientControl)
     {
-        uint32 flags = MOVEMENTFLAG_MASK_MOVING_OR_TURN;
+        uint32 flags = MOVEMENTFLAG_MASK_MOVING_OR_TURN & ~(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
         if (!movespline->Finalized())
             flags &= ~(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD);
 
@@ -15875,6 +15875,10 @@ void Unit::RemoveCharmedBy(Unit* charmer)
     }
 
     GetMotionMaster()->InitDefault();
+
+    // A new server movement replaces the fall
+    if (stopClientControl && movespline->GetId() != splineId)
+        RemoveUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
 
     // xinef: remove stunned flag if owner was mounted
     if (IsCreature() && !HasUnitState(UNIT_STATE_STUNNED))
@@ -15891,7 +15895,10 @@ void Unit::RemoveCharmedBy(Unit* charmer)
             GetPositionZ() + Z_OFFSET_FIND_HEIGHT, true, MAX_FALL_DISTANCE);
         if (IsFlying() || IsInWater() || GetDirectTransport() || floorZ <= INVALID_HEIGHT ||
             GetPositionZ() - GetHoverHeight() - floorZ < 2.0f)
+        {
+            RemoveUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
             StopMoving(true);
+        }
     };
 
     // If charmer still exists
