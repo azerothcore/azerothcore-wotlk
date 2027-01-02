@@ -54,7 +54,7 @@ void WorldSession::HandleBattlemasterHelloOpcode(WorldPacket& recvData)
 
     BattlegroundTypeId bgTypeId = sBattlegroundMgr->GetBattleMasterBG(unit->GetEntry());
 
-    if (!_player->GetBGAccessByLevel(bgTypeId))
+    if (!sBattlegroundMgr->HasBattleMasterAccess(_player, bgTypeId))
     {
         // temp, must be gossip message...
         ChatHandler(this).SendNotification(LANG_YOUR_BG_LEVEL_REQ_ERROR);

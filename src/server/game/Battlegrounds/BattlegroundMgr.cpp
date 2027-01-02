@@ -719,6 +719,18 @@ bool BattlegroundMgr::IsArenaType(BattlegroundTypeId bgTypeId)
            || bgTypeId == BATTLEGROUND_RL;
 }
 
+bool BattlegroundMgr::HasBattleMasterAccess(Player const* player, BattlegroundTypeId bgTypeId) const
+{
+    if (bgTypeId != BATTLEGROUND_RB)
+        return player->GetBGAccessByLevel(bgTypeId);
+
+    for (auto const& entry : bgDataStore)
+        if (!IsArenaType(entry.first) && player->GetBGAccessByLevel(entry.first))
+            return true;
+
+    return false;
+}
+
 BattlegroundQueueTypeId BattlegroundMgr::BGQueueTypeId(BattlegroundTypeId bgTypeId, uint8 arenaType)
 {
     uint32 queueTypeID = BATTLEGROUND_QUEUE_NONE;
