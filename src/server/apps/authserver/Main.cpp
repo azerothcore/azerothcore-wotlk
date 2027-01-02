@@ -26,10 +26,12 @@
 #include "AppenderDB.h"
 #include "AuthSocketMgr.h"
 #include "Banner.h"
+#include "BuildInfo.h"
 #include "Config.h"
 #include "DBUpdater.h"
 #include "DatabaseEnv.h"
 #include "DatabaseLoader.h"
+#include "Errors.h"
 #include "GitRevision.h"
 #include "IPLocation.h"
 #include "IoContext.h"
@@ -44,12 +46,9 @@
 #include "Util.h"
 #include <boost/asio/signal_set.hpp>
 #include <boost/program_options.hpp>
-#include <boost/version.hpp>
 #include <csignal>
 #include <filesystem>
 #include <iostream>
-#include <openssl/crypto.h>
-#include <openssl/opensslv.h>
 
 #ifndef _ACORE_REALM_CONFIG
 #define _ACORE_REALM_CONFIG "authserver.conf"
@@ -84,7 +83,10 @@ int main(int argc, char** argv)
     sConfigMgr->Configure(configFile.generic_string(), std::vector<std::string>(argv, argv + argc));
 
     if (!sConfigMgr->LoadAppConfigs())
+    {
+        Acore::WaitBeforeErrorExit();
         return 1;
+    }
 
     // Init logging
     sLog->RegisterAppender<AppenderDB>();
@@ -97,9 +99,9 @@ int main(int argc, char** argv)
         },
         []()
         {
-            LOG_INFO("server.authserver", "> Using configuration file       {}", sConfigMgr->GetFilename());
-            LOG_INFO("server.authserver", "> Using SSL version:             {} (library: {})", OPENSSL_VERSION_TEXT, OpenSSL_version(OPENSSL_VERSION));
-            LOG_INFO("server.authserver", "> Using Boost version:           {}.{}.{}", BOOST_VERSION / 100000, BOOST_VERSION / 100 % 1000, BOOST_VERSION % 100);
+            LOG_INFO("server.authserver", "> Using configuration file: {}", sConfigMgr->GetFilename());
+            for (std::string const& line : Acore::GetBuildInfo())
+                LOG_INFO("server.authserver", "> {}", line);
         });
 
     OpenSSLCrypto::threadsSetup();
@@ -114,14 +116,19 @@ int main(int argc, char** argv)
             LOG_INFO("server.authserver", "Daemon PID: {}\n", pid); // outError for red color in console
         else
         {
-            LOG_ERROR("server.authserver", "Cannot create PID file {} (possible error: permission)\n", pidFile);
+            LOG_FATAL("server.authserver", "Cannot create PID file '{}' (possible error: permission). "
+                "Check the PidFile setting in authserver.conf.", pidFile);
+            Acore::WaitBeforeErrorExit();
             return 1;
         }
     }
 
     // Initialize the database connection
     if (!StartDB())
+    {
+        Acore::WaitBeforeErrorExit();
         return 1;
+    }
 
     sSecretMgr->Initialize();
 
@@ -152,13 +159,14 @@ int main(int argc, char** argv)
         // Without list updates the realm would never show up
         if (!hasLoadingRealm || !realmUpdateDelay)
         {
-            LOG_ERROR("server.authserver", "No valid realms specified. Possible reasons:");
-            LOG_ERROR("server.authserver", "- the realmlist table of the auth database is empty");
-            LOG_ERROR("server.authserver", "- RealmsStateUpdateDelay is 0 and every realm has flag 3 "
-                "(REALM_FLAG_VERSION_MISMATCH | REALM_FLAG_OFFLINE), which the realm list query excludes. "
-                "Set the delay above 0, so that the realm can show up once it is ready");
-            LOG_ERROR("server.authserver", "- no realm address could be resolved, "
+            LOG_FATAL("server.authserver", "No valid realms specified. Possible reasons:");
+            LOG_FATAL("server.authserver", "- the realmlist table of the auth database is empty");
+            LOG_FATAL("server.authserver", "- RealmsStateUpdateDelay is 0 and every realm has flag 3 "
+                "(REALM_FLAG_VERSION_MISMATCH | REALM_FLAG_OFFLINE), which the realm list leaves out (see the "
+                "hidden realm warnings above). Set the delay above 0, so that the realm can show up once it is ready");
+            LOG_FATAL("server.authserver", "- no realm address could be resolved, "
                 "see the resolver errors logged above");
+            Acore::WaitBeforeErrorExit();
             return 1;
         }
 
@@ -181,9 +189,11 @@ int main(int argc, char** argv)
 
     // Start the listening port (acceptor) for auth connections
     int32 port = sConfigMgr->GetOption<int32>("RealmServerPort", 3724);
-    if (port < 0 || port > 0xFFFF)
+    if (port <= 0 || port > 0xFFFF)
     {
-        LOG_ERROR("server.authserver", "Specified port out of allowed range (1-65535)");
+        LOG_FATAL("server.authserver", "RealmServerPort {} is out of the allowed range (1-65535). "
+            "Check the RealmServerPort setting in authserver.conf.", port);
+        Acore::WaitBeforeErrorExit();
         return 1;
     }
 
@@ -191,7 +201,9 @@ int main(int argc, char** argv)
 
     if (!sAuthSocketMgr.StartNetwork(*ioContext, bindIp, port))
     {
-        LOG_ERROR("server.authserver", "Failed to initialize network");
+        LOG_FATAL("server.authserver", "Failed to initialize network on {}:{}, see the error above. "
+            "Check the BindIP and RealmServerPort settings in authserver.conf.", bindIp, port);
+        Acore::WaitBeforeErrorExit();
         return 1;
     }
 

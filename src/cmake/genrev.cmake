@@ -85,6 +85,37 @@ set(rev_year ${CMAKE_MATCH_1})
 set(rev_month ${CMAKE_MATCH_2})
 set(rev_day ${CMAKE_MATCH_3})
 
+# Readable name of the OS the core is compiled on, e.g. "Windows 11 Home (10.0.26200)"
+set(rev_host_os "${CMAKE_HOST_SYSTEM_NAME} ${CMAKE_HOST_SYSTEM_VERSION}")
+if(CMAKE_HOST_WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+  set(win_key "HKLM/SOFTWARE/Microsoft/Windows NT/CurrentVersion")
+  cmake_host_system_information(RESULT win_product_name QUERY WINDOWS_REGISTRY "${win_key}" VALUE ProductName)
+  cmake_host_system_information(RESULT win_major QUERY WINDOWS_REGISTRY "${win_key}" VALUE CurrentMajorVersionNumber)
+  cmake_host_system_information(RESULT win_minor QUERY WINDOWS_REGISTRY "${win_key}" VALUE CurrentMinorVersionNumber)
+  cmake_host_system_information(RESULT win_build QUERY WINDOWS_REGISTRY "${win_key}" VALUE CurrentBuild)
+  # Build the version from the registry: CMAKE_HOST_SYSTEM_VERSION is empty in script mode (revision.h target)
+  # and QUERY OS_RELEASE returns the edition instead of the version on CMake 3.x
+  if(NOT "${win_major}" STREQUAL "" AND NOT "${win_minor}" STREQUAL "" AND win_build)
+    set(win_version "${win_major}.${win_minor}.${win_build}")
+  else()
+    set(win_version "${CMAKE_HOST_SYSTEM_VERSION}")
+  endif()
+  if(win_product_name AND win_version)
+    # Windows 11 still reports "Windows 10" in ProductName, it starts at build 22000
+    if(win_build GREATER_EQUAL 22000)
+      string(REPLACE "Windows 10" "Windows 11" win_product_name "${win_product_name}")
+    endif()
+    set(rev_host_os "${win_product_name} (${win_version})")
+  endif()
+elseif(CMAKE_HOST_UNIX AND NOT CMAKE_HOST_APPLE AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+  cmake_host_system_information(RESULT distro_name QUERY DISTRIB_PRETTY_NAME)
+  cmake_host_system_information(RESULT kernel_release QUERY OS_RELEASE)
+  if(distro_name)
+    set(rev_host_os "${distro_name} (Linux ${kernel_release})")
+  endif()
+endif()
+string(STRIP "${rev_host_os}" rev_host_os)
+
 # Create the actual revision.h file from the above params
 if(NOT "${rev_hash_cached}" STREQUAL "${rev_hash}" OR NOT "${rev_branch_cached}" STREQUAL "${rev_branch}" OR NOT EXISTS "${BUILDDIR}/revision.h")
   configure_file(
