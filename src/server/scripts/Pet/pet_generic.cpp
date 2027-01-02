@@ -316,7 +316,6 @@ struct npc_pet_gen_argent_pony_bridle : public ScriptedAI
         _state = param;
     }
 
-    // The core has already sent the creature's database gossip menu; replace it
     void sGossipHello(Player* player) override
     {
         ClearGossipMenuFor(player);

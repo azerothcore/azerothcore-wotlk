@@ -18,6 +18,8 @@
 #include "Battleground.h"
 #include "BattlegroundAV.h"
 #include "Chat.h"
+#include "Creature.h"
+#include "CreatureAI.h"
 #include "DatabaseEnv.h"
 #include "GameObjectAI.h"
 #include "GossipDef.h"
@@ -119,10 +121,16 @@ void WorldSession::HandleQuestgiverHelloOpcode(WorldPacket& recvData)
     if (sScriptMgr->OnGossipHello(_player, creature))
         return;
 
+    // The script sees the default menu as before, but it is only sent if the script opens or closes no window
     _player->PrepareGossipMenu(creature, creature->GetGossipMenuId(), true);
-    _player->SendPreparedGossip(creature);
-
+    uint32 const dialogSendCount = _player->PlayerTalkClass->GetDialogSendCount();
     creature->AI()->sGossipHello(_player);
+
+    if (_player->PlayerTalkClass->GetDialogSendCount() == dialogSendCount)
+    {
+        _player->PrepareGossipMenu(creature, creature->GetGossipMenuId(), true);
+        _player->SendPreparedGossip(creature);
+    }
 }
 
 void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket& recvData)

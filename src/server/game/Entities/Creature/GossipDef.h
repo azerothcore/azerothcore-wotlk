@@ -275,6 +275,7 @@ public:
     void SendCloseGossip();
     void SendPointOfInterest(uint32 poiId) const;
     [[nodiscard]] uint32 GetGossipSendCount() const { return _gossipSendCount; }
+    [[nodiscard]] uint32 GetDialogSendCount() const { return _dialogSendCount; }
 
     /*********************************************************/
     /***                    QUEST SYSTEM                   ***/
@@ -296,5 +297,6 @@ private:
     QuestMenu  _questMenu;
     WorldSession* _session;
     uint32 _gossipSendCount = 0;
+    mutable uint32 _dialogSendCount = 0;
 };
 #endif

@@ -349,13 +349,22 @@ void WorldSession::HandleGossipHelloOpcode(WorldPacket& recvData)
         }
     }
 
-    if (!sScriptMgr->OnGossipHello(_player, unit))
+    if (sScriptMgr->OnGossipHello(_player, unit))
     {
-        //        _player->TalkedToCreature(unit->GetEntry(), unit->GetGUID());
+        unit->AI()->sGossipHello(_player);
+        return;
+    }
+
+    // The script sees the default menu as before, but it is only sent if the script opens or closes no window
+    _player->PrepareGossipMenu(unit, unit->GetGossipMenuId(), true);
+    uint32 const dialogSendCount = _player->PlayerTalkClass->GetDialogSendCount();
+    unit->AI()->sGossipHello(_player);
+
+    if (_player->PlayerTalkClass->GetDialogSendCount() == dialogSendCount)
+    {
         _player->PrepareGossipMenu(unit, unit->GetGossipMenuId(), true);
         _player->SendPreparedGossip(unit);
     }
-    unit->AI()->sGossipHello(_player);
 }
 
 /*void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket & recvData)
