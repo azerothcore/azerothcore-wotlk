@@ -4245,6 +4245,9 @@ void Spell::cancel(bool bySelf)
         case SPELL_STATE_DELAYED:
             if (!autoRepeat)
                 SendInterrupted(SPELL_FAILED_INTERRUPTED);
+            // The shots are casts of their own, only this ends the wind-up (and its sound) for other players
+            else if (oldState == SPELL_STATE_PREPARING && !HasTriggeredCastFlag(TRIGGERED_CAST_DIRECTLY))
+                SendInterrupted(SPELL_FAILED_DONT_REPORT, true);
 
             break;
         case SPELL_STATE_CASTING:
@@ -6050,7 +6053,7 @@ void Spell::ExecuteLogEffectResurrect(uint8 effIndex, Unit* target)
     *m_effectExecuteData[effIndex] << target->GetPackGUID();
 }
 
-void Spell::SendInterrupted(uint8 result)
+void Spell::SendInterrupted(uint8 result, bool othersOnly /*= false*/)
 {
     auto buildPacket = [&](uint16 opcode, uint8 castCount)
     {
@@ -6062,11 +6065,14 @@ void Spell::SendInterrupted(uint8 result)
         return data;
     };
 
-    WorldPacket failure = buildPacket(SMSG_SPELL_FAILURE, m_cast_count);
-    m_caster->SendMessageToSet(&failure, true);
+    if (!othersOnly)
+    {
+        WorldPacket failure = buildPacket(SMSG_SPELL_FAILURE, m_cast_count);
+        m_caster->SendMessageToSet(&failure, true);
+    }
 
     WorldPacket failedOther = buildPacket(SMSG_SPELL_FAILED_OTHER, m_cast_count);
-    m_caster->SendMessageToSet(&failedOther, true);
+    m_caster->SendMessageToSet(&failedOther, !othersOnly);
 
     if (_resumedCastBarViewers.empty())
         return;

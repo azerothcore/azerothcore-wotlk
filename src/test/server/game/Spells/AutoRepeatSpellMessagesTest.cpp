@@ -22,6 +22,7 @@
 #include "GameTime.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
+#include "ObjectVisibilityContainer.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptDefines/ServerScript.h"
@@ -61,6 +62,7 @@ constexpr uint32 TEST_SPELL_IDS[] =
 
 struct CapturedCastFailed
 {
+    ObjectGuid Caster;
     uint8 CastCount = 0;
     uint32 SpellId = 0;
     uint8 Reason = 0;
@@ -73,6 +75,20 @@ public:
 
     void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
     {
+        if (ObserverSession && session == ObserverSession)
+        {
+            if (packet.GetOpcode() == SMSG_SPELL_FAILURE)
+                ++ObserverSpellFailureCount;
+            else if (packet.GetOpcode() == SMSG_SPELL_FAILED_OTHER)
+            {
+                WorldPacket copy(packet);
+                CapturedCastFailed entry;
+                copy >> entry.Caster.ReadAsPacked() >> entry.CastCount >> entry.SpellId >> entry.Reason;
+                ObserverFailedOther.push_back(entry);
+            }
+            return;
+        }
+
         if (!Session || session != Session)
             return;
 
@@ -111,9 +127,15 @@ public:
         CastFailed.clear();
         SpellFailureCount = 0;
         SpellFailedOtherCount = 0;
+        ObserverSession = nullptr;
+        ObserverFailedOther.clear();
+        ObserverSpellFailureCount = 0;
     }
 
     inline static WorldSession* Session = nullptr;
+    inline static WorldSession* ObserverSession = nullptr;
+    inline static std::vector<CapturedCastFailed> ObserverFailedOther;
+    inline static uint32 ObserverSpellFailureCount = 0;
     inline static std::vector<ObjectGuid> CancelAutoRepeatGuids;
     inline static std::vector<CapturedCastFailed> CastFailed;
     inline static std::size_t SpellFailureCount = 0;
@@ -428,4 +450,40 @@ TEST_F(AutoRepeatSpellMessagesTest, FeignDeathCancelsAutoRepeatOnceWithoutFailur
     EXPECT_TRUE(AutoRepeatPacketCapture::CastFailed.empty());
     EXPECT_EQ(AutoRepeatPacketCapture::SpellFailureCount, 0u);
     EXPECT_EQ(AutoRepeatPacketCapture::SpellFailedOtherCount, 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(AutoRepeatSpellMessagesTest, CancelAutoRepeatSpellEndsTheCastForOtherPlayers)
+{
+    TestPlayer* observer = CreateTestPlayer(9883, "Observer");
+    observer->SetPhaseMask(1, false);
+    observer->SetNativeDisplayId(TEST_MODEL_ID);
+    observer->GetObjectVisibilityContainer().LinkWorldObjectVisibility(Caster);
+
+    StartPlayerAutoRepeat();
+    AutoRepeatPacketCapture::Reset(Caster->GetSession());
+    AutoRepeatPacketCapture::ObserverSession = observer->GetSession();
+
+    WorldPacket cancelAutoRepeat(CMSG_CANCEL_AUTO_REPEAT_SPELL, 0);
+    Caster->GetSession()->HandleCancelAutoRepeatSpellOpcode(cancelAutoRepeat);
+
+    ASSERT_EQ(AutoRepeatPacketCapture::ObserverFailedOther.size(), 1u);
+    EXPECT_EQ(AutoRepeatPacketCapture::ObserverFailedOther[0].Caster, Caster->GetGUID());
+    EXPECT_EQ(AutoRepeatPacketCapture::ObserverFailedOther[0].CastCount, INITIAL_CAST_COUNT);
+    EXPECT_EQ(AutoRepeatPacketCapture::ObserverFailedOther[0].SpellId, TEST_AUTOREPEAT_SPELL_ID);
+    EXPECT_EQ(AutoRepeatPacketCapture::ObserverFailedOther[0].Reason, uint8(SPELL_FAILED_DONT_REPORT));
+    EXPECT_EQ(AutoRepeatPacketCapture::ObserverSpellFailureCount, 0u);
+    EXPECT_EQ(AutoRepeatPacketCapture::SpellFailedOtherCount, 0u);
+
+    // A shot is a cast of its own and has no wind-up
+    for (SpellState state : { SPELL_STATE_PREPARING, SPELL_STATE_DELAYED })
+    {
+        Spell shot(Caster, sSpellMgr->GetSpellInfo(TEST_AUTOREPEAT_SPELL_ID), TRIGGERED_FULL_MASK);
+        shot.setState(state);
+        shot.cancel();
+    }
+
+    EXPECT_EQ(AutoRepeatPacketCapture::ObserverFailedOther.size(), 1u);
+
+    observer->GetObjectVisibilityContainer().CleanVisibilityReferences();
 }
