@@ -608,6 +608,7 @@ TEST_F(MirrorImageDataTest, OfflineCreatorRacialIllusionUsesSnapshotRaceAndSex)
 TEST_F(MirrorImageDataTest, OfflineCreatureCreatorSendsShortPacketAndRestoresDisplay)
 {
     TestCreature* npcCreator = CreateRegisteredNpcCreator(DISPLAY_CREATURE_GUARD);
+    Clone->SetNativeDisplayId(DISPLAY_HUMAN_MALE);
 
     ApplyCloneAura(npcCreator, Clone);
 
