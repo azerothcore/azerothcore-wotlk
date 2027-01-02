@@ -1273,6 +1273,29 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
     for (int i = 0; i < MAX_GEM_SOCKETS; ++i)
         Gems[i] = packet.GemGuids[i] ? _player->GetItemByGuid(packet.GemGuids[i]) : nullptr;
 
+    bool inBank = _player->IsBankPos(itemTarget->GetPos());
+    for (int i = 0; !inBank && i < MAX_GEM_SOCKETS; ++i)
+        inBank = Gems[i] && _player->IsBankPos(Gems[i]->GetPos());
+
+    if (inBank && !CanUseBank())
+    {
+        _player->SendEquipError(EQUIP_ERR_TOO_FAR_AWAY_FROM_BANK, nullptr, nullptr);
+        return;
+    }
+
+    if (TradeData* tradeData = _player->GetTradeData())
+    {
+        bool inTrade = tradeData->HasItem(itemTarget->GetGUID());
+        for (int i = 0; !inTrade && i < MAX_GEM_SOCKETS; ++i)
+            inTrade = Gems[i] && tradeData->HasItem(Gems[i]->GetGUID());
+
+        if (inTrade)
+        {
+            _player->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, nullptr, nullptr);
+            return;
+        }
+    }
+
     GemPropertiesEntry const* GemProps[MAX_GEM_SOCKETS];
     for (int i = 0; i < MAX_GEM_SOCKETS; ++i)                //get geminfo from dbc storage
         GemProps[i] = (Gems[i]) ? sGemPropertiesStore.LookupEntry(Gems[i]->GetTemplate()->GemProperties) : nullptr;
@@ -1336,7 +1359,8 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
                 {
                     if (iGemProto->ItemId == Gems[j]->GetEntry())
                     {
-                        _player->SendEquipError(EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE_SOCKETED, itemTarget, nullptr);
+                        // Keep the target item locked while the socketing window stays open.
+                        _player->SendEquipError(EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE_SOCKETED, nullptr, nullptr);
                         return;
                     }
                 }
@@ -1346,7 +1370,7 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
                     {
                         if (iGemProto->ItemId == enchantEntry->GemID)
                         {
-                            _player->SendEquipError(EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE_SOCKETED, itemTarget, nullptr);
+                            _player->SendEquipError(EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE_SOCKETED, nullptr, nullptr);
                             return;
                         }
                     }
@@ -1382,7 +1406,7 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
                 if (limit_newcount > 0 && uint32(limit_newcount) > limitEntry->maxCount)
                 {
                     _player->SendEquipError(EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED,
-                        itemTarget, nullptr, 0, iGemProto->ItemLimitCategory);
+                        nullptr, nullptr, 0, iGemProto->ItemLimitCategory);
                     return;
                 }
             }
@@ -1396,7 +1420,7 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
                 Gems[i], slot, std::max(limit_newcount, 0), &limitCategory);
             if (res != EQUIP_ERR_OK)
             {
-                _player->SendEquipError(res, itemTarget, nullptr, 0, limitCategory);
+                _player->SendEquipError(res, nullptr, nullptr, 0, limitCategory);
                 return;
             }
         }
