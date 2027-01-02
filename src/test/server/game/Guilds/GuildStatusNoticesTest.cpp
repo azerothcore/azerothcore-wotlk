@@ -16,15 +16,19 @@
  */
 
 #include "DatabaseEnv.h"
+#include "Define.h"
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "GuildPackets.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/GuildScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "SocialMgr.h"
+#include "TestPlayer.h"
 #include "UpdateFields.h"
 #include "WorldConfig.h"
 #include "WorldMock.h"
@@ -32,6 +36,8 @@
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -53,6 +59,8 @@ struct SentPacket
     int32 Command = -1;
     int32 Error = -1;
     uint8 GuildEventType = 0;
+    std::vector<std::string> GuildEventParams;
+    size_t UnreadBytes = 0;
     std::unordered_map<ObjectGuid, RosterEntry> Roster;
 };
 
@@ -132,7 +140,18 @@ public:
         else if (packet.GetOpcode() == SMSG_GUILD_EVENT)
         {
             WorldPacket copy(packet);
-            copy >> sent.GuildEventType;
+            uint8 paramCount = 0;
+            copy >> sent.GuildEventType >> paramCount;
+            sent.GuildEventParams.reserve(paramCount);
+
+            for (uint8 i = 0; i < paramCount; ++i)
+            {
+                std::string param;
+                copy >> param;
+                sent.GuildEventParams.push_back(std::move(param));
+            }
+
+            sent.UnreadBytes = copy.size() - copy.rpos();
         }
         else if (packet.GetOpcode() == SMSG_GUILD_ROSTER)
             sent.Roster = ParseRosterPacket(packet);
@@ -171,10 +190,49 @@ public:
     inline static std::vector<SentPacket> Packets;
 };
 
+struct CapturedGuildHook
+{
+    GuildHook Hook = GUILDHOOK_END;
+    ObjectGuid Target;
+    bool IsDisbanding = false;
+    bool IsKicked = false;
+    uint8 EventType = 0;
+    ObjectGuid::LowType PlayerGuid1 = 0;
+    ObjectGuid::LowType PlayerGuid2 = 0;
+};
+
 class GuildHookInit : public GuildScript
 {
 public:
-    GuildHookInit() : GuildScript("GuildStatusNoticesHookInit", { GUILDHOOK_ON_EVENT }) { }
+    GuildHookInit()
+        : GuildScript("GuildStatusNoticesHookInit", { GUILDHOOK_ON_REMOVE_MEMBER, GUILDHOOK_ON_EVENT }) { }
+
+    void OnRemoveMember(Guild* /*guild*/, Player* player, bool isDisbanding, bool isKicked) override
+    {
+        if (!Capturing)
+            return;
+
+        CapturedGuildHook entry;
+        entry.Hook = GUILDHOOK_ON_REMOVE_MEMBER;
+        entry.Target = player ? player->GetGUID() : ObjectGuid::Empty;
+        entry.IsDisbanding = isDisbanding;
+        entry.IsKicked = isKicked;
+        Hooks.push_back(entry);
+    }
+
+    void OnEvent(Guild* /*guild*/, uint8 eventType, ObjectGuid::LowType playerGuid1, ObjectGuid::LowType playerGuid2,
+        uint8 /*newRank*/) override
+    {
+        if (!Capturing)
+            return;
+
+        CapturedGuildHook entry;
+        entry.Hook = GUILDHOOK_ON_EVENT;
+        entry.EventType = eventType;
+        entry.PlayerGuid1 = playerGuid1;
+        entry.PlayerGuid2 = playerGuid2;
+        Hooks.push_back(entry);
+    }
 
     static void EnsureRegistered()
     {
@@ -183,6 +241,8 @@ public:
     }
 
     inline static GuildHookInit* Instance = nullptr;
+    inline static bool Capturing = false;
+    inline static std::vector<CapturedGuildHook> Hooks;
 };
 
 class TestGuild : public Guild
@@ -230,7 +290,9 @@ protected:
 
         GuildHookInit::EnsureRegistered();
         GuildPacketCapture::EnsureRegistered();
+        GuildHookInit::Hooks.clear();
         GuildPacketCapture::Packets.clear();
+        GuildHookInit::Capturing = true;
         GuildPacketCapture::Capturing = true;
 
         CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
@@ -244,7 +306,9 @@ protected:
 
     void TearDown() override
     {
+        GuildHookInit::Capturing = false;
         GuildPacketCapture::Capturing = false;
+        GuildHookInit::Hooks.clear();
         GuildPacketCapture::Packets.clear();
 
         for (uint32 guildId : RegisteredGuilds)
@@ -275,7 +339,8 @@ protected:
         return player;
     }
 
-    void SetUpGuild(TestGuild& guild, TestPlayer* leader, TestPlayer* member = nullptr)
+    void SetUpGuild(TestGuild& guild, TestPlayer* leader, TestPlayer* member = nullptr,
+        TestPlayer* secondMember = nullptr)
     {
         guild.AddRankForTest(GR_GUILDMASTER, "Guild Master", GR_RIGHT_ALL);
         guild.AddRankForTest(GR_OFFICER, "Officer", GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK);
@@ -287,12 +352,15 @@ protected:
         leader->SetRank(GR_GUILDMASTER);
         guild.SendLoginInfo(leader->GetSession());
 
-        if (member)
+        for (TestPlayer* extra : { member, secondMember })
         {
-            guild.AddMemberForTest(member, GR_MEMBER);
-            member->SetInGuild(guild.GetId());
-            member->SetRank(GR_MEMBER);
-            guild.SendLoginInfo(member->GetSession());
+            if (!extra)
+                continue;
+
+            guild.AddMemberForTest(extra, GR_MEMBER);
+            extra->SetInGuild(guild.GetId());
+            extra->SetRank(GR_MEMBER);
+            guild.SendLoginInfo(extra->GetSession());
         }
 
         sGuildMgr->AddGuild(&guild);
@@ -505,4 +573,46 @@ TEST_F(GuildStatusNoticesTest, UnguildedGuildAndOfficerChatSendNotInGuildError)
     GuildPacketCapture::Packets.clear();
     sendChat(CHAT_MSG_GUILD, LANG_ADDON, "pfx\tmsg");
     EXPECT_TRUE(GuildPacketCapture::ForSession(session, SMSG_GUILD_COMMAND_RESULT).empty());
+}
+
+TEST_F(GuildStatusNoticesTest, KickedMemberAndOtherMembersReceiveRemovedEventOnce)
+{
+    TestPlayer* leader = CreatePlayerInAccessor(9878, "Kickleader");
+    TestPlayer* kicked = CreatePlayerInAccessor(9879, "Kicktarget");
+    TestPlayer* peer = CreatePlayerInAccessor(9880, "Kickpeer");
+    TestGuild guild(963);
+    SetUpGuild(guild, leader, kicked, peer);
+
+    GuildPacketCapture::Packets.clear();
+
+    WorldPacket data(CMSG_GUILD_REMOVE);
+    data << std::string("Kicktarget");
+    WorldPackets::Guild::GuildOfficerRemoveMember packet(std::move(data));
+    packet.Read();
+    leader->GetSession()->HandleGuildRemoveOpcode(packet);
+
+    for (TestPlayer* recipient : { kicked, leader, peer })
+    {
+        auto const events = GuildPacketCapture::ForSession(recipient->GetSession(), SMSG_GUILD_EVENT);
+        ASSERT_EQ(events.size(), 1u) << recipient->GetName();
+        EXPECT_EQ(events[0].GuildEventType, uint8(GE_REMOVED));
+        ASSERT_EQ(events[0].GuildEventParams.size(), 2u);
+        EXPECT_EQ(events[0].GuildEventParams[0], "Kicktarget");
+        EXPECT_EQ(events[0].GuildEventParams[1], "Kickleader");
+        EXPECT_EQ(events[0].UnreadBytes, 0u);
+    }
+
+    EXPECT_EQ(guild.GetMember(kicked->GetGUID()), nullptr);
+    EXPECT_EQ(kicked->GetGuildId(), 0u);
+    EXPECT_EQ(kicked->GetRank(), 0u);
+
+    ASSERT_EQ(GuildHookInit::Hooks.size(), 2u);
+    EXPECT_EQ(GuildHookInit::Hooks[0].Hook, GUILDHOOK_ON_REMOVE_MEMBER);
+    EXPECT_EQ(GuildHookInit::Hooks[0].Target, kicked->GetGUID());
+    EXPECT_FALSE(GuildHookInit::Hooks[0].IsDisbanding);
+    EXPECT_TRUE(GuildHookInit::Hooks[0].IsKicked);
+    EXPECT_EQ(GuildHookInit::Hooks[1].Hook, GUILDHOOK_ON_EVENT);
+    EXPECT_EQ(GuildHookInit::Hooks[1].EventType, uint8(GUILD_EVENT_LOG_UNINVITE_PLAYER));
+    EXPECT_EQ(GuildHookInit::Hooks[1].PlayerGuid1, leader->GetGUID().GetCounter());
+    EXPECT_EQ(GuildHookInit::Hooks[1].PlayerGuid2, kicked->GetGUID().GetCounter());
 }

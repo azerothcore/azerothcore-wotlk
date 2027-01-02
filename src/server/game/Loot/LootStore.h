@@ -67,6 +67,7 @@ public:
     friend class LootQuestReferenceTest;
     friend class LootItemStorageTest;
     friend class SpellExecuteLogTest;
+    friend class FishingBobberTest;
 protected:
     uint32 LoadLootTable();
     void Clear();

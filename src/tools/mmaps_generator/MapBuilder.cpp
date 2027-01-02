@@ -88,7 +88,6 @@ namespace MMAP
     {
         std::vector<std::string> files;
         uint32 mapID, tileX, tileY, tileID, count = 0, fsize = 0;
-        char filter[12];
 
         printf("Discovering maps... ");
         getDirContents(files, m_config->MapsPath());
@@ -122,9 +121,8 @@ namespace MMAP
             std::set<uint32>* tiles = m_tile.m_tiles;
             mapID = m_tile.m_mapId;
 
-            sprintf(filter, "%03u*.vmtile", mapID);
             files.clear();
-            getDirContents(files, m_config->VMapsPath(), filter);
+            getDirContents(files, m_config->VMapsPath(), Acore::StringFormat("{:03}*.vmtile", mapID));
             for (auto & file : files)
             {
                 fsize = file.size();
@@ -137,9 +135,8 @@ namespace MMAP
                 count++;
             }
 
-            sprintf(filter, "%03u*", mapID);
             files.clear();
-            getDirContents(files, m_config->MapsPath(), filter);
+            getDirContents(files, m_config->MapsPath(), Acore::StringFormat("{:03}*", mapID));
             for (auto & file : files)
             {
                 fsize = file.size();
@@ -562,9 +559,8 @@ namespace MMAP
         if (!file)
         {
             dtFreeNavMesh(navMesh);
-            char message[1024];
-            sprintf(message, "[Map %03i] Failed to open %s for writing!\n", mapID, fileName.c_str());
-            perror(message);
+            std::string const message = Acore::StringFormat("[Map {:03}] Failed to open {} for writing!\n", mapID, fileName);
+            perror(message.c_str());
             return;
         }
 
@@ -579,9 +575,8 @@ namespace MMAP
                                       dtNavMesh* navMesh)
     {
         // console output
-        char tileString[20];
-        sprintf(tileString, "[Map %03i] [%02i,%02i]: ", mapID, tileX, tileY);
-        printf("%s Building movemap tiles...\n", tileString);
+        std::string const tileString = Acore::StringFormat("[Map {:03}] [{:02},{:02}]: ", mapID, tileX, tileY);
+        printf("%s Building movemap tiles...\n", tileString.c_str());
 
         IntermediateValues iv;
         MmapTileRecastConfig const recastCfg = m_mapBuilder->getConfig().GetConfigForTile(mapID, tileX, tileY).toMMAPTileRecastConfig();
@@ -594,12 +589,12 @@ namespace MMAP
         if (tileResult.data)
         {
             dtTileRef tileRef = 0;
-            printf("%s Adding tile to navmesh...\n", tileString);
+            printf("%s Adding tile to navmesh...\n", tileString.c_str());
             // flags = 0: tileResult.data owns the buffer and frees it via dtFree
             dtStatus dtResult = navMesh->addTile(tileResult.data.get(), tileResult.size, 0, 0, &tileRef);
             if (!tileRef || dtResult != DT_SUCCESS)
             {
-                printf("%s Failed adding tile to navmesh!           \n", tileString);
+                printf("%s Failed adding tile to navmesh!           \n", tileString.c_str());
             }
             else
             {
@@ -613,13 +608,12 @@ namespace MMAP
                 FILE* file = fopen(fileName.c_str(), "wb");
                 if (!file)
                 {
-                    char message[1024];
-                    sprintf(message, "[Map %03i] Failed to open %s for writing!\n", mapID, fileName.c_str());
-                    perror(message);
+                    std::string const message = Acore::StringFormat("[Map {:03}] Failed to open {} for writing!\n", mapID, fileName);
+                    perror(message.c_str());
                 }
                 else
                 {
-                    printf("%s Writing to file...\n", tileString);
+                    printf("%s Writing to file...\n", tileString.c_str());
 
                     // write header
                     MmapTileHeader header;

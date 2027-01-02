@@ -2524,11 +2524,12 @@ public:
     [[nodiscard]] Group const* GetGroup() const { return (Group const*)m_group.getTarget(); }
     GroupReference& GetGroupRef() { return m_group; }
     void SetGroup(Group* group, int8 subgroup = -1);
+    void UpdateGroupLeaderFlag();
     void UpdateGroupVisibility();
     [[nodiscard]] uint8 GetSubGroup() const { return m_group.getSubGroup(); }
     [[nodiscard]] uint32 GetGroupUpdateFlag() const { return m_groupUpdateMask; }
     void SetGroupUpdateFlag(uint32 flag) { m_groupUpdateMask |= flag; }
-    // Unit reported in this member's party pet fields (active charm if any, otherwise own pet)
+    // Unit reported in this member's party pet fields (active charm if any, otherwise own pet or controllable guardian)
     [[nodiscard]] Unit* GetGroupPet() const;
     [[nodiscard]] uint64 GetAuraUpdateMaskForRaid() const { return m_auraRaidUpdateMask; }
     void SetAuraUpdateMaskForRaid(uint8 slot) { m_auraRaidUpdateMask |= (uint64(1) << slot); }
@@ -3015,9 +3016,10 @@ private:
     Item* _LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint32 timeDiff, Field* fields);
 
     // trans: holds a guild-paid repair's bank debit until the caller saves it with the repaired items
-    // guildRefused: set once a guild bank withdrawal was refused, so a repair-all reports it once
     uint32 _DurabilityRepair(uint16 pos, bool cost, float discountMod, bool guildBank,
-        CharacterDatabaseTransaction trans, bool& guildRefused);
+        CharacterDatabaseTransaction trans);
+    uint32 _DurabilityRepairAllGuild(float discountMod);
+    void _ApplyDurabilityRepair(Item* item, uint16 pos);
 
     CinematicMgr _cinematicMgr;
     std::unique_ptr<PlayerMovementMgr> _movementMgr;

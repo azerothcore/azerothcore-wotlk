@@ -20,6 +20,7 @@
 #include "Errors.h"
 #include "Log.h"
 #include "MapDefines.h"
+#include <cstring>
 
 namespace MMAP
 {
@@ -39,6 +40,17 @@ namespace MMAP
     }
 
     // ######################## MMapMgr ########################
+    bool MMapMgr::HasPerInstanceNavMesh(uint32 mapId)
+    {
+        switch (mapId)
+        {
+            case 604: // Gundrak
+                return true;
+            default:
+                return false;
+        }
+    }
+
     std::shared_ptr<dtNavMesh> MMapMgr::LoadNavMesh(uint32 mapId, std::string_view dataPath)
     {
         // load and init dtNavMesh - read parameters from file
@@ -134,6 +146,41 @@ namespace MMAP
         LOG_ERROR("maps", "MMAP:loadMap: Could not load {:03}{:02}{:02}.mmtile into navmesh", mapId, x, y);
         dtFree(data);
         return false;
+    }
+
+    bool MMapMgr::SwapTile(dtNavMesh* navMesh, unsigned char const* data, int dataSize)
+    {
+        if (!navMesh || !data || dataSize < static_cast<int>(sizeof(dtMeshHeader)))
+            return false;
+
+        dtMeshHeader const* header = reinterpret_cast<dtMeshHeader const*>(data);
+        if (header->magic != DT_NAVMESH_MAGIC || header->version != DT_NAVMESH_VERSION)
+            return false;
+
+        dtTileRef const oldRef = navMesh->getTileRefAt(header->x, header->y, header->layer);
+        if (!oldRef)
+            return false;
+
+        unsigned char* copy = static_cast<unsigned char*>(dtAlloc(static_cast<std::size_t>(dataSize), DT_ALLOC_PERM));
+        if (!copy)
+            return false;
+
+        std::memcpy(copy, data, static_cast<std::size_t>(dataSize));
+
+        if (dtStatusFailed(navMesh->removeTile(oldRef, nullptr, nullptr)))
+        {
+            dtFree(copy);
+            return false;
+        }
+
+        // Keep lastRef = 0 so the incremented tile salt stays and old polygon refs become invalid
+        if (dtStatusFailed(navMesh->addTile(copy, dataSize, DT_TILE_FREE_DATA, 0, nullptr)))
+        {
+            dtFree(copy);
+            return false;
+        }
+
+        return true;
     }
 
     ManagedNavMeshQuery MMapMgr::CreateNavMeshQuery(dtNavMesh* navMesh)

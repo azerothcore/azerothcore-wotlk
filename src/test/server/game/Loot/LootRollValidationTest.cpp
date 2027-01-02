@@ -331,6 +331,58 @@ protected:
         EXPECT_EQ(push.Count, count);
     }
 
+    // Rolls until each player has won a tie. About one roll in 100 ties, so a fair tie-break gets there long before
+    // the limit.
+    void ExpectBothPlayersCanWinTies(RollType typeA, RollType typeB)
+    {
+        constexpr uint32 maxRolls = 20000;
+
+        // One copy each, so thousands of wins don't fill the bags
+        _itemTemplate.MaxCount = 1;
+
+        ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(905040);
+        bool wonTieA = false;
+        bool wonTieB = false;
+        for (uint32 i = 0; i < maxRolls && !(wonTieA && wonTieB); ++i)
+        {
+            _group->AddRollForTest(rollGuid, &_loot, 0, ROLL_ALL_TYPE_MASK,
+                                   { { _playerA->GetGUID(), NOT_EMITED_YET },
+                                     { _playerB->GetGUID(), NOT_EMITED_YET } });
+
+            LootRollPacketCapture::Reset(_playerA->GetSession());
+            ASSERT_TRUE(_group->CountRollVote(_playerA->GetGUID(), rollGuid, typeA));
+            ASSERT_TRUE(_group->CountRollVote(_playerB->GetGUID(), rollGuid, typeB));
+            ASSERT_TRUE(_group->GetRolls().empty());
+
+            uint8 numberA = 0;
+            uint8 numberB = 0;
+            RollPacketEvent won;
+            for (RollPacketEvent const& ev : LootRollPacketCapture::Events)
+            {
+                if (ev.Opcode == SMSG_LOOT_ROLL_WON)
+                    won = ev;
+                // Votes use the same packet with number 0 or 128
+                else if (ev.Opcode == SMSG_LOOT_ROLL && ev.RollNumber >= 1 && ev.RollNumber <= 100)
+                    (ev.TargetGuid == _playerA->GetGUID() ? numberA : numberB) = ev.RollNumber;
+            }
+
+            ASSERT_GT(numberA, 0u);
+            ASSERT_GT(numberB, 0u);
+
+            bool const wonByA = won.TargetGuid == _playerA->GetGUID();
+            ASSERT_TRUE(wonByA || won.TargetGuid == _playerB->GetGUID());
+            EXPECT_EQ(won.RollNumber, std::max(numberA, numberB));
+            EXPECT_EQ(won.RollNumber, wonByA ? numberA : numberB);
+            EXPECT_EQ(won.RollType, uint8(wonByA ? typeA : typeB));
+
+            if (numberA == numberB)
+                (wonByA ? wonTieA : wonTieB) = true;
+        }
+
+        EXPECT_TRUE(wonTieA);
+        EXPECT_TRUE(wonTieB);
+    }
+
     ItemTemplate _itemTemplate{};
     ItemTemplate* _prevTemplate = nullptr;
     std::size_t _oldTemplateSize = 0;
@@ -753,4 +805,14 @@ TEST_F(LootRollValidationTest, MapTransferAcceptsOnlyPassAndHandlesMissingPlayer
     LootRollPacketCapture::Reset(sessionA);
     _group->SendPendingRollsToPlayer(_playerA, GetTestMap());
     EXPECT_EQ(CountCapturedOpcode(SMSG_LOOT_START_ROLL), 0u);
+}
+
+TEST_F(LootRollValidationTest, EitherPlayerCanWinTiedNeedRoll)
+{
+    ExpectBothPlayersCanWinTies(ROLL_NEED, ROLL_NEED);
+}
+
+TEST_F(LootRollValidationTest, EitherPlayerCanWinTiedGreedAndDisenchantRoll)
+{
+    ExpectBothPlayersCanWinTies(ROLL_GREED, ROLL_DISENCHANT);
 }
