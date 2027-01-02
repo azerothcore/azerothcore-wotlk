@@ -86,6 +86,11 @@ namespace Acore
     class VisibilityUpdateBatch;
 }
 
+namespace WorldPackets::Spells
+{
+    class MirrorImageData;
+}
+
 typedef std::list<Unit*> UnitList;
 typedef std::list< std::pair<Aura*, uint8> > DispelChargesList;
 
@@ -1907,6 +1912,10 @@ public:
     [[nodiscard]] bool HasSpellMagnetAura()         const { return HasAuraType(SPELL_AURA_SPELL_MAGNET); };
     [[nodiscard]] bool HasOpenStableAura()          const { return HasAuraType(SPELL_AURA_OPEN_STABLE); };
     [[nodiscard]] bool HasCloneCasterAura()         const { return HasAuraType(SPELL_AURA_CLONE_CASTER); };
+    void CaptureMirrorImageData(Unit const* caster);
+    void ClearMirrorImageData();
+    [[nodiscard]] uint32 GetMirrorImageDisplayId() const;
+    void FillMirrorImageData(WorldPackets::Spells::MirrorImageData& data) const;
     [[nodiscard]] bool HasReflectSpellsAura()       const { return HasAuraType(SPELL_AURA_REFLECT_SPELLS); };
     [[nodiscard]] bool HasDetectAmoreAura()         const { return HasAuraType(SPELL_AURA_DETECT_AMORE); };
     [[nodiscard]] bool HasAllowOnlyAbilityAura()    const { return HasAuraType(SPELL_AURA_ALLOW_ONLY_ABILITY); };
@@ -2408,6 +2417,7 @@ private:
     [[nodiscard]] static SpellHistory const* GetEmptySpellHistory();
 
     std::unique_ptr<SpellHistory> _spellHistory;
+    std::unique_ptr<WorldPackets::Spells::MirrorImageData> _mirrorImageData;
 
     typedef std::vector<std::pair<uint64 /*visibleFlag(uint32) + updateType(uint8)*/, BuildValuesCachedBuffer>> ValuesUpdateCache;
     ValuesUpdateCache _valuesUpdateCache;

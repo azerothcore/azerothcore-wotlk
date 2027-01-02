@@ -19,14 +19,19 @@
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "Define.h"
+#include "Item.h"
+#include "ItemTemplate.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
+#include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "ScriptDefines/GlobalScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
 #include "SpellAuras.h"
+#include "Unit.h"
 #include "UpdateFields.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -34,9 +39,11 @@
 #include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
 #include "gtest/gtest.h"
+#include <cstddef>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -57,6 +64,38 @@ constexpr uint8  TEST_FACE               = 3;
 constexpr uint8  TEST_HAIR_STYLE         = 4;
 constexpr uint8  TEST_HAIR_COLOR         = 5;
 constexpr uint8  TEST_FACIAL_HAIR        = 6;
+
+constexpr uint32 TEST_HELM_ENTRY         = 904901;
+constexpr uint32 TEST_CHEST_ENTRY        = 904902;
+constexpr uint32 TEST_CLOAK_ENTRY        = 904903;
+constexpr uint32 TEST_HELM_DISPLAY       = 11101;
+constexpr uint32 TEST_CHEST_DISPLAY      = 11102;
+constexpr uint32 TEST_CHEST_OVERRIDE     = 22202;
+constexpr uint32 TEST_CLOAK_DISPLAY      = 11103;
+constexpr uint32 TEST_ILLUSION_EXTRA_ID  = 9049;
+
+class MirrorImageItemOverride : public GlobalScript
+{
+public:
+    MirrorImageItemOverride()
+        : GlobalScript("MirrorImageItemOverride", { GLOBALHOOK_ON_MIRRORIMAGE_DISPLAY_ITEM }) { }
+
+    void OnMirrorImageDisplayItem(Item const* item, uint32& display) override
+    {
+        if (TargetEntry && item && item->GetEntry() == TargetEntry)
+            display = OverrideDisplay;
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new MirrorImageItemOverride();
+    }
+
+    inline static MirrorImageItemOverride* Instance = nullptr;
+    inline static uint32 TargetEntry = 0;
+    inline static uint32 OverrideDisplay = 0;
+};
 
 class MirrorImageCapture : public ServerScript
 {
@@ -89,6 +128,9 @@ protected:
     {
         IntegrationTestFixture::SetUp();
         MirrorImageCapture::EnsureRegistered();
+        MirrorImageItemOverride::EnsureRegistered();
+        MirrorImageItemOverride::TargetEntry = 0;
+        MirrorImageItemOverride::OverrideDisplay = 0;
 
         _cloneSpell = SpellInfoBuilder()
             .WithId(SPELL_TEST_CLONE_CASTER)
@@ -117,6 +159,7 @@ protected:
         Caster->SetNativeDisplayId(DISPLAY_HUMAN_MALE);
         Caster->SetDisplayId(DISPLAY_HUMAN_MALE);
         ObjectAccessor::AddObject<Player>(Caster);
+        _casterRegistered = true;
 
         Clone = CreateTestCreature(100, CREATURE_MIRROR_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS);
         Clone->SetNativeDisplayId(DISPLAY_CREATURE_GUARD);
@@ -131,6 +174,8 @@ protected:
     {
         MirrorImageCapture::Session = nullptr;
         MirrorImageCapture::Sent.clear();
+        MirrorImageItemOverride::TargetEntry = 0;
+        MirrorImageItemOverride::OverrideDisplay = 0;
 
         if (Clone)
         {
@@ -144,8 +189,11 @@ protected:
             _npcCreator = nullptr;
         }
 
-        if (Caster)
+        if (Caster && _casterRegistered)
+        {
             ObjectAccessor::RemoveObject<Player>(Caster);
+            _casterRegistered = false;
+        }
 
         for (uint32 displayId : _loadedDisplayIds)
             sCreatureDisplayInfoStore.SetEntry(displayId, nullptr);
@@ -157,6 +205,17 @@ protected:
         _loadedExtraIds.clear();
 
         IntegrationTestFixture::TearDown();
+
+        if (!_registeredItemEntries.empty())
+        {
+            auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+            for (uint32 entry : _registeredItemEntries)
+                (*templates)[entry] = nullptr;
+
+            templates->resize(_oldTemplateSize);
+            _registeredItemEntries.clear();
+            _ownedItemTemplates.clear();
+        }
     }
 
     bool LoadDisplayDbcEntries(std::vector<uint32> const& displayIds)
@@ -210,6 +269,77 @@ protected:
         return _npcCreator;
     }
 
+    void RemoveCasterFromWorld()
+    {
+        ASSERT_NE(Caster, nullptr);
+        // RemoveFromWorld drops the player from Map::_playersByGuid (used by ObjectAccessor::GetUnit).
+        if (Caster->IsInWorld())
+            Caster->RemoveFromWorld();
+
+        if (_casterRegistered)
+        {
+            ObjectAccessor::RemoveObject<Player>(Caster);
+            _casterRegistered = false;
+        }
+
+        ASSERT_EQ(ObjectAccessor::GetUnit(*Clone, Caster->GetGUID()), nullptr);
+    }
+
+    void RemoveNpcCreatorFromWorld()
+    {
+        ASSERT_NE(_npcCreator, nullptr);
+        ObjectGuid const guid = _npcCreator->GetGUID();
+        GetTestMap()->GetObjectsStore().Remove<Creature>(guid);
+        _npcCreator = nullptr;
+        ASSERT_EQ(ObjectAccessor::GetUnit(*Clone, guid), nullptr);
+    }
+
+    void EquipTestItem(uint32 entry, uint32 invType, EquipmentSlots slot, uint32 displayId)
+    {
+        auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+        if (_registeredItemEntries.empty())
+            _oldTemplateSize = templates->size();
+
+        if (templates->size() <= entry)
+            templates->resize(entry + 1);
+
+        auto tmpl = std::make_unique<ItemTemplate>();
+        tmpl->ItemId = entry;
+        tmpl->Class = ITEM_CLASS_ARMOR;
+        tmpl->SubClass = ITEM_SUBCLASS_ARMOR_MISC;
+        tmpl->InventoryType = invType;
+        tmpl->DisplayInfoID = displayId;
+        tmpl->Quality = ITEM_QUALITY_NORMAL;
+        tmpl->Stackable = 1;
+        tmpl->AllowableClass = -1;
+        tmpl->AllowableRace = -1;
+        tmpl->Bonding = NO_BIND;
+
+        (*templates)[entry] = tmpl.get();
+        _ownedItemTemplates.push_back(std::move(tmpl));
+        _registeredItemEntries.push_back(entry);
+
+        Item* item = Item::CreateItem(entry, 1, Caster);
+        ASSERT_NE(item, nullptr);
+        ASSERT_NE(Caster->EquipItem(uint16((INVENTORY_SLOT_BAG_0 << 8) | slot), item, true), nullptr);
+    }
+
+    void RegisterSyntheticRacialIllusion(uint32 displayId, uint32 extraId, uint32 raceId, uint32 sexId)
+    {
+        auto* display = new CreatureDisplayInfoEntry{};
+        display->Displayid = displayId;
+        display->ExtendedDisplayInfoID = extraId;
+        sCreatureDisplayInfoStore.SetEntry(displayId, display);
+        _loadedDisplayIds.push_back(displayId);
+
+        auto* extra = new CreatureDisplayInfoExtraEntry{};
+        extra->DisplayRaceID = raceId;
+        extra->DisplaySexID = sexId;
+        extra->Flags = 1;
+        sCreatureDisplayInfoExtraStore.SetEntry(extraId, extra);
+        _loadedExtraIds.push_back(extraId);
+    }
+
     static std::vector<WorldPacket> const& SentPackets() { return MirrorImageCapture::Sent; }
 
     TestPlayer* Viewer = nullptr;
@@ -218,12 +348,16 @@ protected:
 
 private:
     TestCreature* _npcCreator = nullptr;
+    bool _casterRegistered = false;
     std::unique_ptr<SpellInfo> _cloneSpell;
     SpellDurationEntry _durationEntry{};
     DBCStorage<CreatureDisplayInfoEntry> _displays{ CreatureDisplayInfofmt };
     DBCStorage<CreatureDisplayInfoExtraEntry> _extras{ CreatureDisplayInfoExtrafmt };
     std::vector<uint32> _loadedDisplayIds;
     std::vector<uint32> _loadedExtraIds;
+    std::size_t _oldTemplateSize = 0;
+    std::vector<std::unique_ptr<ItemTemplate>> _ownedItemTemplates;
+    std::vector<uint32> _registeredItemEntries;
 };
 }
 
@@ -368,5 +502,176 @@ TEST_F(MirrorImageDataTest, PlayerRacialIllusionUsesDisplayExtraRaceAndSex)
     for (int i = 0; i < 11; ++i)
         EXPECT_EQ(packet.read<uint32>(), 0u);
 
+    EXPECT_EQ(packet.rpos(), packet.size());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MirrorImageDataTest, OfflineCreatorUsesSnapshotAppearanceAndItems)
+{
+    EquipTestItem(TEST_HELM_ENTRY, INVTYPE_HEAD, EQUIPMENT_SLOT_HEAD, TEST_HELM_DISPLAY);
+    EquipTestItem(TEST_CHEST_ENTRY, INVTYPE_CHEST, EQUIPMENT_SLOT_CHEST, TEST_CHEST_DISPLAY);
+    EquipTestItem(TEST_CLOAK_ENTRY, INVTYPE_CLOAK, EQUIPMENT_SLOT_BACK, TEST_CLOAK_DISPLAY);
+    Caster->SetPlayerFlag(PLAYER_FLAGS_HIDE_HELM);
+    MirrorImageItemOverride::TargetEntry = TEST_CHEST_ENTRY;
+    MirrorImageItemOverride::OverrideDisplay = TEST_CHEST_OVERRIDE;
+
+    ApplyCloneAura(Caster, Clone);
+    ASSERT_EQ(Clone->GetDisplayId(), DISPLAY_HUMAN_MALE);
+
+    RemoveCasterFromWorld();
+    RequestMirrorImageData(Clone->GetGUID());
+
+    ASSERT_EQ(SentPackets().size(), 1u);
+    WorldPacket packet(SentPackets()[0]);
+    ASSERT_EQ(packet.size(), 68u);
+    EXPECT_EQ(packet.read<ObjectGuid>(), Clone->GetGUID());
+    EXPECT_EQ(packet.read<uint32>(), DISPLAY_HUMAN_MALE);
+    EXPECT_EQ(packet.read<uint8>(), RACE_HUMAN);
+    EXPECT_EQ(packet.read<uint8>(), GENDER_MALE);
+    EXPECT_EQ(packet.read<uint8>(), CLASS_MAGE);
+    EXPECT_EQ(packet.read<uint8>(), TEST_SKIN);
+    EXPECT_EQ(packet.read<uint8>(), TEST_FACE);
+    EXPECT_EQ(packet.read<uint8>(), TEST_HAIR_STYLE);
+    EXPECT_EQ(packet.read<uint8>(), TEST_HAIR_COLOR);
+    EXPECT_EQ(packet.read<uint8>(), TEST_FACIAL_HAIR);
+    EXPECT_EQ(packet.read<uint32>(), TEST_GUILD_ID);
+    EXPECT_EQ(packet.read<uint32>(), 0u);                  // Head hidden by PLAYER_FLAGS_HIDE_HELM
+    EXPECT_EQ(packet.read<uint32>(), 0u);                  // Shoulders
+    EXPECT_EQ(packet.read<uint32>(), 0u);                  // Shirt
+    EXPECT_EQ(packet.read<uint32>(), TEST_CHEST_OVERRIDE); // Chest overridden by GlobalScript hook
+    EXPECT_EQ(packet.read<uint32>(), 0u);                  // Waist
+    EXPECT_EQ(packet.read<uint32>(), 0u);                  // Legs
+    EXPECT_EQ(packet.read<uint32>(), 0u);                  // Feet
+    EXPECT_EQ(packet.read<uint32>(), 0u);                  // Wrists
+    EXPECT_EQ(packet.read<uint32>(), 0u);                  // Hands
+    EXPECT_EQ(packet.read<uint32>(), TEST_CLOAK_DISPLAY);  // Back
+    EXPECT_EQ(packet.read<uint32>(), 0u);                  // Tabard
+    EXPECT_EQ(packet.rpos(), packet.size());
+
+    // Temporary display change on the clone sends a short packet, and restoring returns to the snapshot.
+    Clone->SetDisplayId(DISPLAY_BEAR_FORM);
+    RequestMirrorImageData(Clone->GetGUID());
+
+    ASSERT_EQ(SentPackets().size(), 1u);
+    WorldPacket shortPacket(SentPackets()[0]);
+    ASSERT_EQ(shortPacket.size(), 13u);
+    EXPECT_EQ(shortPacket.read<ObjectGuid>(), Clone->GetGUID());
+    EXPECT_EQ(shortPacket.read<uint32>(), DISPLAY_BEAR_FORM);
+    EXPECT_EQ(shortPacket.read<uint8>(), 0u);
+    EXPECT_EQ(shortPacket.rpos(), shortPacket.size());
+
+    Clone->RestoreDisplayId();
+    EXPECT_EQ(Clone->GetDisplayId(), DISPLAY_HUMAN_MALE);
+
+    RequestMirrorImageData(Clone->GetGUID());
+
+    ASSERT_EQ(SentPackets().size(), 1u);
+    WorldPacket restoredPacket(SentPackets()[0]);
+    ASSERT_EQ(restoredPacket.size(), 68u);
+    EXPECT_EQ(restoredPacket.read<ObjectGuid>(), Clone->GetGUID());
+    EXPECT_EQ(restoredPacket.read<uint32>(), DISPLAY_HUMAN_MALE);
+    EXPECT_EQ(restoredPacket.read<uint8>(), RACE_HUMAN);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MirrorImageDataTest, OfflineCreatorRacialIllusionUsesSnapshotRaceAndSex)
+{
+    RegisterSyntheticRacialIllusion(DISPLAY_GNOME_ILLUSION, TEST_ILLUSION_EXTRA_ID, RACE_GNOME, GENDER_FEMALE);
+
+    Caster->SetDisplayId(DISPLAY_GNOME_ILLUSION);
+    ApplyCloneAura(Caster, Clone);
+    RemoveCasterFromWorld();
+
+    RequestMirrorImageData(Clone->GetGUID());
+
+    ASSERT_EQ(SentPackets().size(), 1u);
+    WorldPacket packet(SentPackets()[0]);
+    ASSERT_EQ(packet.size(), 68u);
+    EXPECT_EQ(packet.read<ObjectGuid>(), Clone->GetGUID());
+    EXPECT_EQ(packet.read<uint32>(), DISPLAY_GNOME_ILLUSION);
+    EXPECT_EQ(packet.read<uint8>(), RACE_GNOME);
+    EXPECT_EQ(packet.read<uint8>(), GENDER_FEMALE);
+    EXPECT_EQ(packet.read<uint8>(), CLASS_MAGE);
+    EXPECT_EQ(packet.read<uint8>(), TEST_SKIN);
+    EXPECT_EQ(packet.read<uint8>(), TEST_FACE);
+    EXPECT_EQ(packet.read<uint8>(), TEST_HAIR_STYLE);
+    EXPECT_EQ(packet.read<uint8>(), TEST_HAIR_COLOR);
+    EXPECT_EQ(packet.read<uint8>(), TEST_FACIAL_HAIR);
+    EXPECT_EQ(packet.read<uint32>(), TEST_GUILD_ID);
+    for (int i = 0; i < 11; ++i)
+        EXPECT_EQ(packet.read<uint32>(), 0u);
+
+    EXPECT_EQ(packet.rpos(), packet.size());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MirrorImageDataTest, OfflineCreatureCreatorSendsShortPacketAndRestoresDisplay)
+{
+    TestCreature* npcCreator = CreateRegisteredNpcCreator(DISPLAY_CREATURE_GUARD);
+
+    ApplyCloneAura(npcCreator, Clone);
+
+    RemoveNpcCreatorFromWorld();
+    RequestMirrorImageData(Clone->GetGUID());
+
+    ASSERT_EQ(SentPackets().size(), 1u);
+    WorldPacket packet(SentPackets()[0]);
+    ASSERT_EQ(packet.size(), 13u);
+    EXPECT_EQ(packet.read<ObjectGuid>(), Clone->GetGUID());
+    EXPECT_EQ(packet.read<uint32>(), DISPLAY_CREATURE_GUARD);
+    EXPECT_EQ(packet.read<uint8>(), 0u);
+    EXPECT_EQ(packet.rpos(), packet.size());
+
+    Clone->SetDisplayId(DISPLAY_BEAR_FORM);
+    Clone->RestoreDisplayId();
+    EXPECT_EQ(Clone->GetDisplayId(), DISPLAY_CREATURE_GUARD);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MirrorImageDataTest, OnlineCreatorChangesKeepCreationLookAndDisplay)
+{
+    EquipTestItem(TEST_CHEST_ENTRY, INVTYPE_CHEST, EQUIPMENT_SLOT_CHEST, TEST_CHEST_DISPLAY);
+    EquipTestItem(TEST_CLOAK_ENTRY, INVTYPE_CLOAK, EQUIPMENT_SLOT_BACK, TEST_CLOAK_DISPLAY);
+
+    ApplyCloneAura(Caster, Clone);
+    ASSERT_EQ(Clone->GetDisplayId(), DISPLAY_HUMAN_MALE);
+
+    // Creator equips a helm, hides cloak, changes guild and shifts form while still on the map
+    EquipTestItem(TEST_HELM_ENTRY, INVTYPE_HEAD, EQUIPMENT_SLOT_HEAD, TEST_HELM_DISPLAY);
+    Caster->SetPlayerFlag(PLAYER_FLAGS_HIDE_CLOAK);
+    Caster->SetUInt32Value(PLAYER_GUILDID, TEST_GUILD_ID + 1);
+    Caster->SetDisplayId(DISPLAY_BEAR_FORM);
+
+    Clone->SetDisplayId(DISPLAY_CREATURE_GUARD);
+    Clone->RestoreDisplayId();
+    EXPECT_EQ(Clone->GetDisplayId(), DISPLAY_HUMAN_MALE);
+
+    RequestMirrorImageData(Clone->GetGUID());
+
+    ASSERT_EQ(SentPackets().size(), 1u);
+    WorldPacket packet(SentPackets()[0]);
+    ASSERT_EQ(packet.size(), 68u);
+    EXPECT_EQ(packet.read<ObjectGuid>(), Clone->GetGUID());
+    EXPECT_EQ(packet.read<uint32>(), DISPLAY_HUMAN_MALE);
+    EXPECT_EQ(packet.read<uint8>(), RACE_HUMAN);
+    EXPECT_EQ(packet.read<uint8>(), GENDER_MALE);
+    EXPECT_EQ(packet.read<uint8>(), CLASS_MAGE);
+    EXPECT_EQ(packet.read<uint8>(), TEST_SKIN);
+    EXPECT_EQ(packet.read<uint8>(), TEST_FACE);
+    EXPECT_EQ(packet.read<uint8>(), TEST_HAIR_STYLE);
+    EXPECT_EQ(packet.read<uint8>(), TEST_HAIR_COLOR);
+    EXPECT_EQ(packet.read<uint8>(), TEST_FACIAL_HAIR);
+    EXPECT_EQ(packet.read<uint32>(), TEST_GUILD_ID);
+    EXPECT_EQ(packet.read<uint32>(), 0u);                 // Head was empty when cloned
+    EXPECT_EQ(packet.read<uint32>(), 0u);                 // Shoulders
+    EXPECT_EQ(packet.read<uint32>(), 0u);                 // Shirt
+    EXPECT_EQ(packet.read<uint32>(), TEST_CHEST_DISPLAY); // Chest
+    EXPECT_EQ(packet.read<uint32>(), 0u);                 // Waist
+    EXPECT_EQ(packet.read<uint32>(), 0u);                 // Legs
+    EXPECT_EQ(packet.read<uint32>(), 0u);                 // Feet
+    EXPECT_EQ(packet.read<uint32>(), 0u);                 // Wrists
+    EXPECT_EQ(packet.read<uint32>(), 0u);                 // Hands
+    EXPECT_EQ(packet.read<uint32>(), TEST_CLOAK_DISPLAY); // Back was visible when cloned
+    EXPECT_EQ(packet.read<uint32>(), 0u);                 // Tabard
     EXPECT_EQ(packet.rpos(), packet.size());
 }
