@@ -1052,6 +1052,10 @@ bool IsItemNeededByOtherLoggedQuest(Player const* player, uint32 itemId, uint32 
         for (uint8 j = 0; j < QUEST_ITEM_OBJECTIVES_COUNT; ++j)
             if (otherQuest->RequiredItemId[j] == itemId)
                 return true;
+
+        for (uint8 j = 0; j < QUEST_SOURCE_ITEM_IDS_COUNT; ++j)
+            if (otherQuest->ItemDrop[j] == itemId)
+                return true;
     }
 
     return false;

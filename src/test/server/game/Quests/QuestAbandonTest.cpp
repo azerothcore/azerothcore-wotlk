@@ -465,3 +465,20 @@ TEST_F(QuestAbandonTest, AbandonRemovesAllCopiesOfQuestBoundSourceItem)
     EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET1), nullptr);
     EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, BANK_SLOT_ITEM_START), nullptr);
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(QuestAbandonTest, AbandonKeepsItemListedInOtherQuestItemDrop)
+{
+    PutQuestInSlot(0, QUEST_SHARED_DROP_B, QUEST_STATUS_COMPLETE, 1);
+    PutQuestInSlot(1, QUEST_ITEM_DROP_A, QUEST_STATUS_INCOMPLETE);
+    GiveItem(ITEM_SHARED_DROP, 3);
+
+    AbandonSlot(0);
+
+    EXPECT_EQ(Tester->GetQuestSlotQuestId(0), 0u);
+    EXPECT_EQ(Tester->GetItemCount(ITEM_SHARED_DROP), 3u);
+
+    AbandonSlot(1);
+
+    EXPECT_EQ(Tester->GetItemCount(ITEM_SHARED_DROP), 0u);
+}
