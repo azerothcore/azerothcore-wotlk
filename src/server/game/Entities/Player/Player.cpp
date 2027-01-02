@@ -51,6 +51,7 @@
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
+#include "Duration.h"
 #include "Formulas.h"
 #include "GameEventMgr.h"
 #include "GameGraveyard.h"
@@ -1618,6 +1619,9 @@ void Player::AddToWorld()
 
 void Player::RemoveFromWorld()
 {
+    // The client closes the window of an offer when it leaves the map
+    _pendingLevelGrants.clear();
+
     // cleanup
     if (IsInWorld())
     {
@@ -13398,19 +13402,22 @@ ReferAFriendError Player::GetLevelGrantError(Player const* target) const
 
 void Player::SetPendingLevelGrant(ObjectGuid granterGuid, Milliseconds duration)
 {
-    _pendingLevelGrantGranter = granterGuid;
-    _pendingLevelGrantExpireTime = GameTime::Now() + duration;
+    TimePoint now = GameTime::Now();
+    std::erase_if(_pendingLevelGrants, [now](auto const& entry) { return now > entry.second; });
+    if (!granterGuid)
+        return;
+
+    _pendingLevelGrants[granterGuid] = now + duration;
 }
 
 bool Player::ConsumePendingLevelGrant(ObjectGuid granterGuid)
 {
-    if (!_pendingLevelGrantGranter || _pendingLevelGrantGranter != granterGuid)
+    TimePoint now = GameTime::Now();
+    std::erase_if(_pendingLevelGrants, [now](auto const& entry) { return now > entry.second; });
+    if (!granterGuid)
         return false;
 
-    bool valid = GameTime::Now() <= _pendingLevelGrantExpireTime;
-    _pendingLevelGrantGranter.Clear();
-    _pendingLevelGrantExpireTime = TimePoint::min();
-    return valid;
+    return _pendingLevelGrants.erase(granterGuid) > 0;
 }
 
 uint32 Player::GetBaseWeaponSkillValue(WeaponAttackType attType) const

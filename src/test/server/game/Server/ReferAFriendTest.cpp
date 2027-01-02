@@ -19,6 +19,7 @@
 #include "BattlegroundMgr.h"
 #include "BattlegroundQueue.h"
 #include "DBCStructure.h"
+#include "Duration.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
@@ -583,4 +584,207 @@ TEST_F(ReferAFriendTest, AcceptGrantLevelRemovesRecipientFromPvPQueues)
 
     Recruiter->SetGroup(nullptr);
     Recruit->SetGroup(nullptr);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ReferAFriendTest, ConcurrentOffersPreserveFirstGranterAndSpendEachOnce)
+{
+    Group group;
+    Recruiter->SetGroup(&group, 0);
+    Recruit->SetGroup(&group, 0);
+    OtherRecruit->SetGroup(&group, 0);
+
+    Recruit->SetGrantableLevels(1);
+    OtherRecruit->SetGrantableLevels(1);
+
+    SendGrantLevel(Recruit, Recruiter->GetGUID());
+    SendGrantLevel(OtherRecruit, Recruiter->GetGUID());
+
+    ASSERT_EQ(RafPacketCapture::Packets.size(), 2u);
+    EXPECT_EQ(RafPacketCapture::Packets[0].Opcode, SMSG_PROPOSE_LEVEL_GRANT);
+    EXPECT_EQ(ReadProposeGranter(RafPacketCapture::Packets[0]), Recruit->GetGUID());
+    EXPECT_EQ(RafPacketCapture::Packets[1].Opcode, SMSG_PROPOSE_LEVEL_GRANT);
+    EXPECT_EQ(ReadProposeGranter(RafPacketCapture::Packets[1]), OtherRecruit->GetGUID());
+
+    // Accepting the first offer still works after the second recruit proposes.
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    ASSERT_EQ(GiveLevelTracker::GrantedLevels.size(), 1u);
+    EXPECT_EQ(GiveLevelTracker::GrantedLevels[0].first, Recruiter->GetGUID());
+    EXPECT_EQ(GiveLevelTracker::GrantedLevels[0].second, 41u);
+    EXPECT_EQ(Recruit->GetGrantableLevels(), 0u);
+    EXPECT_EQ(Recruit->GetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_RAF_GRANTABLE_LEVEL), 0u);
+    EXPECT_EQ(OtherRecruit->GetGrantableLevels(), 1u);
+
+    // Replaying the first accept is ignored.
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    EXPECT_EQ(GiveLevelTracker::GrantedLevels.size(), 1u);
+    EXPECT_EQ(Recruit->GetGrantableLevels(), 0u);
+
+    // Accepting the second offer also spends its single grantable level once.
+    Recruiter->SetLevel(41);
+    SendAcceptGrantLevel(Recruiter, OtherRecruit->GetGUID());
+    ASSERT_EQ(GiveLevelTracker::GrantedLevels.size(), 2u);
+    EXPECT_EQ(GiveLevelTracker::GrantedLevels[1].second, 42u);
+    EXPECT_EQ(OtherRecruit->GetGrantableLevels(), 0u);
+    EXPECT_EQ(OtherRecruit->GetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_RAF_GRANTABLE_LEVEL), 0u);
+
+    SendAcceptGrantLevel(Recruiter, OtherRecruit->GetGUID());
+    EXPECT_EQ(GiveLevelTracker::GrantedLevels.size(), 2u);
+    EXPECT_EQ(OtherRecruit->GetGrantableLevels(), 0u);
+
+    Recruiter->SetGroup(nullptr);
+    Recruit->SetGroup(nullptr);
+    OtherRecruit->SetGroup(nullptr);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ReferAFriendTest, RepeatedOfferFromSameGranterRefreshesWithoutOverwritingOther)
+{
+    Group group;
+    Recruiter->SetGroup(&group, 0);
+    Recruit->SetGroup(&group, 0);
+    OtherRecruit->SetGroup(&group, 0);
+
+    // A renewed offer refreshes that granter's expiry without stacking or replacing another granter.
+    Recruiter->SetPendingLevelGrant(Recruit->GetGUID(), Milliseconds(-1));
+    SendGrantLevel(OtherRecruit, Recruiter->GetGUID());
+    SendGrantLevel(Recruit, Recruiter->GetGUID());
+
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    ASSERT_EQ(GiveLevelTracker::GrantedLevels.size(), 1u);
+    EXPECT_EQ(Recruit->GetGrantableLevels(), 2u);
+
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    EXPECT_EQ(GiveLevelTracker::GrantedLevels.size(), 1u);
+    EXPECT_EQ(Recruit->GetGrantableLevels(), 2u);
+
+    SendAcceptGrantLevel(Recruiter, OtherRecruit->GetGUID());
+    ASSERT_EQ(GiveLevelTracker::GrantedLevels.size(), 2u);
+    EXPECT_EQ(OtherRecruit->GetGrantableLevels(), 2u);
+
+    Recruiter->SetGroup(nullptr);
+    Recruit->SetGroup(nullptr);
+    OtherRecruit->SetGroup(nullptr);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ReferAFriendTest, ExpiredOfferIsPrunedWithoutClearingValidOffer)
+{
+    Group group;
+    Recruiter->SetGroup(&group, 0);
+    Recruit->SetGroup(&group, 0);
+    OtherRecruit->SetGroup(&group, 0);
+
+    Recruiter->SetPendingLevelGrant(Recruit->GetGUID(), Minutes(1));
+    Recruiter->SetPendingLevelGrant(OtherRecruit->GetGUID(), Milliseconds(-1));
+
+    SendAcceptGrantLevel(Recruiter, OtherRecruit->GetGUID());
+    EXPECT_TRUE(GiveLevelTracker::GrantedLevels.empty());
+    EXPECT_EQ(OtherRecruit->GetGrantableLevels(), 3u);
+
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    ASSERT_EQ(GiveLevelTracker::GrantedLevels.size(), 1u);
+    EXPECT_EQ(Recruit->GetGrantableLevels(), 2u);
+
+    Recruiter->SetGroup(nullptr);
+    Recruit->SetGroup(nullptr);
+    OtherRecruit->SetGroup(nullptr);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ReferAFriendTest, LeavingTheMapClearsPendingLevelGrants)
+{
+    Group group;
+    Recruiter->SetGroup(&group, 0);
+    Recruit->SetGroup(&group, 0);
+    OtherRecruit->SetGroup(&group, 0);
+
+    SendGrantLevel(Recruit, Recruiter->GetGUID());
+    SendGrantLevel(OtherRecruit, Recruiter->GetGUID());
+
+    Recruiter->Player::RemoveFromWorld();
+
+    EXPECT_FALSE(Recruiter->ConsumePendingLevelGrant(Recruit->GetGUID()));
+    EXPECT_FALSE(Recruiter->ConsumePendingLevelGrant(OtherRecruit->GetGUID()));
+
+    Recruiter->SetGroup(nullptr);
+    Recruit->SetGroup(nullptr);
+    OtherRecruit->SetGroup(nullptr);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ReferAFriendTest, ConcurrentOffersRejectOfflineGranterWithoutClearingOther)
+{
+    Group group;
+    Recruiter->SetGroup(&group, 0);
+    Recruit->SetGroup(&group, 0);
+    OtherRecruit->SetGroup(&group, 0);
+
+    SendGrantLevel(Recruit, Recruiter->GetGUID());
+    SendGrantLevel(OtherRecruit, Recruiter->GetGUID());
+
+    // The second granter logs out before the offers are answered.
+    OtherRecruit->SetGroup(nullptr);
+    OtherRecruit->CleanupsBeforeDelete();
+    ObjectAccessor::RemoveObject<Player>(OtherRecruit);
+
+    SendAcceptGrantLevel(Recruiter, OtherRecruit->GetGUID());
+    EXPECT_TRUE(GiveLevelTracker::GrantedLevels.empty());
+    EXPECT_EQ(OtherRecruit->GetGrantableLevels(), 3u);
+
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    ASSERT_EQ(GiveLevelTracker::GrantedLevels.size(), 1u);
+    EXPECT_EQ(Recruit->GetGrantableLevels(), 2u);
+
+    Recruiter->SetGroup(nullptr);
+    Recruit->SetGroup(nullptr);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ReferAFriendTest, ConcurrentOffersRecheckReceiverLevelLimitsBetweenAccepts)
+{
+    Group group;
+    Recruiter->SetGroup(&group, 0);
+    Recruit->SetGroup(&group, 0);
+    OtherRecruit->SetGroup(&group, 0);
+
+    // Reaching the RAF bonus level cap on the first accept rejects the second offer.
+    Recruit->SetLevel(70);
+    OtherRecruit->SetLevel(70);
+    Recruiter->SetLevel(59);
+
+    SendGrantLevel(Recruit, Recruiter->GetGUID());
+    SendGrantLevel(OtherRecruit, Recruiter->GetGUID());
+
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    ASSERT_EQ(GiveLevelTracker::GrantedLevels.size(), 1u);
+    EXPECT_EQ(GiveLevelTracker::GrantedLevels[0].second, 60u);
+    EXPECT_EQ(Recruit->GetGrantableLevels(), 2u);
+
+    Recruiter->SetLevel(60);
+    SendAcceptGrantLevel(Recruiter, OtherRecruit->GetGUID());
+    EXPECT_EQ(GiveLevelTracker::GrantedLevels.size(), 1u);
+    EXPECT_EQ(OtherRecruit->GetGrantableLevels(), 3u);
+
+    // Reaching the second granter's level on the first accept also rejects the second offer.
+    Recruit->SetLevel(50);
+    OtherRecruit->SetLevel(50);
+    Recruiter->SetLevel(49);
+
+    SendGrantLevel(Recruit, Recruiter->GetGUID());
+    SendGrantLevel(OtherRecruit, Recruiter->GetGUID());
+
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    ASSERT_EQ(GiveLevelTracker::GrantedLevels.size(), 2u);
+    EXPECT_EQ(GiveLevelTracker::GrantedLevels[1].second, 50u);
+    EXPECT_EQ(Recruit->GetGrantableLevels(), 1u);
+
+    Recruiter->SetLevel(50);
+    SendAcceptGrantLevel(Recruiter, OtherRecruit->GetGUID());
+    EXPECT_EQ(GiveLevelTracker::GrantedLevels.size(), 2u);
+    EXPECT_EQ(OtherRecruit->GetGrantableLevels(), 3u);
+
+    Recruiter->SetGroup(nullptr);
+    Recruit->SetGroup(nullptr);
+    OtherRecruit->SetGroup(nullptr);
 }
