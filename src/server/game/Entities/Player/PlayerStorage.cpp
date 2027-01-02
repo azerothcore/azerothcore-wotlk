@@ -3051,6 +3051,33 @@ void Player::VisualizeItem(uint8 slot, Item* pItem)
     pItem->SetState(ITEM_CHANGED, this);
 }
 
+void Player::_UpdateRemovedWeaponStats(uint8 slot)
+{
+    WeaponAttackType const attackType = Player::GetAttackBySlot(slot);
+    if (attackType == MAX_ATTACK)
+        return;
+
+    if (slot == EQUIPMENT_SLOT_MAINHAND)
+    {
+        UpdateExpertise(BASE_ATTACK);
+        UpdateAttackPowerAndDamage(); // Predatory Strikes counts the weapon in this slot
+    }
+    else if (slot == EQUIPMENT_SLOT_OFFHAND)
+        UpdateExpertise(OFF_ATTACK);
+
+    // update armor penetration - passive auras may need it
+    RecalculateRating(CR_ARMOR_PENETRATION);
+
+    if (slot == EQUIPMENT_SLOT_MAINHAND || slot == EQUIPMENT_SLOT_OFFHAND)
+        UpdateTitansGrip();
+
+    // _ApplyItemMods runs while m_items[slot] is still set for meta gem checks
+    if (slot == EQUIPMENT_SLOT_RANGED)
+        _ApplyAmmoBonuses();
+
+    UpdateWeaponDependentAuras(attackType);
+}
+
 void Player::RemoveItem(uint8 bag, uint8 slot, bool update)
 {
     // note: removeitem does not actually change the item
@@ -3083,31 +3110,7 @@ void Player::RemoveItem(uint8 bag, uint8 slot, bool update)
 
             m_items[slot] = nullptr;
 
-            // remove item dependent auras and casts (only weapon and armor slots)
-            if (slot < INVENTORY_SLOT_BAG_END && slot < EQUIPMENT_SLOT_END)
-            {
-                // remove held enchantments, update expertise
-                if (slot == EQUIPMENT_SLOT_MAINHAND)
-                {
-                    UpdateExpertise(BASE_ATTACK);
-                    UpdateAttackPowerAndDamage(); // Predatory Strikes counts the weapon in this slot
-                }
-                else if (slot == EQUIPMENT_SLOT_OFFHAND)
-                {
-                    UpdateExpertise(OFF_ATTACK);
-                }
-
-                // update armor penetration - passive auras may need it
-                switch (slot)
-                {
-                    case EQUIPMENT_SLOT_MAINHAND:
-                    case EQUIPMENT_SLOT_OFFHAND:
-                    case EQUIPMENT_SLOT_RANGED:
-                        RecalculateRating(CR_ARMOR_PENETRATION);
-                    default:
-                        break;
-                }
-            }
+            _UpdateRemovedWeaponStats(slot);
 
             SetGuidValue(PLAYER_FIELD_INV_SLOT_HEAD + (slot * 2), ObjectGuid::Empty);
 
@@ -3223,31 +3226,12 @@ void Player::DestroyItem(uint8 bag, uint8 slot, bool update)
                 _ApplyItemMods(pItem, slot, false);
             }
 
-            if (slot < EQUIPMENT_SLOT_END)
-            {
-                // update expertise and armor penetration - passive auras may need it
-                switch (slot)
-                {
-                    case EQUIPMENT_SLOT_MAINHAND:
-                    case EQUIPMENT_SLOT_OFFHAND:
-                    case EQUIPMENT_SLOT_RANGED:
-                        RecalculateRating(CR_ARMOR_PENETRATION);
-                    default:
-                        break;
-                }
-
-                if (slot == EQUIPMENT_SLOT_MAINHAND)
-                    UpdateExpertise(BASE_ATTACK);
-                else if (slot == EQUIPMENT_SLOT_OFFHAND)
-                    UpdateExpertise(OFF_ATTACK);
-
-                // equipment visual show
-                SetVisibleItemSlot(slot, nullptr);
-            }
-
             m_items[slot] = nullptr;
-            if (slot == EQUIPMENT_SLOT_MAINHAND)
-                UpdateAttackPowerAndDamage(); // Predatory Strikes counts the weapon in this slot
+
+            _UpdateRemovedWeaponStats(slot);
+
+            if (slot < EQUIPMENT_SLOT_END)
+                SetVisibleItemSlot(slot, nullptr);
         }
         else if (Bag* pBag = GetBagByPos(bag))
             pBag->RemoveItem(slot, update);

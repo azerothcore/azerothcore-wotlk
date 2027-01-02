@@ -3011,6 +3011,7 @@ private:
     InventoryResult CanStoreItem_InInventorySlots(uint8 slot_begin, uint8 slot_end, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool merge, Item* pSrcItem, uint8 skip_bag, uint8 skip_slot) const;
     Item* _StoreItem(uint16 pos, Item* pItem, uint32 count, bool clone, bool update);
     Item* _LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint32 timeDiff, Field* fields);
+    void _UpdateRemovedWeaponStats(uint8 slot);
 
     // trans: holds a guild-paid repair's bank debit until the caller saves it with the repaired items
     // guildRefused: set once a guild bank withdrawal was refused, so a repair-all reports it once
