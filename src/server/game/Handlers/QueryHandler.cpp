@@ -28,6 +28,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "QueryPackets.h"
+#include "UpdateFields.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -50,7 +51,10 @@ void WorldSession::SendNameQueryOpcode(ObjectGuid guid)
     nameQueryResponse.NameUnknown = false;
     nameQueryResponse.Name = playerData->Name;
     nameQueryResponse.Race = player ? player->getRace() : playerData->Race;
-    nameQueryResponse.Sex = player ? player->getGender() : playerData->Sex;
+    // getGender() tracks the active display model; the character's own gender is in PLAYER_BYTES_3
+    nameQueryResponse.Sex = player
+        ? player->GetByteValue(PLAYER_BYTES_3, PLAYER_BYTES_3_OFFSET_GENDER)
+        : playerData->Sex;
     nameQueryResponse.Class = player ? player->getClass() : playerData->Class;
 
     if (DeclinedName const* names = (player ? player->GetDeclinedNames() : nullptr))
