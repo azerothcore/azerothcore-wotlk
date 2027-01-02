@@ -4589,6 +4589,9 @@ void Unit::SetCurrentCastedSpell(Spell* pSpell)
         return;
 
     bool bySelf = m_currentSpells[CSpellType] && m_currentSpells[CSpellType]->m_spellInfo->Id == pSpell->m_spellInfo->Id;
+    if (bySelf && CSpellType == CURRENT_CHANNELED_SPELL && pSpell->m_spellInfo->HasEffect(SPELL_EFFECT_ADD_FARSIGHT)
+        && m_currentSpells[CSpellType]->IsInterruptable())
+        m_currentSpells[CSpellType]->_keepFarSightDynObject = true;
 
     // break same type spell if it is not delayed
     InterruptSpell(CSpellType, false, true, bySelf);

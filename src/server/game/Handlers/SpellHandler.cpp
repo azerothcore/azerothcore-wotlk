@@ -40,6 +40,7 @@
 #include "SpellPackets.h"
 #include "TemporarySummon.h"
 #include "TotemPackets.h"
+#include "Unit.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -788,12 +789,26 @@ void WorldSession::HandleCancelCastOpcode(WorldPacket& recvPacket)
     recvPacket.read_skip<uint8>();                          // counter, increments with every CANCEL packet, don't use for now
     recvPacket >> spellId;
 
+    if (!spellId)
+        return;
+
     _player->CancelSpellCastRequests();
 
     // a melee spell that already swung lands with its spell batch
     _player->InterruptSpell(CURRENT_MELEE_SPELL, true, true, false, false);
-    if (_player->IsNonMeleeSpellCast(false))
-        _player->InterruptNonMeleeSpells(false, spellId, false, true);
+
+    constexpr std::array<CurrentSpellTypes, 3> cancelTypes =
+    {
+        CURRENT_GENERIC_SPELL,
+        CURRENT_AUTOREPEAT_SPELL,
+        CURRENT_CHANNELED_SPELL
+    };
+    for (CurrentSpellTypes type : cancelTypes)
+    {
+        Spell* spell = _player->GetCurrentSpell(type);
+        if (spell && spell->m_spellInfo->Id == spellId && spell->getState() == SPELL_STATE_PREPARING)
+            _player->InterruptSpell(type, false, false, true);
+    }
 }
 
 void WorldSession::HandleCancelAuraOpcode(WorldPacket& recvPacket)
@@ -946,7 +961,7 @@ void WorldSession::HandleCancelChanneling(WorldPacket& recvData)
         return;
     }
 
-    mover->InterruptSpell(CURRENT_CHANNELED_SPELL);
+    mover->InterruptSpell(CURRENT_CHANNELED_SPELL, true, true, true);
 }
 
 void WorldSession::HandleTotemDestroyed(WorldPackets::Totem::TotemDestroyed& totemDestroyed)
