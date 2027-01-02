@@ -4232,9 +4232,11 @@ void Spell::cancel(bool bySelf)
     switch (oldState)
     {
         case SPELL_STATE_PREPARING:
-            CancelGlobalCooldown();
+            // Send the result first so CancelGlobalCooldown knows whether the controller was notified
             if (!autoRepeat)
                 SendCastResult(SPELL_FAILED_INTERRUPTED);
+
+            CancelGlobalCooldown();
 
             if (unitCaster && unitCaster->IsPlayer())
             {

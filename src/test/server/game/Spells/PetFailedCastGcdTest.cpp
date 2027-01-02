@@ -519,6 +519,30 @@ TEST_F(PetFailedCastGcdTest, VehicleCastTimeFailureDropsMinimumGlobalCooldown)
 }
 
 // cppcheck-suppress syntaxError
+TEST_F(PetFailedCastGcdTest, VehicleInterruptedCastDropsMinimumGlobalCooldown)
+{
+    CastTimeSpell->StartRecoveryCategory = 0;
+    CastTimeSpell->StartRecoveryTime = 0;
+    TestCreature* vehicle = BoardControlledVehicle();
+
+    SendPetCastSpell(vehicle->GetGUID(), TEST_CAST_COUNT, CAST_TIME_SPELL_ID, Target->GetGUID());
+    ASSERT_NE(vehicle->GetCurrentSpell(CURRENT_GENERIC_SPELL), nullptr);
+    ASSERT_TRUE(vehicle->GetSpellHistory()->HasGlobalCooldown(CastTimeSpell));
+
+    PetGcdErrorCapture::Sent.clear();
+    vehicle->InterruptNonMeleeSpells(false);
+
+    ASSERT_EQ(PetGcdErrorCapture::ByOpcode(SMSG_PET_CAST_FAILED).size(), 1u);
+    EXPECT_FALSE(vehicle->GetSpellHistory()->HasGlobalCooldown(CastTimeSpell));
+
+    PetGcdErrorCapture::Sent.clear();
+    SendPetCastSpell(vehicle->GetGUID(), TEST_CAST_COUNT + 1, CAST_TIME_SPELL_ID, Target->GetGUID());
+    EXPECT_TRUE(PetGcdErrorCapture::ByOpcode(SMSG_PET_CAST_FAILED).empty());
+    EXPECT_NE(vehicle->GetCurrentSpell(CURRENT_GENERIC_SPELL), nullptr);
+    EXPECT_TRUE(vehicle->GetSpellHistory()->HasGlobalCooldown(CastTimeSpell));
+}
+
+// cppcheck-suppress syntaxError
 TEST_F(PetFailedCastGcdTest, VehicleChanneledFailureDropsGlobalCooldown)
 {
     TestCreature* vehicle = BoardControlledVehicle();
