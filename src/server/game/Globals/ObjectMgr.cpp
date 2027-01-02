@@ -11092,7 +11092,7 @@ void ObjectMgr::LoadGossipMenuItems()
         gMenuItem.BoxText                   = fields[11].Get<std::string>();
         gMenuItem.BoxBroadcastTextID        = fields[12].Get<uint32>();
 
-        if (gMenuItem.OptionIcon >= GOSSIP_ICON_MAX)
+        if (!IsValidGossipOptionIcon(gMenuItem.OptionIcon))
         {
             LOG_ERROR("sql.sql", "Table `gossip_menu_option` for menu {}, id {} has unknown icon id {}. Replacing with GOSSIP_ICON_CHAT", gMenuItem.MenuID, gMenuItem.OptionID, gMenuItem.OptionIcon);
             gMenuItem.OptionIcon = GOSSIP_ICON_CHAT;

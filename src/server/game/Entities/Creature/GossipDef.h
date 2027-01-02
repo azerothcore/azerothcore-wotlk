@@ -82,6 +82,12 @@ enum GossipOptionIcon
     GOSSIP_ICON_MAX
 };
 
+// Returns whether the client recognizes this gossip option icon
+constexpr bool IsValidGossipOptionIcon(uint32 icon)
+{
+    return icon < GOSSIP_ICON_MAX && icon != GOSSIP_ICON_UNK_14 && icon != GOSSIP_ICON_UNK_15;
+}
+
 //POI icons. Many more exist, list not complete.
 enum Poi_Icon
 {
