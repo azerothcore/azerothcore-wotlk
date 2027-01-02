@@ -357,7 +357,7 @@ void GameEventMgr::LoadEvents()
         }
 
         GameEventData& pGameEvent = _gameEvent[eventId];
-        pGameEvent.EventId      = fields[0].Get<uint32>();
+        pGameEvent.EventId      = eventId;
         uint64 starttime        = fields[1].Get<uint64>();
         pGameEvent.Start        = time_t(starttime);
         uint64 endtime          = fields[2].Get<uint64>();
