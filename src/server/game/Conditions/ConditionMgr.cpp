@@ -18,11 +18,16 @@
 #include "ConditionMgr.h"
 #include "AchievementMgr.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
 #include "GameEventMgr.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
+#include "GridDefines.h"
 #include "InstanceScript.h"
 #include "LFGMgr.h"
+#include "Log.h"
 #include "LootStore.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
@@ -620,6 +625,13 @@ bool Condition::Meets(ConditionSourceInfo& sourceInfo)
             condMeets = unit->IsInCombat();
         break;
     }
+    case CONDITION_MAP_TYPE:
+    {
+        if (MapEntry const* mapEntry = sMapStore.LookupEntry(object->GetMapId()))
+            condMeets = mapEntry->map_type == ConditionValue1;
+
+        break;
+    }
     case CONDITION_WORLD_SCRIPT:
     {
         condMeets = sWorldState->IsConditionFulfilled(ConditionValue1, ConditionValue2);
@@ -835,6 +847,9 @@ uint32 Condition::GetSearcherTypeMaskForCondition()
         break;
     case CONDITION_UNIT_IN_COMBAT:
         mask |= GRID_MAP_TYPE_MASK_CREATURE | GRID_MAP_TYPE_MASK_PLAYER;
+        break;
+    case CONDITION_MAP_TYPE:
+        mask |= GRID_MAP_TYPE_MASK_ALL;
         break;
     case CONDITION_PLAYER_QUEUED_RANDOM_DUNGEON:
         mask |= GRID_MAP_TYPE_MASK_PLAYER;
@@ -2776,6 +2791,21 @@ bool ConditionMgr::isConditionTypeValid(Condition* cond)
             LOG_ERROR("sql.sql", "CONDITION_PET_TYPE has non-existing pet type {}, skipped.", cond->ConditionValue1);
             return false;
         }
+        break;
+    case CONDITION_MAP_TYPE:
+        if (cond->ConditionValue1 > MAP_ARENA)
+        {
+            LOG_ERROR("sql.sql", "CONDITION_MAP_TYPE has non existing map type in value1 ({}), skipped.",
+                cond->ConditionValue1);
+            return false;
+        }
+
+        if (cond->ConditionValue2)
+            LOG_ERROR("sql.sql", "CONDITION_MAP_TYPE has useless data in value2 ({})!", cond->ConditionValue2);
+
+        if (cond->ConditionValue3)
+            LOG_ERROR("sql.sql", "CONDITION_MAP_TYPE has useless data in value3 ({})!", cond->ConditionValue3);
+
         break;
     case CONDITION_TAXI:
     case CONDITION_IN_WATER:
