@@ -78,6 +78,10 @@ void WorldSession::HandleAttackSwingOpcode(WorldPacket& recvData)
     {
         if (!_player->AttackStop())
             _player->SendMeleeAttackStop(pEnemy);
+
+        // Otherwise the client keeps its attack mode and asks again at once
+        if (_player->HasUnattackableAura())
+            _player->SendAttackSwingCancelAttack();
     }
 }
 
