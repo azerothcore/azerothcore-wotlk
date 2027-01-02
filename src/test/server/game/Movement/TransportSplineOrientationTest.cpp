@@ -16,6 +16,7 @@
  */
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
+#include "DBCStore.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "Define.h"
@@ -26,6 +27,7 @@
 #include "Object.h"
 #include "ObjectGuid.h"
 #include "Position.h"
+#include "Spline.h"
 #include "Transport.h"
 #include "Unit.h"
 #include "UnitDefines.h"
