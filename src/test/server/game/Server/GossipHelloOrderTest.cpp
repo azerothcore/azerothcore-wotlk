@@ -261,11 +261,15 @@ TEST_F(GossipHelloOrderTest, QuestgiverHelloScriptQuestSkipsDefaultMenu)
 {
     Npc->ReplaceAllNpcFlags(UNIT_NPC_FLAG_QUESTGIVER);
     Spy->Action = HelloAction::SendQuestDetails;
+    // The menu of an object that the player used before
+    ObjectGuid const earlierSender = ObjectGuid::Create<HighGuid::GameObject>(900937, 1);
+    Actor->PlayerTalkClass->SendGossipMenu(TEST_EARLIER_TEXT_ID, earlierSender);
 
     SendQuestgiverHello();
 
     EXPECT_EQ(GossipHelloPacketCapture::QuestDetailsCount, 1u);
     EXPECT_EQ(GossipHelloPacketCapture::GossipMessages.size(), 0u);
+    EXPECT_TRUE(Actor->PlayerTalkClass->GetGossipMenu().GetSenderGUID().IsEmpty());
 }
 
 TEST_F(GossipHelloOrderTest, SideEffectOnlyRunsBeforeDefaultMenuAfterEarlierWindow)

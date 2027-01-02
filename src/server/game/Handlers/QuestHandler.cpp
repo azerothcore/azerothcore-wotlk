@@ -27,6 +27,7 @@
 #include "Language.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -111,6 +112,7 @@ void WorldSession::HandleQuestgiverHelloOpcode(WorldPacket& recvData)
 
     // The script sees the default menu as before, but it is only sent if the script opens or closes no window
     _player->PrepareGossipMenu(creature, creature->GetGossipMenuId(), true);
+    _player->PlayerTalkClass->GetGossipMenu().SetSenderGUID(ObjectGuid::Empty); // no menu is open until one is sent
     uint32 const dialogSendCount = _player->PlayerTalkClass->GetDialogSendCount();
     creature->AI()->sGossipHello(_player);
 

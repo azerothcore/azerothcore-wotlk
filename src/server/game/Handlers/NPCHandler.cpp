@@ -24,6 +24,7 @@
 #include "GameGraveyard.h"
 #include "GossipDef.h"
 #include "NPCPackets.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
@@ -357,6 +358,7 @@ void WorldSession::HandleGossipHelloOpcode(WorldPacket& recvData)
 
     // The script sees the default menu as before, but it is only sent if the script opens or closes no window
     _player->PrepareGossipMenu(unit, unit->GetGossipMenuId(), true);
+    _player->PlayerTalkClass->GetGossipMenu().SetSenderGUID(ObjectGuid::Empty); // no menu is open until one is sent
     uint32 const dialogSendCount = _player->PlayerTalkClass->GetDialogSendCount();
     unit->AI()->sGossipHello(_player);
 
