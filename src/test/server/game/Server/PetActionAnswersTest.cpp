@@ -17,8 +17,10 @@
 #include "CharmInfo.h"
 #include "Creature.h"
 #include "CreatureData.h"
+#include "DBCEnums.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
+#include "DatabaseEnv.h"
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
@@ -28,6 +30,7 @@
 #include "PetAI.h"
 #include "PetDefines.h"
 #include "Player.h"
+#include "SQLOperation.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "SpellHistory.h"
@@ -45,12 +48,14 @@
 
 /**
  * @file PetActionAnswersTest.cpp
- * @brief Pet action replies for dead pets, multiple guardians, and Passive stance
+ * @brief Pet action replies for dead pets, multiple guardians, and Passive stance; autocast set on the pet bar
  */
 
 namespace
 {
 constexpr uint32 PET_HOSTILE_SPELL_ID = 908301;
+constexpr uint32 PET_SUMMON_SPELL_ID = 908302;
+constexpr uint32 PET_SUMMON_PROPERTIES_ID = 908303;
 constexpr uint32 PET_ENTRY = 90831;
 constexpr uint32 GUARDIAN_ENTRY = 90832;
 constexpr uint32 TARGET_ENTRY = 90834;
@@ -112,6 +117,7 @@ public:
         Object::_Create(guidLow, 0, HighGuid::Pet);
         m_objectType |= TYPEMASK_UNIT;
         m_objectTypeId = TYPEID_UNIT;
+        SetEntry(tmpl->Entry);
         m_creatureInfo = tmpl;
         SetLevel(80);
         SetMaxHealth(10000);
@@ -204,6 +210,12 @@ protected:
         ObjectAccessor::RemoveObject<Player>(Owner);
 
         sSpellMgr->SetSpellInfoForTest(PET_HOSTILE_SPELL_ID, nullptr);
+        sSpellMgr->SetSpellInfoForTest(PET_SUMMON_SPELL_ID, nullptr);
+        sSummonPropertiesStore.SetEntry(PET_SUMMON_PROPERTIES_ID, nullptr);
+
+        while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+            delete operation;
+
         IntegrationTestFixture::TearDown();
     }
 
@@ -241,6 +253,31 @@ protected:
         spell->RangeEntry = &_shortRange;
         spell->_InitializeExplicitTargetMask();
         sSpellMgr->SetSpellInfoForTest(PET_HOSTILE_SPELL_ID, spell);
+    }
+
+    // Makes the pet one of those whose autocast is kept for the next summon, like a Water Elemental
+    static void MakePetKeepAutocast(Pet* pet)
+    {
+        auto* properties = new SummonPropertiesEntry{};
+        properties->Id = PET_SUMMON_PROPERTIES_ID;
+        properties->Flags = SUMMON_PROP_FLAG_SAVE_PET_AUTOCAST;
+        sSummonPropertiesStore.SetEntry(PET_SUMMON_PROPERTIES_ID, properties);
+
+        SpellInfoBuilder builder;
+        builder.WithId(PET_SUMMON_SPELL_ID)
+            .WithEffect(EFFECT_0, SPELL_EFFECT_SUMMON_PET);
+
+        SpellInfo* spell = builder.Build();
+        spell->Effects[EFFECT_0].MiscValueB = PET_SUMMON_PROPERTIES_ID;
+        sSpellMgr->SetSpellInfoForTest(PET_SUMMON_SPELL_ID, spell);
+        pet->SetUInt32Value(UNIT_CREATED_BY_SPELL, PET_SUMMON_SPELL_ID);
+    }
+
+    void SendPetSetAction(ObjectGuid petGuid, uint32 slot, uint32 action, ActiveStates state)
+    {
+        WorldPacket packet(CMSG_PET_SET_ACTION, 8 + 4 + 4);
+        packet << petGuid << slot << uint32(MAKE_UNIT_ACTION_BUTTON(action, state));
+        Owner->GetSession()->HandlePetSetAction(packet);
     }
 
     TestActionPet* CreateControlledPet()
@@ -469,4 +506,22 @@ TEST_F(PetActionAnswersTest, PassiveReactionCancelsQueuedForcedSpell)
     Target->Relocate(2.0f, 0.0f, 0.0f, 0.0f);
     pet->AI()->UpdateAI(0);
     EXPECT_FALSE(pet->GetSpellHistory()->HasCooldown(PET_HOSTILE_SPELL_ID));
+}
+
+TEST_F(PetActionAnswersTest, AutocastSetOnPetBarIsKeptForNextSummon)
+{
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+    TestActionPet* pet = CreateControlledPet();
+    MakePetKeepAutocast(pet);
+    std::vector<PetAutocastState> const& states = Owner->GetPetAutocastPreferences().GetStates();
+
+    SendPetSetAction(pet->GetGUID(), 3, PET_HOSTILE_SPELL_ID, ACT_DISABLED);
+    ASSERT_EQ(states.size(), 1u);
+    EXPECT_EQ(states[0].Entry, PET_ENTRY);
+    EXPECT_EQ(states[0].Spell, PET_HOSTILE_SPELL_ID);
+    EXPECT_FALSE(states[0].Autocast);
+
+    SendPetSetAction(pet->GetGUID(), 3, PET_HOSTILE_SPELL_ID, ACT_ENABLED);
+    ASSERT_EQ(states.size(), 1u);
+    EXPECT_TRUE(states[0].Autocast);
 }
