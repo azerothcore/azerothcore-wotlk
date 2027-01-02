@@ -13676,8 +13676,9 @@ void Player::SetViewpoint(WorldObject* target, bool apply)
     }
     else
     {
-        //must immediately set seer back otherwise may crash
-        m_seer = this;
+        // Keep another active seer intact when removing an inactive viewpoint
+        if (m_seer == target)
+            m_seer = this;
 
         LOG_DEBUG("maps", "Player::CreateViewpoint: Player {} remove seer", GetName());
 

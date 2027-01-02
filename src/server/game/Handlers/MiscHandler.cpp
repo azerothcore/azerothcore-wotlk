@@ -28,6 +28,7 @@
 #include "DBCEnums.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
+#include "DynamicObject.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GossipDef.h"
@@ -1286,9 +1287,7 @@ void WorldSession::HandleFarSightOpcode(WorldPacket& recvData)
         if (WorldObject* viewpoint = _player->GetViewpoint())
         {
             if (DynamicObject* viewpointDynamicObject = viewpoint->ToDynObject())
-            {
-                newFarsightobject = ObjectAccessor::GetUnit(*viewpointDynamicObject, viewpointDynamicObject->GetOldFarsightGUID());
-            }
+                newFarsightobject = viewpointDynamicObject->GetRestorableOldFarsight(_player);
             else if (DynamicObject* viewpointDynamicObject = _player->GetDynObject(_player->GetUInt32Value(UNIT_CHANNEL_SPELL)))
             {
                 if (viewpointDynamicObject->IsViewpoint() && viewpointDynamicObject->GetCasterGUID() == _player->GetGUID())
