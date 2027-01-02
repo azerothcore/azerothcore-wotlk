@@ -34,6 +34,7 @@
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
+#include "Util.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldSession.h"
@@ -1129,9 +1130,14 @@ bool Guild::Create(Player* pLeader, std::string_view name)
     CharacterDatabase.CommitTransaction(trans);
     bool ret = AddMember(m_leaderGuid, GR_GUILDMASTER);                  // Add guildmaster
 
-    for (short i = 0; i < static_cast<short>(sWorld->getIntConfig(CONFIG_GUILD_BANK_INITIAL_TABS)); i++)
+    short const initialTabs = static_cast<short>(sWorld->getIntConfig(CONFIG_GUILD_BANK_INITIAL_TABS));
+    if (initialTabs > 0)
     {
-        _CreateNewBankTab();
+        CharacterDatabaseTransaction tabTrans = CharacterDatabase.BeginTransaction();
+        for (short i = 0; i < initialTabs; ++i)
+            _CreateNewBankTab(tabTrans);
+
+        CharacterDatabase.CommitTransaction(tabTrans);
     }
 
     if (ret)
@@ -1511,12 +1517,41 @@ void Guild::HandleBuyBankTab(WorldSession* session, uint8 tabId)
     if (!tabCost)
         return;
 
-    if (!player->HasEnoughMoney(tabCost))                   // Should not happen, this is checked by client
+    uint32 const fromBank = uint32(std::min<uint64>(m_bankMoney, tabCost));
+    uint32 const fromPlayer = tabCost - fromBank;
+    if (fromPlayer > 0 && !player->HasEnoughMoney(fromPlayer))
         return;
 
-    player->ModifyMoney(-int32(tabCost));
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    if (fromBank > 0 && !_ModifyBankMoney(trans, fromBank, false))
+        return;
 
-    _CreateNewBankTab();
+    if (fromPlayer > 0)
+    {
+        // A script can change the amount
+        if (!player->ModifyMoney(-int32(fromPlayer)))
+        {
+            m_bankMoney += fromBank;
+            return;
+        }
+
+        player->SaveGoldToDB(trans);
+    }
+
+    _CreateNewBankTab(trans);
+
+    if (fromBank > 0)
+        _LogBankEvent(trans, GUILD_BANK_LOG_WITHDRAW_TO_BUY_TAB, uint8(0), player->GetGUID(), fromBank);
+
+    _LogBankEvent(trans, GUILD_BANK_LOG_BUY_TAB, uint8(0), player->GetGUID(), tabCost);
+    CharacterDatabase.CommitTransaction(trans);
+
+    if (fromBank > 0)
+    {
+        std::string aux = Acore::Impl::ByteArrayToHexStr(reinterpret_cast<uint8*>(&m_bankMoney), 8, true);
+        _BroadcastEvent(GE_BANK_MONEY_SET, ObjectGuid::Empty, aux.c_str());
+    }
+
     _BroadcastEvent(GE_BANK_TAB_PURCHASED);
     SendPermissions(session); /// Hack to force client to update permissions
 }
@@ -2587,12 +2622,10 @@ void Guild::_DeleteMemberFromDB(ObjectGuid::LowType lowguid) const
     CharacterDatabase.Execute(stmt);
 }
 
-void Guild::_CreateNewBankTab()
+void Guild::_CreateNewBankTab(CharacterDatabaseTransaction trans)
 {
     uint8 tabId = _GetPurchasedTabsSize();                      // Next free id
     m_bankTabs.emplace_back(m_id, tabId);
-
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_GUILD_BANK_TAB);
     stmt->SetData(0, m_id);
@@ -2607,8 +2640,6 @@ void Guild::_CreateNewBankTab()
     ++tabId;
     for (auto& m_rank : m_ranks)
         m_rank.CreateMissingTabsIfNeeded(tabId, trans, false);
-
-    CharacterDatabase.CommitTransaction(trans);
 }
 
 // Old rows, if any, must be deleted by the caller in the same transaction: as separate
