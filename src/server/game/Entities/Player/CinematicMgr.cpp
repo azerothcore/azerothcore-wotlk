@@ -72,7 +72,8 @@ void CinematicMgr::EndCinematic()
     _cinematicUpdateTimer.Reset();
     _cinematicCamera = nullptr;
     _activeCinematicCameraId = 0;
-    _player.UpdateVisibilityForPlayer();
+    if (_player.IsInWorld())
+        _player.UpdateVisibilityForPlayer();
 }
 
 void CinematicMgr::UpdateCinematic(uint32 const diff)
