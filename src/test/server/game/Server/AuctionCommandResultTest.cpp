@@ -23,9 +23,12 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/AuctionHouseScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
+#include "UnitDefines.h"
 #include "World.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
@@ -136,6 +139,8 @@ protected:
 };
 
 constexpr uint32 TEST_AUCTION_ITEM_ENTRY = 900501;
+constexpr uint32 TEST_AUCTION_BAG_ENTRY = 900502;
+constexpr uint32 TEST_AUCTION_ARMOR_ENTRY = 900503;
 constexpr uint32 TEST_AUCTION_ID = 900601;
 constexpr uint32 TEST_NEUTRAL_HOUSE_ID = 7;
 
@@ -156,12 +161,33 @@ protected:
         _itemTemplate.AllowableClass = -1;
         _itemTemplate.AllowableRace = -1;
 
+        _bagTemplate.ItemId = TEST_AUCTION_BAG_ENTRY;
+        _bagTemplate.Class = ITEM_CLASS_CONTAINER;
+        _bagTemplate.SubClass = ITEM_SUBCLASS_CONTAINER;
+        _bagTemplate.InventoryType = INVTYPE_BAG;
+        _bagTemplate.Quality = ITEM_QUALITY_NORMAL;
+        _bagTemplate.Stackable = 1;
+        _bagTemplate.ContainerSlots = 6;
+        _bagTemplate.AllowableClass = -1;
+        _bagTemplate.AllowableRace = -1;
+
+        _armorTemplate.ItemId = TEST_AUCTION_ARMOR_ENTRY;
+        _armorTemplate.Class = ITEM_CLASS_ARMOR;
+        _armorTemplate.SubClass = ITEM_SUBCLASS_ARMOR_CLOTH;
+        _armorTemplate.InventoryType = INVTYPE_CHEST;
+        _armorTemplate.Quality = ITEM_QUALITY_NORMAL;
+        _armorTemplate.Stackable = 1;
+        _armorTemplate.AllowableClass = -1;
+        _armorTemplate.AllowableRace = -1;
+
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         _oldTemplateSize = templates->size();
-        if (templates->size() <= TEST_AUCTION_ITEM_ENTRY)
-            templates->resize(TEST_AUCTION_ITEM_ENTRY + 1);
+        if (templates->size() <= TEST_AUCTION_ARMOR_ENTRY)
+            templates->resize(TEST_AUCTION_ARMOR_ENTRY + 1);
 
         (*templates)[TEST_AUCTION_ITEM_ENTRY] = &_itemTemplate;
+        (*templates)[TEST_AUCTION_BAG_ENTRY] = &_bagTemplate;
+        (*templates)[TEST_AUCTION_ARMOR_ENTRY] = &_armorTemplate;
 
         // The test factions belong to no team: their auctioneers use the neutral house (cut 15%).
         // The store owns the entry and deletes it in TearDown, so it cannot point at a fixture member.
@@ -215,6 +241,8 @@ protected:
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         (*templates)[TEST_AUCTION_ITEM_ENTRY] = nullptr;
+        (*templates)[TEST_AUCTION_BAG_ENTRY] = nullptr;
+        (*templates)[TEST_AUCTION_ARMOR_ENTRY] = nullptr;
         templates->resize(_oldTemplateSize);
 
         IntegrationTestFixture::TearDown();
@@ -284,6 +312,8 @@ protected:
 
 private:
     ItemTemplate _itemTemplate{};
+    ItemTemplate _bagTemplate{};
+    ItemTemplate _armorTemplate{};
     AuctionHouseEntry* _houseEntry = nullptr;
     size_t _oldTemplateSize = 0;
     std::vector<Item*> _auctionItems;
@@ -497,4 +527,42 @@ TEST_F(AuctionHandlerResultsTest, CancelWithoutTheCutGetsNotEnoughMoney)
     EXPECT_EQ(packet.rpos(), packet.size());
     EXPECT_NE(House()->GetAuction(TEST_AUCTION_ID), nullptr);
     EXPECT_EQ(Actor->GetMoney(), 1000u);
+}
+
+TEST_F(AuctionHandlerResultsTest, SellEquippedEmptyBagGetsCantTradeEquipBags)
+{
+    ItemPosCountVec dest;
+    ASSERT_EQ(Actor->CanStoreNewItem(
+                  INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_BAG_START, dest, TEST_AUCTION_BAG_ENTRY, 1),
+              EQUIP_ERR_OK);
+
+    Item* bag = Actor->StoreNewItem(dest, TEST_AUCTION_BAG_ENTRY, true);
+    ASSERT_NE(bag, nullptr);
+    ASSERT_TRUE(bag->IsBag());
+    ASSERT_TRUE(Player::IsBagPos(bag->GetPos()));
+    ASSERT_FALSE(bag->IsNotEmptyBag());
+
+    SendSellItem(bag, 1);
+
+    WorldPacket& packet = Result(0, AUCTION_SELL_ITEM, ERR_AUCTION_INVENTORY);
+    EXPECT_EQ(packet.read<uint32>(), uint32(EQUIP_ERR_CANT_TRADE_EQUIP_BAGS));
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_EQ(Actor->GetItemByPos(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_BAG_START), bag);
+}
+
+TEST_F(AuctionHandlerResultsTest, SellEquippedItemInCombatGetsNotInCombat)
+{
+    Item* armor = Item::CreateItem(TEST_AUCTION_ARMOR_ENTRY, 1, Actor);
+    ASSERT_NE(armor, nullptr);
+    Actor->EquipItem(uint16((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_CHEST), armor, true);
+    ASSERT_EQ(Actor->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_CHEST), armor);
+
+    Actor->SetUnitFlag(UNIT_FLAG_IN_COMBAT);
+    SendSellItem(armor, 1);
+    Actor->RemoveUnitFlag(UNIT_FLAG_IN_COMBAT);
+
+    WorldPacket& packet = Result(0, AUCTION_SELL_ITEM, ERR_AUCTION_INVENTORY);
+    EXPECT_EQ(packet.read<uint32>(), uint32(EQUIP_ERR_NOT_IN_COMBAT));
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_EQ(Actor->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_CHEST), armor);
 }

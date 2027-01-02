@@ -24,11 +24,13 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <cstring>
+#include <gtest/gtest.h>
 #include <string>
 #include <vector>
 
@@ -614,4 +616,67 @@ TEST_F(BuiltInChannelTest, SendWhoOwnerUsesLocalizedAcoreStrings)
     ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
     EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_CHANNEL_OWNER_NOTICE);
     EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Extra, PlayerA->GetName());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BuiltInChannelTest, LeaveUnjoinedBuiltInOutsideCitySendsNoNotMember)
+{
+    WorldPacket autoTrade = MakeJoinPacket(TEST_CHANNEL_TRADE, 1, "Trade - Elwynn Forest");
+    PlayerA->GetSession()->HandleJoinChannel(autoTrade);
+    EXPECT_TRUE(PlayerA->HasBuiltInChannelJoined(TEST_CHANNEL_TRADE));
+
+    BuiltInChannelNotifyCapture::Events.clear();
+    WorldPacket leaveTrade = MakeLeavePacket(TEST_CHANNEL_TRADE, "Trade - Elwynn Forest");
+    PlayerA->GetSession()->HandleLeaveChannel(leaveTrade);
+
+    EXPECT_FALSE(PlayerA->HasBuiltInChannelJoined(TEST_CHANNEL_TRADE));
+    EXPECT_TRUE(BuiltInChannelNotifyCapture::Events.empty());
+
+    PlayerA->SetZoneIdForTest(TEST_ZONE_STORMWIND);
+    PlayerA->UpdateLocalChannels(TEST_ZONE_STORMWIND);
+    EXPECT_TRUE(BuiltInChannelNotifyCapture::Events.empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BuiltInChannelTest, LeaveSuspendedBuiltInOutsideCitySendsNoNotMember)
+{
+    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
+    ASSERT_NE(cMgr, nullptr);
+
+    WorldPacket autoTrade = MakeJoinPacket(TEST_CHANNEL_TRADE, 1, "Trade - Elwynn Forest");
+    PlayerA->GetSession()->HandleJoinChannel(autoTrade);
+
+    PlayerA->SetZoneIdForTest(TEST_ZONE_STORMWIND);
+    PlayerA->UpdateLocalChannels(TEST_ZONE_STORMWIND);
+    ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
+    std::string const tradeName = BuiltInChannelNotifyCapture::Events[0].ChannelName;
+
+    // Leaving Stormwind suspends Trade while keeping the channel in ChannelMgr
+    BuiltInChannelNotifyCapture::Events.clear();
+    PlayerA->SetZoneIdForTest(TEST_ZONE_ELWYNN);
+    PlayerA->UpdateLocalChannels(TEST_ZONE_ELWYNN);
+
+    Channel* trade = cMgr->GetChannel(tradeName, PlayerA, false);
+    ASSERT_NE(trade, nullptr);
+    EXPECT_EQ(trade->GetNumPlayers(), 0u);
+
+    BuiltInChannelNotifyCapture::Events.clear();
+    WorldPacket leaveTrade = MakeLeavePacket(TEST_CHANNEL_TRADE, tradeName);
+    PlayerA->GetSession()->HandleLeaveChannel(leaveTrade);
+
+    EXPECT_FALSE(PlayerA->HasBuiltInChannelJoined(TEST_CHANNEL_TRADE));
+    EXPECT_TRUE(BuiltInChannelNotifyCapture::Events.empty());
+
+    PlayerA->SetZoneIdForTest(TEST_ZONE_STORMWIND);
+    PlayerA->UpdateLocalChannels(TEST_ZONE_STORMWIND);
+    EXPECT_EQ(trade->GetNumPlayers(), 0u);
+    EXPECT_TRUE(BuiltInChannelNotifyCapture::Events.empty());
+
+    // Leaving a custom channel the player is not on still replies CHAT_NOT_MEMBER_NOTICE
+    WorldPacket leaveCustom = MakeLeavePacket(0, "dtnotjoinedcustom");
+    PlayerA->GetSession()->HandleLeaveChannel(leaveCustom);
+
+    ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_NOT_MEMBER_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].ChannelName, "dtnotjoinedcustom");
 }
