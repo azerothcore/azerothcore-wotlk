@@ -137,7 +137,7 @@ std::pair<uint32, uint32> MailMgr::ProcessExpiredMails(bool serverUp, time_t cur
         m->expire_time    = time_t(fields[5].Get<uint32>());
         m->deliver_time   = time_t(0);
         m->stationery     = fields[6].Get<uint8>();
-        m->checked        = fields[7].Get<uint8>();
+        m->checked        = fields[7].Get<uint32>();
         m->mailTemplateId = fields[8].Get<int16>();
         m->money          = fields[9].Get<uint32>();
 
@@ -186,7 +186,7 @@ std::pair<uint32, uint32> MailMgr::ProcessExpiredMails(bool serverUp, time_t cur
                 stmt->SetData(1, m->sender);
                 stmt->SetData(2, uint32(curTime + 30 * DAY));
                 stmt->SetData(3, uint32(curTime));
-                stmt->SetData(4, uint8(MAIL_CHECK_MASK_RETURNED));
+                stmt->SetData(4, uint32(MAIL_CHECK_MASK_RETURNED));
                 stmt->SetData(5, m->messageID);
                 trans->Append(stmt);
                 for (auto const& mailedItem : m->items)

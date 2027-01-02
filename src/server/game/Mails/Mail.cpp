@@ -250,7 +250,7 @@ void MailDraft::SendMailTo(CharacterDatabaseTransaction trans, MailReceiver cons
     stmt->SetData(++index, uint32(deliver_time));
     stmt->SetData(++index, m_money);
     stmt->SetData(++index, m_COD);
-    stmt->SetData(++index, uint8(checked));
+    stmt->SetData(++index, uint32(checked));
     trans->Append(stmt);
 
     for (MailItemMap::const_iterator mailItemIter = m_items.begin(); mailItemIter != m_items.end(); ++mailItemIter)

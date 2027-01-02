@@ -6432,7 +6432,7 @@ void Player::_LoadMail(PreparedQueryResult mailsResult, PreparedQueryResult mail
             m->deliver_time   = time_t(fields[7].Get<uint32>());
             m->money          = fields[8].Get<uint32>();
             m->COD            = fields[9].Get<uint32>();
-            m->checked        = fields[10].Get<uint8>();
+            m->checked        = fields[10].Get<uint32>();
             m->stationery     = fields[11].Get<uint8>();
             m->mailTemplateId = fields[12].Get<int16>();
             bool has_items    = fields[13].Get<bool>();
@@ -7710,7 +7710,7 @@ void Player::_SaveMail(CharacterDatabaseTransaction trans)
             stmt->SetData(2, uint32(m->deliver_time));
             stmt->SetData(3, m->money);
             stmt->SetData(4, m->COD);
-            stmt->SetData(5, uint8(m->checked));
+            stmt->SetData(5, m->checked);
             stmt->SetData(6, m->messageID);
 
             trans->Append(stmt);

@@ -41,7 +41,7 @@ enum MailMessageType
     MAIL_CALENDAR       = 5
 };
 
-enum MailCheckMask : uint8
+enum MailCheckMask : uint32
 {
     MAIL_CHECK_MASK_NONE        = 0x00,
     MAIL_CHECK_MASK_READ        = 0x01,
@@ -49,6 +49,7 @@ enum MailCheckMask : uint8
     MAIL_CHECK_MASK_COPIED      = 0x04,                     /// This mail was copied. Do not allow making a copy of items in mail.
     MAIL_CHECK_MASK_COD_PAYMENT = 0x08,
     MAIL_CHECK_MASK_HAS_BODY    = 0x10,                     /// This mail has body text.
+    MAIL_CHECK_MASK_CALENDAR_INVITE = 0x100
 };
 
 // gathered from Stationery.dbc

@@ -62,7 +62,7 @@ struct ExpiredMailRow
     uint8 HasItems = 0;
     uint32 ExpireTime = 0;
     uint8 Stationery = MAIL_STATIONERY_DEFAULT;
-    uint8 Checked = MAIL_CHECK_MASK_NONE;
+    uint32 Checked = MAIL_CHECK_MASK_NONE;
     int16 MailTemplateId = 0;
     uint32 Money = 0;
 };
@@ -83,7 +83,7 @@ public:
         m_fieldMetadata[4].Type = DatabaseFieldTypes::Int8;
         m_fieldMetadata[5].Type = DatabaseFieldTypes::Int32;
         m_fieldMetadata[6].Type = DatabaseFieldTypes::Int8;
-        m_fieldMetadata[7].Type = DatabaseFieldTypes::Int8;
+        m_fieldMetadata[7].Type = DatabaseFieldTypes::Int32;
         m_fieldMetadata[8].Type = DatabaseFieldTypes::Int16;
         m_fieldMetadata[9].Type = DatabaseFieldTypes::Int32;
 
@@ -117,7 +117,7 @@ struct QueuedTransaction
     std::vector<uint32> Statements;
     uint32 ReturnedSender = 0;
     uint32 ReturnedReceiver = 0;
-    uint8 ReturnedChecked = 0;
+    uint32 ReturnedChecked = 0;
 };
 
 std::vector<QueuedTransaction> DrainQueuedTransactions()
@@ -144,7 +144,7 @@ std::vector<QueuedTransaction> DrainQueuedTransactions()
                     {
                         qt.ReturnedSender   = std::get<uint32>(stmt->GetParameters()[0].data);
                         qt.ReturnedReceiver = std::get<uint32>(stmt->GetParameters()[1].data);
-                        qt.ReturnedChecked  = std::get<uint8>(stmt->GetParameters()[4].data);
+                        qt.ReturnedChecked  = std::get<uint32>(stmt->GetParameters()[4].data);
                     }
                 }
             }
@@ -221,7 +221,7 @@ TEST_F(MailExpiredReturnTest, ExpiredGoldOnlyMailReturnsToSender)
     EXPECT_FALSE(HasStatement(txs[0].Statements, CHAR_DEL_MAIL_BY_ID));
     EXPECT_EQ(txs[0].ReturnedSender, RECEIVER_GUID_LOW);
     EXPECT_EQ(txs[0].ReturnedReceiver, SENDER_GUID_LOW);
-    EXPECT_EQ(txs[0].ReturnedChecked, uint8(MAIL_CHECK_MASK_RETURNED));
+    EXPECT_EQ(txs[0].ReturnedChecked, uint32(MAIL_CHECK_MASK_RETURNED));
 
     CharacterCacheEntry const* senderCache =
         sCharacterCache->GetCharacterCacheByGuid(ObjectGuid::Create<HighGuid::Player>(SENDER_GUID_LOW));
