@@ -476,10 +476,10 @@ void AuctionHouseMgr::RemovePlayerAuctions(ObjectGuid playerGuid, CharacterDatab
                 SendAuctionCancelledToBidderMail(auction, trans);
 
             LOG_INFO("entities.player.auctionhouse",
-                "AuctionHouse: Auction #{} removed on character delete: Seller (GUID: {}), Item (Entry: {}) x{}, "
+                "AuctionHouse: Auction #{} removed on character delete: Seller {}, Item (Entry: {}) x{}, "
                 "Bid: {} copper, Bidder: {}",
-                auction->Id, playerGuid.GetCounter(), auction->item_template, auction->itemCount,
-                auction->bid, auction->bidder.GetCounter());
+                auction->Id, playerGuid.ToString(), auction->item_template, auction->itemCount,
+                auction->bid, auction->bidder.ToString());
 
             auction->DeleteFromDB(trans);
             RemoveAItem(auction->item_guid, true, &trans);
