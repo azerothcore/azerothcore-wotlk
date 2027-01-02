@@ -113,8 +113,8 @@ uint32 ByteBuffer::ReadPackedTime()
     lt.tm_isdst = -1;
 
     time_t result = mktime(&lt);
-    // Some platforms reject a spring-forward gap with tm_isdst = -1; fall back to standard time
-    if (result == time_t(-1))
+    // The hour skipped in spring: some platforms return an error, others move the time back
+    if (result == time_t(-1) || lt.tm_hour != fallback.tm_hour)
         result = mktime(&fallback);
 
     return uint32(result);
