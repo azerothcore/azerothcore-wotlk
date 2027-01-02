@@ -40,6 +40,7 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "PlayerMovementMgr.h"
+#include "Random.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "TC9Sidecar.h"
@@ -215,6 +216,19 @@ static bool ShouldMailRollWonItem(Group const* group, Roll const* roll, Inventor
         return true;
 
     return (mask & MAIL_ITEM_ON_FULL_INVENTORY_FLAG_RAID) && roll->lootedInRaid;
+}
+
+// Ties for the highest roll are settled by a hidden roll: the nth tied player takes the lead with a 1 in n chance,
+// which gives every tied player the same odds.
+static bool TakesRollLead(uint8 rollNumber, uint8 highestRoll, uint32& tiedPlayers)
+{
+    if (rollNumber > highestRoll)
+    {
+        tiedPlayers = 1;
+        return true;
+    }
+
+    return rollNumber == highestRoll && urand(1, ++tiedPlayers) == 1;
 }
 
 Group::Group() : m_leaderName(""), m_groupType(GROUPTYPE_NORMAL),
@@ -1807,6 +1821,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
         if (!roll->playerVote.empty())
         {
             uint8 maxresul = 0;
+            uint32 tiedPlayers = 0;
             ObjectGuid maxguid; // pussywizard: start with 0 >_>
             Player* player = nullptr;
 
@@ -1824,7 +1839,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
 
                 uint8 randomN = urand(1, 100);
                 SendLootRoll(roll->lootedGUID, itr->first, randomN, ROLL_NEED, *roll);
-                if (maxresul < randomN)
+                if (TakesRollLead(randomN, maxresul, tiedPlayers))
                 {
                     maxguid  = itr->first;
                     maxresul = randomN;
@@ -1885,6 +1900,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
         if (!roll->playerVote.empty())
         {
             uint8 maxresul = 0;
+            uint32 tiedPlayers = 0;
             ObjectGuid maxguid; // pussywizard: start with 0
             Player* player = nullptr;
             RollVote rollvote = NOT_VALID;
@@ -1904,7 +1920,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
 
                 uint8 randomN = urand(1, 100);
                 SendLootRoll(roll->lootedGUID, itr->first, randomN, itr->second, *roll);
-                if (maxresul < randomN)
+                if (TakesRollLead(randomN, maxresul, tiedPlayers))
                 {
                     maxguid  = itr->first;
                     maxresul = randomN;
