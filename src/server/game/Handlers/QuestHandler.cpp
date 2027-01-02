@@ -36,18 +36,6 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
-namespace
-{
-void SendQuestGiverQuestWindow(Player* player, Quest const* quest, ObjectGuid guid)
-{
-    if (quest->IsAutoComplete() || !quest->GetQuestMethod())
-        player->PlayerTalkClass->SendQuestGiverRequestItems(
-            quest, guid, player->CanCompleteRepeatableQuest(quest), true);
-    else
-        player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, guid, true);
-}
-}
-
 void WorldSession::HandleQuestgiverStatusQueryOpcode(WorldPacket& recvData)
 {
     ObjectGuid guid;
@@ -251,7 +239,7 @@ void WorldSession::HandleQuestgiverQueryQuestOpcode(WorldPacket& recvData)
         if (quest->IsAutoAccept() && object->hasQuest(questId) && _player->CanAddQuest(quest, true))
             _player->AddQuestAndCheckCompletion(quest, object);
 
-        SendQuestGiverQuestWindow(_player, quest, object->GetGUID());
+        _player->SendQuestGiverQuestWindow(quest, object->GetGUID(), false);
     }
 }
 
@@ -352,7 +340,7 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                                             break;
                                         }
                                     }
-                                    SendQuestGiverQuestWindow(_player, nextQuest, guid);
+                                    _player->SendQuestGiverQuestWindow(nextQuest, guid, true);
                                 }
                             }
 
@@ -373,7 +361,7 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                                     if (nextQuest->IsAutoAccept() && _player->CanAddQuest(nextQuest, true))
                                         _player->AddQuestAndCheckCompletion(nextQuest, object);
 
-                                    SendQuestGiverQuestWindow(_player, nextQuest, guid);
+                                    _player->SendQuestGiverQuestWindow(nextQuest, guid, true);
                                 }
                             }
 
@@ -421,7 +409,7 @@ void WorldSession::HandleQuestgiverRequestRewardOpcode(WorldPacket& recvData)
         if (!sScriptMgr->OnPlayerBeforeQuestComplete(_player, questId))
             return;
 
-        _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
+        _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, false);
         return;
     }
 
@@ -431,7 +419,7 @@ void WorldSession::HandleQuestgiverRequestRewardOpcode(WorldPacket& recvData)
     if (_player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE)
         return;
 
-    _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
+    _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, false);
 }
 
 void WorldSession::HandleQuestgiverCancel(WorldPacket& /*recvData*/)
@@ -575,7 +563,7 @@ void WorldSession::HandleQuestgiverCompleteQuest(WorldPacket& recvData)
             if (quest->GetReqItemsCount())                  // some items required
                 _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, guid, _player->CanRewardQuest(quest, false), false);
             else                                            // no items required
-                _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
+                _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, false);
         }
     }
 }

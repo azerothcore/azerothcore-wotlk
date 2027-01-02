@@ -145,6 +145,19 @@ bool Player::HasQuest(uint32 questId) const
     return false;
 }
 
+void Player::SendQuestGiverQuestWindow(Quest const* quest, ObjectGuid guid, bool autoLaunched)
+{
+    if (quest->IsAutoComplete() || !quest->GetQuestMethod())
+    {
+        bool const canComplete = GetQuestStatus(quest->GetQuestId()) == QUEST_STATUS_COMPLETE
+            ? CanRewardQuest(quest, false)
+            : CanCompleteRepeatableQuest(quest);
+        PlayerTalkClass->SendQuestGiverRequestItems(quest, guid, canComplete, autoLaunched);
+    }
+    else
+        PlayerTalkClass->SendQuestGiverQuestDetails(quest, guid, autoLaunched);
+}
+
 void Player::SendPreparedQuest(ObjectGuid guid)
 {
     QuestMenu& questMenu = PlayerTalkClass->GetQuestMenu();
@@ -176,10 +189,7 @@ void Player::SendPreparedQuest(ObjectGuid guid)
                 if (quest->IsAutoAccept() && CanAddQuest(quest, true) && CanTakeQuest(quest, true))
                     AddQuestAndCheckCompletion(quest, object);
 
-                if (quest->IsAutoComplete() || !quest->GetQuestMethod())
-                    PlayerTalkClass->SendQuestGiverRequestItems(quest, guid, CanCompleteRepeatableQuest(quest), true);
-                else
-                    PlayerTalkClass->SendQuestGiverQuestDetails(quest, guid, true);
+                SendQuestGiverQuestWindow(quest, guid, true);
             }
         }
     }

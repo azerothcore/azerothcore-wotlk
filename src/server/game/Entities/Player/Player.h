@@ -1443,6 +1443,7 @@ public:
 
     void PrepareQuestMenu(ObjectGuid guid);
     void SendPreparedQuest(ObjectGuid guid);
+    void SendQuestGiverQuestWindow(Quest const* quest, ObjectGuid guid, bool autoLaunched);
     [[nodiscard]] bool IsActiveQuest(uint32 quest_id) const;
     Quest const* GetNextQuest(ObjectGuid guid, Quest const* quest);
     bool CanSeeStartQuest(Quest const* quest);
