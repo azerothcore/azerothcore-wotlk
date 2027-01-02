@@ -405,7 +405,7 @@ TEST(DynamicDifficultyPacketsTest, MapDifficultyDbcLoadsRecordId)
         if (entry->MapId == MAP_ICECROWN_CITADEL && entry->Difficulty == RAID_DIFFICULTY_10MAN_HEROIC)
         {
             icc10HeroicId = entry->Id;
-            hasMessage = entry->areaTriggerText[0] != '\0';
+            hasMessage = entry->HasErrorMessage();
             break;
         }
     }
