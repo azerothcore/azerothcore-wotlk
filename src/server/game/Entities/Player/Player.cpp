@@ -4473,10 +4473,12 @@ void Player::KillPlayer()
     // and the client would never offer to release the spirit
     ExitVehicle();
 
-    if (IsFlying() && !GetTransport())
-        GetMotionMaster()->MoveFall();
-
+    // Send the root before the fall, a root sent afterwards ends the fall
+    bool const shouldFall = IsFlying() && !GetTransport();
     SendMoveRoot(true);
+
+    if (shouldFall)
+        GetMotionMaster()->MoveFall();
 
     StopMirrorTimers();                                     //disable timers(bars)
 
