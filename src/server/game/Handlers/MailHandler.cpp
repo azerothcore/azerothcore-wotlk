@@ -430,8 +430,8 @@ void WorldSession::HandleMailDelete(WorldPacket& recvData)
     player->m_mailsUpdated = true;
     if (m && m->state != MAIL_STATE_DELETED)
     {
-        // delete shouldn't show up for COD mails
-        if (m->COD)
+        // returnable COD mails must be returned, not deleted
+        if (m->COD && m->CanBeReturned())
         {
             player->SendMailResult(mailId, MAIL_DELETED, MAIL_ERR_INTERNAL_ERROR);
             return;
@@ -467,7 +467,7 @@ void WorldSession::HandleMailReturnToSender(WorldPacket& recvData)
     Player* player = _player;
     time_t curTime = GameTime::GetGameTime().count();
     Mail* m = player->GetMail(mailId);
-    if (!m || m->state == MAIL_STATE_DELETED || m->deliver_time > curTime)
+    if (!m || m->state == MAIL_STATE_DELETED || m->deliver_time > curTime || !m->CanBeReturned())
     {
         player->SendMailResult(mailId, MAIL_RETURNED_TO_SENDER, MAIL_ERR_INTERNAL_ERROR);
         return;
@@ -840,7 +840,11 @@ void WorldSession::SendMailList(bool keepShownOrder)
         data << uint32(0);                                              // probably changed in 3.3.3
         data << uint32(mail->stationery);                               // stationery (Stationery.dbc)
         data << uint32(mail->money);                                    // Gold
-        data << uint32(mail->checked);                                  // flags
+        uint32 flags = mail->checked;
+        if (mail->IsSentByGM())
+            flags |= MAIL_CHECK_MASK_RETURNED;
+
+        data << flags;                                                  // flags
         data << float(float(mail->expire_time - GameTime::GetGameTime().count()) / DAY);  // Time
         data << uint32(mail->mailTemplateId);                           // mail template (MailTemplate.dbc)
         data << subject;                                                // Subject string - once 00, when mail type = 3, max 256

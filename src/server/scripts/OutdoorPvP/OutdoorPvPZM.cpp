@@ -147,7 +147,7 @@ bool OutdoorPvPZM::Update(uint32 diff)
     return changed;
 }
 
-void OutdoorPvPZM::HandlePlayerEnterZone(Player* player, uint32 zone)
+void OutdoorPvPZM::ApplyZoneBuff(Player* player) const
 {
     if (player->GetTeamId() == TEAM_ALLIANCE)
     {
@@ -159,6 +159,11 @@ void OutdoorPvPZM::HandlePlayerEnterZone(Player* player, uint32 zone)
         if (m_Graveyard->GetGraveyardState() & ZM_GRAVEYARD_H)
             player->CastSpell(player, ZM_CAPTURE_BUFF, true);
     }
+}
+
+void OutdoorPvPZM::HandlePlayerEnterZone(Player* player, uint32 zone)
+{
+    ApplyZoneBuff(player);
     OutdoorPvP::HandlePlayerEnterZone(player, zone);
 }
 
@@ -170,6 +175,12 @@ void OutdoorPvPZM::HandlePlayerLeaveZone(Player* player, uint32 zone)
     player->RemoveAurasDueToSpell(ZM_BATTLE_STANDARD_A);
     player->RemoveAurasDueToSpell(ZM_BATTLE_STANDARD_H);
     OutdoorPvP::HandlePlayerLeaveZone(player, zone);
+}
+
+void OutdoorPvPZM::HandlePlayerResurrects(Player* player, uint32 zone)
+{
+    ApplyZoneBuff(player);
+    OutdoorPvP::HandlePlayerResurrects(player, zone);
 }
 
 OutdoorPvPZM::OutdoorPvPZM()

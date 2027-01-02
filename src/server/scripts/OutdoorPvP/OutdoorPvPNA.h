@@ -253,6 +253,7 @@ public:
 
     void HandlePlayerEnterZone(Player* player, uint32 zone) override;
     void HandlePlayerLeaveZone(Player* player, uint32 zone) override;
+    void HandlePlayerResurrects(Player* player, uint32 zone) override;
 
     bool Update(uint32 diff) override;
 
@@ -267,6 +268,8 @@ public:
     OPvPCapturePointNA* GetCapturePoint() { return m_obj; }
 
 private:
+    void ApplyZoneBuff(Player* player) const;
+
     OPvPCapturePointNA* m_obj;
 };
 
