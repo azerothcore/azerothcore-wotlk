@@ -634,7 +634,7 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
         // prevent sell non empty bag by drag-and-drop at vendor's item list
         if (pItem->IsNotEmptyBag())
         {
-            _player->SendSellError(SELL_ERR_CANT_SELL_ITEM, creature, packet.ItemGuid, 0);
+            _player->SendSellError(SELL_ERR_ONLY_EMPTY_BAG, creature, packet.ItemGuid, 0);
             return;
         }
 
