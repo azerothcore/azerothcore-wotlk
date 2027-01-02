@@ -1132,6 +1132,15 @@ void Spell::EffectJumpDest(SpellEffIndex effIndex)
     // Override, calculations are incorrect
     if (m_spellInfo->Id == 49376) // feral charge
     {
+        Unit* target = m_targets.GetUnitTarget();
+        if (target)
+        {
+            float groundZ = z;
+            unitCaster->UpdateAllowedPositionZ(x, y, groundZ);
+            if (target->GetExactDist(x, y, groundZ) < unitCaster->GetMeleeRange(target) - 0.5f)
+                z = groundZ;
+        }
+
         speedXY = pow(speedZ * 10, 8);
         unitCaster->GetMotionMaster()->MoveJump(x, y, z, speedXY, speedZ, 0, ObjectAccessor::GetUnit(*unitCaster, unitCaster->GetGuidValue(UNIT_FIELD_TARGET)));
 
