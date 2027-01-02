@@ -586,6 +586,16 @@ void Aura::UpdateTargetMap(Unit* caster, bool apply)
 
     m_updateTargetMapInterval = UPDATE_TARGET_MAP_INTERVAL;
 
+    // nothing to redo for an unscripted aura that only its owner can have and already has in full
+    if (m_applications.size() == 1 && !IsArea() && m_loadedScripts.empty() &&
+        m_spellInfo->GetSpellSpecific() != SPELL_SPECIFIC_AURA)
+    {
+        AuraApplication const* aurApp = m_applications.begin()->second;
+        Unit* target = aurApp->GetTarget();
+        if (target == GetOwner() && aurApp->GetEffectMask() == GetEffectMask() && CanBeAppliedOn(target))
+            return;
+    }
+
     // fill up to date target list
     //       target, effMask
     std::map<Unit*, uint8> targets;
