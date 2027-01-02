@@ -334,6 +334,8 @@ public: // pussywizard: public class Member
 
         void SetPublicNote(std::string_view publicNote);
         void SetOfficerNote(std::string_view officerNote);
+        void SetName(std::string_view name) { m_name = name; }
+        void SetGender(uint8 gender) { m_gender = gender; }
         void SetZoneID(uint32 id) { m_zoneId = id; }
         void SetLevel(uint8 var) { m_level = var; }
 
