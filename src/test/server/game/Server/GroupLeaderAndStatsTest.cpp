@@ -75,9 +75,7 @@ namespace
                 || opcode == MSG_RAID_READY_CHECK
                 || opcode == MSG_RAID_READY_CHECK_CONFIRM
                 || opcode == MSG_RAID_READY_CHECK_FINISHED)
-            {
                 Packets.push_back({ session, packet });
-            }
         }
 
         static void EnsureRegistered()
@@ -220,7 +218,8 @@ namespace
     public:
         static void LoadGroup(Player* player)
         {
-            static_cast<TestPlayerGroupLoader*>(player)->_LoadGroup();
+            void (Player::*loadGroup)() = &TestPlayerGroupLoader::_LoadGroup;
+            (player->*loadGroup)();
         }
     };
 
