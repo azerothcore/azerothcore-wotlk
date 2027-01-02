@@ -17,6 +17,8 @@
 
 #include "MapInstanced.h"
 #include "Battleground.h"
+#include "DBCEnums.h"
+#include "DBCStores.h"
 #include "Group.h"
 #include "InstanceSaveMgr.h"
 #include "InstanceScript.h"
@@ -148,6 +150,16 @@ Map* MapInstanced::CreateInstanceForPlayer(const uint32 mapId, Player* player)
     else
     {
         Difficulty realdiff = player->GetDifficulty(IsRaid());
+        if (player->isBeingLoaded() && !player->GetGroup() && player->GetInstanceId())
+            if (InstanceSave const* save = sInstanceSaveMgr->GetInstanceSave(player->GetInstanceId());
+                save && save->GetMapId() == GetId())
+            {
+                if (Map* existing = IsSharedDifficultyMap(mapId) ? FindInstanceMap(save->GetInstanceId()) : nullptr)
+                    realdiff = existing->GetDifficulty();
+                else if (save->GetDifficulty() != (IsSharedDifficultyMap(mapId) ? Difficulty(realdiff % 2) : realdiff))
+                    realdiff = save->GetDifficulty();
+            }
+
         uint32 destInstId = sInstanceSaveMgr->PlayerGetDestinationInstanceId(player, GetId(), realdiff);
 
         if (destInstId)
@@ -179,8 +191,7 @@ Map* MapInstanced::CreateInstanceForPlayer(const uint32 mapId, Player* player)
         {
             uint32 newInstanceId = sMapMgr->GenerateInstanceId();
             ASSERT(!FindInstanceMap(newInstanceId)); // pussywizard: instance with new id can't exist
-            Difficulty diff = player->GetGroup() ? player->GetGroup()->GetDifficulty(IsRaid()) : player->GetDifficulty(IsRaid());
-            map = CreateInstance(newInstanceId, nullptr, diff, player);
+            map = CreateInstance(newInstanceId, nullptr, realdiff, player);
         }
     }
 

@@ -24,6 +24,7 @@
 #include "ByteBuffer.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
 #include "DBCStructure.h"
 #include "GameTime.h"
 #include "GroupMgr.h"
@@ -364,8 +365,8 @@ bool Group::Create(Player* leader)
 
     if (!isBGGroup() && !isBFGroup())
     {
-        m_dungeonDifficulty = leader->GetDungeonDifficulty();
-        m_raidDifficulty = leader->GetRaidDifficulty();
+        m_dungeonDifficulty = leader->GetOwnDungeonDifficulty();
+        m_raidDifficulty = leader->GetOwnRaidDifficulty();
 
         // Store group in database
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_GROUP);
@@ -710,24 +711,9 @@ bool Group::AddMember(Player* player, uint8 roles /* = 0 */)
         sScriptMgr->OnGroupAddMember(this, player->GetGUID());
 
         if (!IsLeader(player->GetGUID()) && !isBGGroup() && !isBFGroup())
-        {
             Player::ResetInstances(player->GetGUID(), INSTANCE_RESET_GROUP_JOIN, false);
-
-            if (player->GetDungeonDifficulty() != GetDungeonDifficulty())
-            {
-                player->SetDungeonDifficulty(GetDungeonDifficulty());
-                player->SendDungeonDifficulty(true);
-            }
-            if (player->GetRaidDifficulty() != GetRaidDifficulty())
-            {
-                player->SetRaidDifficulty(GetRaidDifficulty());
-                player->SendRaidDifficulty(true);
-            }
-        }
         else if (IsLeader(player->GetGUID()) && isLFGGroup()) // pussywizard
-        {
             Player::ResetInstances(player->GetGUID(), INSTANCE_RESET_GROUP_JOIN, false);
-        }
 
         // the other members may still hold this player's auras from an earlier group
         player->ResendPartyAuras();
@@ -2695,12 +2681,7 @@ void Group::SetDungeonDifficulty(Difficulty difficulty)
         CharacterDatabase.Execute(stmt);
     }
 
-    for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
-    {
-        Player* player = itr->GetSource();
-        player->SetDungeonDifficulty(difficulty);
-        player->SendDungeonDifficulty(true);
-    }
+    SendUpdate();
 }
 
 void Group::SetRaidDifficulty(Difficulty difficulty)
@@ -2716,12 +2697,35 @@ void Group::SetRaidDifficulty(Difficulty difficulty)
         CharacterDatabase.Execute(stmt);
     }
 
+    bool hasDynamicMember = false;
+    for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        if (Player* player = itr->GetSource())
+        {
+            if (player->FindMap() && player->GetMap()->GetEntry()->IsDynamicDifficultyMap())
+                hasDynamicMember = true;
+            else if (player->GetStoredRaidDifficulty() != Difficulty(MAX_DIFFICULTY)
+                     && (!player->FindMap() || !player->GetMap()->IsRaid()))
+                player->SetStoredRaidDifficulty(difficulty);
+        }
+    }
+
+    if (sToCloud9Sidecar->ClusterModeEnabled() && !isBFGroup() && !isBGGroup())
+        return;
+
+    if (!hasDynamicMember)
+    {
+        SendUpdate();
+        return;
+    }
+
     for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
     {
         Player* player = itr->GetSource();
-        player->SetRaidDifficulty(difficulty);
-        bool isDynamicDifficulty = player->FindMap() && player->GetMap()->GetEntry()->IsDynamicDifficultyMap();
-        player->SendRaidDifficulty(!isDynamicDifficulty);
+        if (!player || (player->FindMap() && player->GetMap()->GetEntry()->IsDynamicDifficultyMap()))
+            continue;
+
+        SendUpdateToPlayer(player->GetGUID());
     }
 }
 

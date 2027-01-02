@@ -251,6 +251,7 @@ protected:
         Leader->SetSocialForTest(&LeaderSocial);
         Member->SetSocialForTest(&MemberSocial);
         ObjectAccessor::AddObject<Player>(Leader);
+        ObjectAccessor::AddObject<Player>(Member);
 
         RaidMap = std::make_unique<DynamicRaidInstanceMap>(GetTestMap());
         TestDynamicInstanceHook::SetTarget(RaidMap.get());
@@ -272,6 +273,7 @@ protected:
         DynamicDifficultyCapture::Clear();
 
         ObjectAccessor::RemoveObject<Player>(Leader);
+        ObjectAccessor::RemoveObject<Player>(Member);
         SwitchMap(Leader, GetTestMap());
         SwitchMap(Member, GetTestMap());
         Leader->SetSocialForTest(nullptr);
@@ -534,24 +536,27 @@ TEST_F(DynamicDifficultyChangeTest, CooldownOutsideDynamicRaidSendsResultInstead
     EXPECT_EQ(DynamicDifficultyCapture::LeaderRaidEchoes[0].IsInGroup, 1u);
 }
 
-TEST_F(DynamicDifficultyChangeTest, GroupSetRaidDifficultySendsLocalOnlyToMembersInDynamicRaid)
+TEST_F(DynamicDifficultyChangeTest, GroupSetRaidDifficultySendsGroupListOnlyOutsideDynamicRaid)
 {
-    DynamicRaidTestGroup group;
-    group.SetupRaid(Leader, Member, RAID_DIFFICULTY_10MAN_NORMAL);
-    Leader->SetRaidDifficulty(RAID_DIFFICULTY_10MAN_NORMAL);
-    Member->SetRaidDifficulty(RAID_DIFFICULTY_10MAN_NORMAL);
-    SwitchMap(Leader, RaidMap.get());
+    {
+        DynamicRaidTestGroup group;
+        group.SetupRaid(Leader, Member, RAID_DIFFICULTY_10MAN_NORMAL);
+        Leader->SetRaidDifficulty(RAID_DIFFICULTY_10MAN_NORMAL);
+        Member->SetRaidDifficulty(RAID_DIFFICULTY_10MAN_NORMAL);
+        SwitchMap(Leader, RaidMap.get());
 
-    DynamicDifficultyCapture::Clear();
-    group.SetRaidDifficulty(RAID_DIFFICULTY_10MAN_HEROIC);
+        DynamicDifficultyCapture::Clear();
+        group.SetRaidDifficulty(RAID_DIFFICULTY_10MAN_HEROIC);
 
-    ASSERT_EQ(DynamicDifficultyCapture::LeaderRaidEchoes.size(), 1u);
-    EXPECT_EQ(DynamicDifficultyCapture::LeaderRaidEchoes[0].Difficulty, uint32(RAID_DIFFICULTY_10MAN_HEROIC));
-    EXPECT_EQ(DynamicDifficultyCapture::LeaderRaidEchoes[0].IsInGroup, 0u);
+        EXPECT_TRUE(DynamicDifficultyCapture::LeaderRaidEchoes.empty());
+        EXPECT_EQ(DynamicDifficultyCapture::LeaderGroupLists, 0u);
 
-    ASSERT_EQ(DynamicDifficultyCapture::MemberRaidEchoes.size(), 1u);
-    EXPECT_EQ(DynamicDifficultyCapture::MemberRaidEchoes[0].Difficulty, uint32(RAID_DIFFICULTY_10MAN_HEROIC));
-    EXPECT_EQ(DynamicDifficultyCapture::MemberRaidEchoes[0].IsInGroup, 1u);
+        EXPECT_TRUE(DynamicDifficultyCapture::MemberRaidEchoes.empty());
+        EXPECT_EQ(DynamicDifficultyCapture::MemberGroupLists, 1u);
+        EXPECT_EQ(Member->GetRaidDifficulty(), RAID_DIFFICULTY_10MAN_HEROIC);
+    }
+
+    EXPECT_EQ(Member->GetRaidDifficulty(), RAID_DIFFICULTY_10MAN_NORMAL);
 }
 
 TEST_F(DynamicDifficultyChangeTest, CompletionOnDynamicRaidEntrySendsSetHeroicAndCompleteWithoutGroupList)

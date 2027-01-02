@@ -1951,9 +1951,13 @@ public:
     void SetArenaTeamIdInvited(uint32 ArenaTeamId) { m_ArenaTeamIdInvited = ArenaTeamId; }
     uint32 GetArenaTeamIdInvited() { return m_ArenaTeamIdInvited; }
 
-    [[nodiscard]] Difficulty GetDifficulty(bool isRaid) const { return isRaid ? m_raidDifficulty : m_dungeonDifficulty; }
-    [[nodiscard]] Difficulty GetDungeonDifficulty() const { return m_dungeonDifficulty; }
-    [[nodiscard]] Difficulty GetRaidDifficulty() const { return m_raidDifficulty; }
+    // Returns the group difficulty (original group while in a BG/BF raid), or the player's own difficulty
+    [[nodiscard]] Difficulty GetDifficulty(bool isRaid) const;
+    [[nodiscard]] Difficulty GetDungeonDifficulty() const { return GetDifficulty(false); }
+    [[nodiscard]] Difficulty GetRaidDifficulty() const { return GetDifficulty(true); }
+    // Returns the player's own difficulty (not overwritten when joining a group)
+    [[nodiscard]] Difficulty GetOwnDungeonDifficulty() const { return m_dungeonDifficulty; }
+    [[nodiscard]] Difficulty GetOwnRaidDifficulty() const { return m_raidDifficulty; }
     // The one the client got on the last map change, MAX_DIFFICULTY until the first map after a login
     [[nodiscard]] Difficulty GetStoredRaidDifficulty() const { return m_raidMapDifficulty; }
     void SetDungeonDifficulty(Difficulty dungeon_difficulty) { m_dungeonDifficulty = dungeon_difficulty; }
@@ -2550,6 +2554,7 @@ public:
     void SetBattlegroundOrBattlefieldRaid(Group* group, int8 subgroup = -1);
     void RemoveFromBattlegroundOrBattlefieldRaid();
     Group* GetOriginalGroup() { return m_originalGroup.getTarget(); }
+    [[nodiscard]] Group const* GetOriginalGroup() const { return (Group const*)m_originalGroup.getTarget(); }
     GroupReference& GetOriginalGroupRef() { return m_originalGroup; }
     [[nodiscard]] uint8 GetOriginalSubGroup() const { return m_originalGroup.getSubGroup(); }
     void SetOriginalGroup(Group* group, int8 subgroup = -1);
@@ -3004,6 +3009,7 @@ private:
 
     /// Leaves only the highest known rank active, returns false if the client needs no learn packet
     bool UpdateActiveSpellRanks(uint32 spellId);
+    void SendGroupDifficulty(bool isRaid, Difficulty difficulty);
 
     // internal common parts for CanStore/StoreItem functions
     InventoryResult CanStoreItem_InSpecificSlot(uint8 bag, uint8 slot, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool swap, Item* pSrcItem) const;

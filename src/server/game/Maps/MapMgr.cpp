@@ -18,12 +18,13 @@
 #include "MapMgr.h"
 #include "Chat.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
 #include "GridDefines.h"
 #include "GridTerrainLoader.h"
 #include "Group.h"
 #include "InstanceSaveMgr.h"
-#include "LFGMgr.h"
 #include "Language.h"
+#include "LFGMgr.h"
 #include "Log.h"
 #include "MapInstanced.h"
 #include "ObjectAccessor.h"
@@ -149,8 +150,11 @@ Map::EnterState MapMgr::PlayerCannotEnter(uint32 mapid, Player* player, bool log
     if (!instance)
         return Map::CANNOT_ENTER_UNINSTANCED_DUNGEON;
 
-    Difficulty targetDifficulty, requestedDifficulty;
-    targetDifficulty = requestedDifficulty = player->GetDifficulty(entry->IsRaid());
+    Difficulty targetDifficulty =
+        (loginCheck && player->FindMap() && player->GetMap()->GetId() == mapid)
+            ? player->GetMap()->GetDifficulty()
+            : player->GetDifficulty(entry->IsRaid());
+    Difficulty const requestedDifficulty = targetDifficulty;
     // Get the highest available difficulty if current setting is higher than the instance allows
     MapDifficulty const* mapDiff = GetDownscaledMapDifficultyData(entry->MapID, targetDifficulty);
     if (!mapDiff)
@@ -237,7 +241,7 @@ Map::EnterState MapMgr::PlayerCannotEnter(uint32 mapid, Player* player, bool log
     if (entry->IsNonRaidDungeon() && (!group || !group->isLFGGroup() || !group->IsLfgRandomInstance()))
     {
         uint32 instaceIdToCheck = 0;
-        if (InstanceSave* save = sInstanceSaveMgr->PlayerGetInstanceSave(player->GetGUID(), mapid, player->GetDifficulty(entry->IsRaid())))
+        if (InstanceSave* save = sInstanceSaveMgr->PlayerGetInstanceSave(player->GetGUID(), mapid, targetDifficulty))
             instaceIdToCheck = save->GetInstanceId();
 
         // instaceIdToCheck can be 0 if save not found - means no bind so the instance is new

@@ -1353,10 +1353,24 @@ void WorldSession::HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetD
     if (packet.Mode >= MAX_DUNGEON_DIFFICULTY)
         return;
 
-    if (Difficulty(packet.Mode) == _player->GetDungeonDifficulty())
-        return;
-
     Group* group = _player->GetGroup();
+    if (group && (group->isBGGroup() || group->isBFGroup()))
+        group = _player->GetOriginalGroup();
+
+    if (Difficulty(packet.Mode) == _player->GetDungeonDifficulty())
+    {
+        if (group)
+        {
+            if (group->IsLeader(_player->GetGUID()) && !group->isLFGGroup())
+                _player->SetDungeonDifficulty(Difficulty(packet.Mode));
+            else if ((group->IsLeader(_player->GetGUID()) || _player->GetGroup() != group)
+                     && Difficulty(packet.Mode) != _player->GetOwnDungeonDifficulty())
+                _player->SendDungeonDifficulty(false);
+        }
+
+        return;
+    }
+
     if (group)
     {
         if (group->IsLeader(_player->GetGUID()))
@@ -1375,26 +1389,29 @@ void WorldSession::HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetD
 
                 if (!groupGuy->IsInWorld())
                 {
-                    _player->SendDungeonDifficulty(group != nullptr);
+                    _player->SendDungeonDifficulty(true);
                     return;
                 }
 
                 if (groupGuy->GetGUID() == _player->GetGUID() ? groupGuy->GetMap()->IsDungeon() : groupGuy->GetMap()->IsNonRaidDungeon())
                 {
-                    _player->SendDungeonDifficulty(group != nullptr);
+                    _player->SendDungeonDifficulty(true);
                     return;
                 }
             }
 
             group->ResetInstances(INSTANCE_RESET_CHANGE_DIFFICULTY, false, _player);
+            _player->SetDungeonDifficulty(Difficulty(packet.Mode));
             group->SetDungeonDifficulty(Difficulty(packet.Mode));
         }
+        else if (_player->GetGroup() != group)
+            _player->SendDungeonDifficulty(false);
     }
     else
     {
         if (_player->FindMap() && _player->FindMap()->IsDungeon())
         {
-            _player->SendDungeonDifficulty(group != nullptr);
+            _player->SendDungeonDifficulty(false);
             return;
         }
         Player::ResetInstances(_player->GetGUID(), INSTANCE_RESET_CHANGE_DIFFICULTY, false);
@@ -1621,6 +1638,7 @@ void WorldSession::ChangeGroupRaidDifficulty(Group* group, Difficulty newDifficu
     if (!currMap) // pussywizard: don't reset if changing ICC/RS difficulty while inside
         group->ResetInstances(INSTANCE_RESET_CHANGE_DIFFICULTY, true, _player);
 
+    _player->SetRaidDifficulty(newDifficulty);
     group->SetRaidDifficulty(newDifficulty);
     group->SetDifficultyChangePrevention(DIFFICULTY_PREVENTION_CHANGE_RECENTLY_CHANGED);
 
@@ -1653,7 +1671,6 @@ void WorldSession::ChangeGroupRaidDifficulty(Group* group, Difficulty newDifficu
 
     for (std::map<Player*, Position>::iterator itr = playerTeleport.begin(); itr != playerTeleport.end(); ++itr)
     {
-        itr->first->SetRaidDifficulty(newDifficulty); // needed for teleport not to fail
         if (!itr->first->GetMovementMgr().TeleportTo(*(foundMaps.begin()), itr->second.GetPositionX(), itr->second.GetPositionY(),
                                                      itr->second.GetPositionZ(), itr->second.GetOrientation()))
             itr->first->GetSession()->KickPlayer("HandleSetRaidDifficultyOpcode 2");
@@ -1667,10 +1684,27 @@ void WorldSession::HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaid
     if (packet.Mode >= MAX_RAID_DIFFICULTY)
         return;
 
-    if (Difficulty(packet.Mode) == _player->GetRaidDifficulty())
-        return;
-
     Group* group = _player->GetGroup();
+    if (group && (group->isBGGroup() || group->isBFGroup()))
+        group = _player->GetOriginalGroup();
+
+    if (Difficulty(packet.Mode) == _player->GetRaidDifficulty())
+    {
+        if (group)
+        {
+            if (group->IsLeader(_player->GetGUID())
+                && !group->isLFGGroup()
+                && !_player->HasPendingDynamicDifficultyChange()
+                && !(_player->FindMap() && _player->GetMap()->GetEntry()->IsDynamicDifficultyMap()))
+                _player->SetRaidDifficulty(Difficulty(packet.Mode));
+            else if ((group->IsLeader(_player->GetGUID()) || _player->GetGroup() != group)
+                     && Difficulty(packet.Mode) != _player->GetOwnRaidDifficulty())
+                _player->SendRaidDifficulty(false);
+        }
+
+        return;
+    }
+
     if (group)
     {
         if (group->IsLeader(_player->GetGUID()))
@@ -1692,6 +1726,8 @@ void WorldSession::HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaid
 
             ChangeGroupRaidDifficulty(group, Difficulty(packet.Mode), false);
         }
+        else if (_player->GetGroup() != group)
+            _player->SendRaidDifficulty(false);
     }
     else
     {
