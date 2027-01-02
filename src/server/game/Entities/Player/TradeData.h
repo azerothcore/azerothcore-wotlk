@@ -82,6 +82,7 @@ public:                                                 // constructors
 
 private:                                                // internal functions
     void Update(bool for_trader = true);
+    void ClearAccepted() { _accepted = false; }
     void ClearSpell() { m_spell = 0; m_spellCastItem.Clear(); }
 
 private:                                                // fields
