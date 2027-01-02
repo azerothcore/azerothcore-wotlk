@@ -622,10 +622,6 @@ public:
             if (!quest)
                 continue;
 
-            ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_AVAILABLE, quest->GetQuestId());
-            if (!sConditionMgr->IsObjectMeetToConditions(player, conditions))
-                continue;
-
             QuestStatus status = player->GetQuestStatus(questId);
             if ((status == QUEST_STATUS_COMPLETE && !player->GetQuestRewardStatus(questId)) ||
                     (quest->IsAutoComplete() && player->CanTakeQuest(quest, false)))

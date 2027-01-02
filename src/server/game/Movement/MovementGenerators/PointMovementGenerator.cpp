@@ -18,11 +18,14 @@
 #include "PointMovementGenerator.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "SharedDefines.h"
 #include "TemporarySummon.h"
+#include "UnitDefines.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include <limits>
@@ -34,6 +37,14 @@ void PointMovementGenerator<T>::DoInitialize(T* unit)
     _stalled = false;
     _hasBeenStalled = false;
     _pauseTime.reset();
+
+    // MotionMaster::MoveCharge launches the generated path itself
+    if (id == EVENT_CHARGE_PREPATH)
+    {
+        unit->ClearUnitState(UNIT_STATE_MOVING);
+        unit->AddUnitState(UNIT_STATE_ROAMING | UNIT_STATE_ROAMING_MOVE | UNIT_STATE_CHARGING);
+        return;
+    }
 
     if (unit->HasUnitState(UNIT_STATE_NOT_MOVE) || unit->IsMovementPreventedByCasting())
     {
@@ -47,7 +58,7 @@ void PointMovementGenerator<T>::DoInitialize(T* unit)
         unit->StopMoving();
 
     unit->AddUnitState(UNIT_STATE_ROAMING | UNIT_STATE_ROAMING_MOVE);
-    if (id == EVENT_CHARGE || id == EVENT_CHARGE_PREPATH)
+    if (id == EVENT_CHARGE)
     {
         unit->AddUnitState(UNIT_STATE_CHARGING);
     }
@@ -125,8 +136,10 @@ bool PointMovementGenerator<T>::DoUpdate(T* unit, uint32 diff)
 
     if (unit->HasUnitState(UNIT_STATE_NOT_MOVE))
     {
-        if (!unit->HasUnitState(UNIT_STATE_CHARGING))
-            unit->StopMoving();
+        if (unit->HasUnitState(UNIT_STATE_CHARGING))
+            return !unit->movespline->Finalized() || _hasBeenStalled;
+
+        unit->StopMoving();
         return true;
     }
 

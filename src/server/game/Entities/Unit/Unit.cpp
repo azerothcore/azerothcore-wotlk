@@ -42,10 +42,12 @@
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
+#include "GridTerrainData.h"
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "LootStore.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "MovementGenerator.h"
 #include "MovementPackets.h"
@@ -13897,7 +13899,7 @@ MovementGeneratorType Unit::GetDefaultMovementType() const
     return IDLE_MOTION_TYPE;
 }
 
-void Unit::StopMoving()
+void Unit::StopMoving(bool force /*= false*/)
 {
     ClearUnitState(UNIT_STATE_MOVING);
 
@@ -13905,15 +13907,15 @@ void Unit::StopMoving()
     if (!IsInWorld())
         return;
 
-    if (movespline->Finalized())
+    if (!force && movespline->Finalized())
         return;
 
     // Update position now since Stop does not start a new movement that can be updated later
-    if (movespline->HasStarted())
+    if (!movespline->Finalized() && movespline->HasStarted())
         UpdateSplinePosition();
 
     Movement::MoveSplineInit init(this);
-    init.Stop();
+    init.Stop(force);
 }
 
 // A client that loses control of a unit stops it without a packet: it clears the moving and turning flags, not the ones
@@ -15462,12 +15464,16 @@ void Unit::SetRooted(bool apply, bool stun, bool logout)
 void Unit::SendMoveRoot(bool apply)
 {
     Player const* client = GetClientControlling();
+    if (client && client != this && client->m_mover != this)
+        client = nullptr;
 
     // Apply flags in-place when unit currently is not controlled by a player
     if (!client)
     {
         if (Player* player = ToPlayer())
             player->GetMovementMgr().OnMoveRootSent(apply, std::nullopt);
+        else if (m_movedByPlayer && m_movedByPlayer->IsPlayer())
+            m_movedByPlayer->ToPlayer()->GetMovementMgr().ClearPendingControlledRoot();
 
         if (apply)
         {
@@ -15492,6 +15498,8 @@ void Unit::SendMoveRoot(bool apply)
     {
         if (Player* player = ToPlayer())
             player->GetMovementMgr().OnMoveRootSent(apply, std::nullopt);
+        else if (client)
+            const_cast<Player*>(client)->GetMovementMgr().ClearPendingControlledRoot();
 
         return;
     }
@@ -15517,6 +15525,8 @@ void Unit::SendMoveRoot(bool apply)
 
         if (Player* player = ToPlayer())
             player->GetMovementMgr().OnMoveRootSent(apply, counter);
+        else
+            const_cast<Player*>(client)->GetMovementMgr().OnControlledMoveRootSent(GetGUID(), apply, counter);
     }
 }
 
@@ -15842,25 +15852,67 @@ void Unit::RemoveCharmedBy(Unit* charmer)
     CastStop();
     AttackStop();
 
+    bool const stopClientControl = type != CHARM_TYPE_CHARM && !IsPlayer();
+    bool const hasControlledMotion = GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) != NULL_MOTION_TYPE;
+    uint32 const splineId = movespline->GetId();
+
     // xinef: do not break any controlled motion slot
-    if (GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) == NULL_MOTION_TYPE)
+    if (!hasControlledMotion)
     {
-        StopMoving();
+        if (stopClientControl)
+            ClearUnitState(UNIT_STATE_MOVING);
+        else
+            StopMoving();
+
         GetMotionMaster()->MovementExpired();
     }
     // xinef: if we have any controlled movement, clear active and idle only
     else
         GetMotionMaster()->MovementExpiredOnSlot(MOTION_SLOT_ACTIVE, false);
 
+    // Clear player movement flags; keep falling flags until a stop is sent, and forward/backward for an active spline
+    if (stopClientControl)
+    {
+        uint32 flags = MOVEMENTFLAG_MASK_MOVING_OR_TURN & ~(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
+        if (!movespline->Finalized())
+            flags &= ~(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD);
+
+        RemoveUnitMovementFlag(flags);
+    }
+
     GetMotionMaster()->InitDefault();
+
+    // A new server movement replaces the fall
+    if (stopClientControl && movespline->GetId() != splineId)
+        RemoveUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
 
     // xinef: remove stunned flag if owner was mounted
     if (IsCreature() && !HasUnitState(UNIT_STATE_STUNNED))
         RemoveUnitFlag(UNIT_FLAG_STUNNED);
 
+    // Others still see the last movement of the player. Not for a unit in the air: others would see it hang there
+    auto stopClientMovement = [&]()
+    {
+        if (!stopClientControl || hasControlledMotion || !IsAlive() || !IsInWorld() || IsDuringRemoveFromWorld() ||
+            movespline->GetId() != splineId)
+            return;
+
+        float const floorZ = GetMap()->GetHeight(GetPhaseMask(), GetPositionX(), GetPositionY(),
+            GetPositionZ() + Z_OFFSET_FIND_HEIGHT, true, MAX_FALL_DISTANCE);
+        if (IsFlying() || IsInWater() || GetDirectTransport() || floorZ <= INVALID_HEIGHT ||
+            GetPositionZ() - GetHoverHeight() - floorZ < 2.0f)
+        {
+            RemoveUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
+            StopMoving(true);
+        }
+    };
+
     // If charmer still exists
     if (!charmer)
+    {
+        stopClientMovement();
         return;
+    }
 
     ASSERT(type != CHARM_TYPE_POSSESS || charmer->IsPlayer());
     ASSERT(type != CHARM_TYPE_VEHICLE || (IsCreature() && IsVehicle()));
@@ -15888,12 +15940,14 @@ void Unit::RemoveCharmedBy(Unit* charmer)
             case CHARM_TYPE_VEHICLE:
                 playerCharmer->SetClientControl(this, false);
                 playerCharmer->SetClientControl(charmer, true); // verified
+                stopClientMovement();
                 RemoveUnitFlag(UNIT_FLAG_POSSESSED);
                 ClearUnitState(UNIT_STATE_NO_ENVIRONMENT_UPD);
                 break;
             case CHARM_TYPE_POSSESS:
                 playerCharmer->SetClientControl(this, false);
                 playerCharmer->SetClientControl(charmer, true); // verified
+                stopClientMovement();
                 charmer->RemoveUnitFlag(UNIT_FLAG_DISABLE_MOVE);
                 RemoveUnitFlag(UNIT_FLAG_POSSESSED);
                 ClearUnitState(UNIT_STATE_POSSESSED);
@@ -15956,9 +16010,15 @@ void Unit::RemoveCharmedBy(Unit* charmer)
         Player* targetPlayer = ToPlayer();
         targetPlayer->SetClientControl(this, true); // verified
 
-        // A root or stun applied during the charm was not sent to this player as controller; re-send it now
-        if (targetPlayer->IsImmobilizedState() && targetPlayer->GetClientControlling() == targetPlayer)
-            targetPlayer->SendMoveRoot(true);
+        // A root or stun applied during the charm was not sent to this player as controller; re-send it now.
+        // If an unroot sent to the former controller was never confirmed, send it to this player now.
+        if (targetPlayer->IsImmobilizedState())
+        {
+            if (targetPlayer->GetClientControlling() == targetPlayer)
+                targetPlayer->SendMoveRoot(true);
+        }
+        else if (targetPlayer->GetMovementMgr().HasPendingUnroot())
+            targetPlayer->SendMoveRoot(false);
 
         // Re-sync only the speed types that changed during the charm.
         for (uint8 i = MOVE_WALK; i < MAX_MOVE_TYPE; ++i)
@@ -17056,6 +17116,26 @@ void Unit::NearTeleportTo(float x, float y, float z, float orientation, bool cas
         ToPlayer()->GetMovementMgr().TeleportTo(GetMapId(), x, y, z, orientation, TELE_TO_NOT_LEAVE_COMBAT | (removeTransport ? 0 : TELE_TO_NOT_LEAVE_TRANSPORT) | TELE_TO_NOT_UNSUMMON_PET | (casting ? TELE_TO_SPELL : 0) | (vehicleTeleport ? TELE_TO_NOT_LEAVE_VEHICLE : 0) | (withPet ? TELE_TO_WITH_PET : 0) | (transportTeleport ? TELE_TO_TRANSPORT_TELEPORT : 0));
     else
     {
+        // A pet leaves the transport when asked to or when its owner is not on it, else it gets a new place on the deck
+        if (m_transport && !m_vehicle && !transportTeleport && GetCharmerOrOwnerGUID().IsPlayer() && !GetVehicleKit())
+        {
+            Unit const* owner = GetCharmerOrOwner();
+            if (owner && owner->GetVehicleBase())
+                owner = owner->GetVehicleBase();
+
+            if (removeTransport || (owner && owner->GetTransport() != m_transport))
+                m_transport->RemovePassenger(this, true);
+            else
+            {
+                float offsetX = x;
+                float offsetY = y;
+                float offsetZ = z;
+                float offsetO = orientation;
+                m_transport->CalculatePassengerOffset(offsetX, offsetY, offsetZ, &offsetO);
+                m_movementInfo.transport.pos.Relocate(offsetX, offsetY, offsetZ, offsetO);
+            }
+        }
+
         Position pos = {x, y, z, orientation};
         SendTeleportPacket(pos);
         UpdatePosition(x, y, z, orientation, true);
