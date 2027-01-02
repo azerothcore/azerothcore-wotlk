@@ -20,6 +20,7 @@
 #include "BattlefieldMgr.h"
 #include "BattlefieldWG.h"
 #include "CombatAI.h"
+#include "ConditionMgr.h"
 #include "CreatureScript.h"
 #include "DBCStores.h"
 #include "GameGraveyard.h"
@@ -32,6 +33,7 @@
 #include "PoolMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "Vehicle.h"
@@ -618,10 +620,6 @@ public:
             uint32 questId = i->second;
             Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
             if (!quest)
-                continue;
-
-            ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_AVAILABLE, quest->GetQuestId());
-            if (!sConditionMgr->IsObjectMeetToConditions(player, conditions))
                 continue;
 
             QuestStatus status = player->GetQuestStatus(questId);

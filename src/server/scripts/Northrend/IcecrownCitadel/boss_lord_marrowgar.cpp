@@ -22,6 +22,7 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellAuras.h"
+#include "SpellInfo.h"
 #include "SpellScriptLoader.h"
 #include "Vehicle.h"
 #include "icecrown_citadel.h"

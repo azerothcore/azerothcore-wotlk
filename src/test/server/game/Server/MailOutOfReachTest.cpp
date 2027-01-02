@@ -17,7 +17,6 @@
 
 #include "Creature.h"
 #include "Define.h"
-#include "IntegrationTestFixture.h"
 #include "Mail.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -30,6 +29,7 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <string>

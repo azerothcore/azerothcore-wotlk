@@ -16,12 +16,12 @@
  */
 
 #include "DatabaseEnv.h"
-#include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "TC9GrpcHandler.h"
+#include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>

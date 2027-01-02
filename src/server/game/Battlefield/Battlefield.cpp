@@ -19,9 +19,11 @@
 #include "BattlefieldMgr.h"
 #include "CellImpl.h"
 #include "CreatureTextMgr.h"
+#include "Duration.h"
 #include "GameGraveyard.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "Map.h"
@@ -29,19 +31,16 @@
 #include "MiscPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Player.h"
 #include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "Transport.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include "WorldSessionMgr.h"
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
+#include <algorithm>
 
 Battlefield::Battlefield() :
     Timer(0),
@@ -90,7 +89,7 @@ void Battlefield::RemovePlayerFromTracking(ObjectGuid playerGuid, bool removeFro
 
 void Battlefield::HandlePlayerEnterZone(Player* player, uint32 /*zone*/)
 {
-    RemovePlayerFromTracking(player->GetGUID());
+    RemovePlayerFromTracking(player->GetGUID(), /*removeFromQueue=*/false);
 
     // Allow scripts to adjust the player's effective team or appearance before
     // any team-based battlefield containers (such as player lists or queues) are updated.
@@ -136,12 +135,14 @@ void Battlefield::HandlePlayerLeaveZone(Player* player, uint32 /*zone*/)
 {
     // Logout still runs full leave-war cleanup, but marks the player for grace-window auto-rejoin.
     bool const isLogout = player->GetSession() && player->GetSession()->PlayerLogout();
+    bool leftWar = false;
 
     if (IsWarTime())
     {
         // If the player is participating to the battle
         if (PlayersInWar[player->GetTeamId()].erase(player->GetGUID()))
         {
+            leftWar = true;
             if (isLogout)
                 LogoutGracePlayers[player->GetTeamId()][player->GetGUID()] =
                     GameTime::GetGameTime().count() + LOGOUT_GRACE_SECONDS;
@@ -159,6 +160,14 @@ void Battlefield::HandlePlayerLeaveZone(Player* player, uint32 /*zone*/)
 
     for (BfCapturePoint* cp : CapturePoints)
         cp->HandlePlayerLeave(player);
+
+    bool wasInvited = false;
+    for (PlayerTimerMap& invitedTeam : InvitedPlayers)
+        if (invitedTeam.erase(player->GetGUID()))
+            wasInvited = true;
+
+    if (wasInvited && !leftWar && player->GetSession() && !isLogout)
+        player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_CLOSE);
 
     RemovePlayerFromTracking(player->GetGUID(), /*removeFromQueue=*/false);
     SendRemoveWorldStates(player);
@@ -224,8 +233,10 @@ void Battlefield::InvitePlayerToQueue(Player* player)
     if (player->IsGameMaster()) // GMs are not invited to war, so don't queue them either
         return;
 
-    if (PlayersInQueue[player->GetTeamId()].count(player->GetGUID()))
-        return;
+    // Both teams: the team may have changed
+    for (GuidUnorderedSet const& queue : PlayersInQueue)
+        if (queue.contains(player->GetGUID()))
+            return;
 
     if (PlayersInQueue[player->GetTeamId()].size() <= MinPlayer || PlayersInQueue[GetOtherTeam(player->GetTeamId())].size() >= MinPlayer)
         player->GetSession()->SendBfInvitePlayerToQueue(BattleId, !IsWarTime());
@@ -238,8 +249,25 @@ void Battlefield::InvitePlayersInQueueToWar()
         GuidUnorderedSet copy(PlayersInQueue[team]);
         for (ObjectGuid const& guid : copy)
             if (Player* player = ObjectAccessor::FindPlayer(guid))
+            {
                 if (HasWarVacancy(player->GetTeamId()))
                     InvitePlayerToWar(player);
+
+                if (!IsPlayerInWarOrInvited(player))
+                {
+                    for (GuidUnorderedSet& queue : PlayersInQueue)
+                        queue.erase(guid);
+
+                    // In the zone the kick tells the player about the level
+                    bool const lowLevel = player->GetLevel() < MinLevel && !player->IsGameMaster()
+                        && !HasPlayer(player);
+                    BFLeaveReason const reason = lowLevel
+                        ? BF_LEAVE_REASON_LOW_LEVEL
+                        : BF_LEAVE_REASON_CLOSE;
+                    player->GetSession()->SendBfLeaveMessage(BattleId, reason);
+                }
+            }
+
         PlayersInQueue[team].clear();
     }
 }
@@ -352,7 +380,12 @@ void Battlefield::KickPlayerFromBattlefield(ObjectGuid guid)
             && !PlayersInWar[player->GetTeamId()].count(guid))
         {
             if (IsWarTime() && player->GetLevel() < MinLevel)
+            {
+                for (GuidUnorderedSet& queue : PlayersInQueue)
+                    queue.erase(guid);
+
                 player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_LOW_LEVEL);
+            }
 
             // After a refused teleport the player stays tracked, so the next sweep warns and kicks again
             if (!player->GetMovementMgr().TeleportTo(KickPosition))
@@ -431,14 +464,17 @@ void Battlefield::StartBattle()
         context.Repeat(5s);
     });
 
-    InvitePlayersInZoneToWar();
+    // The queue first: its end would close the warning that the battlefield is full
     InvitePlayersInQueueToWar();
+    InvitePlayersInZoneToWar();
 
     DoPlaySoundToAll(BF_START);
 
     OnBattleStart();
 
     SendUpdateWorldStates();
+
+    sScriptMgr->OnBattlefieldWarStart(this);
 }
 
 void Battlefield::EndBattle(bool endByTimer)
@@ -477,7 +513,12 @@ void Battlefield::EndBattle(bool endByTimer)
             if (Player* player = ObjectAccessor::FindPlayer(guid))
                 player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_CLOSE);
 
+        for (ObjectGuid const& guid : PlayersInQueue[team])
+            if (Player* player = ObjectAccessor::FindPlayer(guid))
+                player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_CLOSE);
+
         InvitedPlayers[team].clear();
+        PlayersInQueue[team].clear();
         PlayersWillBeKick[team].clear();
     }
 
@@ -753,6 +794,9 @@ void Battlefield::TryRejoinAfterLogout(Player* player)
 
     if (AddOrSetPlayerToCorrectBfGroup(player))
     {
+        for (GuidUnorderedSet& queue : PlayersInQueue)
+            queue.erase(guid);
+
         player->GetSession()->SendBfEntered(BattleId);
         PlayersInWar[player->GetTeamId()].insert(guid);
         OnPlayerJoinWar(player);
@@ -822,8 +866,9 @@ void Battlefield::SendAreaSpiritHealerQueryOpcode(Player* player, ObjectGuid con
 {
     WorldPacket data(SMSG_AREA_SPIRIT_HEALER_TIME, 12);
     Milliseconds remaining = _scheduler.GetNextGroupOccurrence(BATTLEFIELD_TIMER_GROUP_RESURRECT);
-    uint32 time = static_cast<uint32>(std::clamp(remaining,
-        Milliseconds::zero(), Milliseconds(RESURRECTION_INTERVAL)).count());
+    // Keep at least 1 ms; a zero timer is ignored and leaves the ghost unqueued.
+    Milliseconds maxRemaining = std::max(Milliseconds(1), Milliseconds(RESURRECTION_INTERVAL));
+    uint32 time = static_cast<uint32>(std::clamp(remaining, Milliseconds(1), maxRemaining).count());
 
     data << guid << time;
     ASSERT(player);

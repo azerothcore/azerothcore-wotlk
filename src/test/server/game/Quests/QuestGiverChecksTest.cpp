@@ -30,6 +30,7 @@
 #include "PlayerMovementMgr.h"
 #include "QuestDef.h"
 #include "QuestPackets.h"
+#include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "UnitDefines.h"
 #include "WorldConfig.h"
@@ -47,6 +48,7 @@ namespace
 {
 constexpr uint32 SHARABLE_QUEST_ID = 99171, AUTO_ACCEPT_QUEST_ID = 99172;
 constexpr uint32 ITEM_START_QUEST_ID = 99173, AUTO_COMPLETE_QUEST_ID = 99174;
+constexpr uint32 OBJECTIVE_QUEST_ID = 99175;
 constexpr uint32 STARTER_NPC_ENTRY = 900917, ENDER_NPC_ENTRY = 900918;
 constexpr uint32 STARTER_ITEM_ID = 905101, QUEST_REWARD_MONEY = 100;
 
@@ -71,10 +73,32 @@ public:
         if (Session && session == Session && (opcode == SMSG_QUESTGIVER_QUEST_DETAILS
             || opcode == SMSG_QUESTGIVER_REQUEST_ITEMS || opcode == SMSG_QUESTGIVER_OFFER_REWARD))
             ++Count;
+
+        if (Session && session == Session && opcode == SMSG_QUESTGIVER_QUEST_INVALID)
+        {
+            WorldPacket copy(packet);
+            RefusalReasons.push_back(copy.read<uint32>());
+        }
     }
     inline static QuestWindowCapture* Instance = nullptr;
     inline static WorldSession* Session = nullptr;
     inline static uint32 Count = 0;
+    inline static std::vector<uint32> RefusalReasons;
+};
+
+class BeforeQuestCompleteRefuser : public PlayerScript
+{
+public:
+    BeforeQuestCompleteRefuser()
+        : PlayerScript("QuestGiverChecksBeforeQuestCompleteRefuser", { PLAYERHOOK_ON_BEFORE_QUEST_COMPLETE }) { }
+
+    bool OnPlayerBeforeQuestComplete(Player* /*player*/, uint32 questId) override
+    {
+        return questId != RefusedQuestId;
+    }
+
+    inline static BeforeQuestCompleteRefuser* Instance = nullptr;
+    inline static uint32 RefusedQuestId = 0;
 };
 
 class QuestGiverChecksTest : public IntegrationTestFixture
@@ -86,6 +110,9 @@ protected:
         if (!QuestWindowCapture::Instance)
             QuestWindowCapture::Instance = new QuestWindowCapture();
 
+        if (!BeforeQuestCompleteRefuser::Instance)
+            BeforeQuestCompleteRefuser::Instance = new BeforeQuestCompleteRefuser();
+
         if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
             (new IdleMovementFactory())->RegisterSelf();
 
@@ -95,6 +122,7 @@ protected:
         AddQuest(ITEM_START_QUEST_ID, 2, 0);
         AddQuest(AUTO_COMPLETE_QUEST_ID, 0, QUEST_FLAGS_AUTOCOMPLETE,
             QUEST_SPECIAL_FLAGS_REPEATABLE, 20, 25, QUEST_REWARD_MONEY);
+        AddQuest(OBJECTIVE_QUEST_ID, 2, 0, QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT);
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         OldTemplateSize = templates->size();
@@ -107,12 +135,15 @@ protected:
         (*templates)[STARTER_ITEM_ID] = &StarterItem;
         QuestWindowCapture::Session = nullptr;
         QuestWindowCapture::Count = 0;
+        QuestWindowCapture::RefusalReasons.clear();
+        BeforeQuestCompleteRefuser::RefusedQuestId = 0;
     }
 
     void TearDown() override
     {
         QuestWindowCapture::Session = nullptr;
         QuestWindowCapture::Count = 0;
+        BeforeQuestCompleteRefuser::RefusedQuestId = 0;
         for (TestPlayer* player : Players)
             ObjectAccessor::RemoveObject<Player>(player);
         for (TestCreature* npc : Npcs)
@@ -259,4 +290,81 @@ TEST_F(QuestGiverChecksTest, UnloggedQuestRewardChecksTakeRequirements)
     EXPECT_TRUE(eligible->IsQuestRewarded(AUTO_COMPLETE_QUEST_ID));
     Handle(eligible, choose, ender->GetGUID(), AUTO_COMPLETE_QUEST_ID);
     EXPECT_EQ(eligible->GetMoney(), 2 * QUEST_REWARD_MONEY);
+}
+
+// The objective can be lost while the reward window is open, or the quest abandoned
+TEST_F(QuestGiverChecksTest, ChoosingTheRewardOfAnUnfinishedQuestIsAnswered)
+{
+    TestPlayer* player = MakePlayer(9181, "UnfinishedPlayer");
+    TestCreature* ender = MakeNpc(9182, ENDER_NPC_ENTRY);
+    sObjectMgr->GetCreatureQuestInvolvedRelationMap()->insert({ ENDER_NPC_ENTRY, SHARABLE_QUEST_ID });
+    QuestWindowCapture::Session = player->GetSession();
+    constexpr auto choose = &WorldSession::HandleQuestgiverChooseRewardOpcode;
+
+    for (QuestStatus status : { QUEST_STATUS_INCOMPLETE, QUEST_STATUS_FAILED, QUEST_STATUS_NONE })
+    {
+        SCOPED_TRACE(status);
+        QuestWindowCapture::RefusalReasons.clear();
+        if (status == QUEST_STATUS_NONE)
+            player->getQuestStatusMap().erase(SHARABLE_QUEST_ID);
+        else
+            player->getQuestStatusMap()[SHARABLE_QUEST_ID].Status = status;
+
+        Handle(player, choose, ender->GetGUID(), SHARABLE_QUEST_ID);
+
+        EXPECT_EQ(QuestWindowCapture::RefusalReasons, std::vector<uint32>{ INVALIDREASON_DONT_HAVE_REQ });
+        EXPECT_FALSE(player->IsQuestRewarded(SHARABLE_QUEST_ID));
+    }
+}
+
+// The objective can be lost, the quest abandoned, or a script can refuse it while the progress window is open
+TEST_F(QuestGiverChecksTest, RequestingRewardOfAnUnfinishedQuestIsAnswered)
+{
+    TestPlayer* lowLevel = MakePlayer(9183, "LowLevelProgress", 15);
+    TestPlayer* eligible = MakePlayer(9184, "EligibleProgress", 20);
+    TestCreature* ender = MakeNpc(9185, ENDER_NPC_ENTRY);
+    sObjectMgr->GetCreatureQuestInvolvedRelationMap()->insert({ ENDER_NPC_ENTRY, AUTO_COMPLETE_QUEST_ID });
+    sObjectMgr->GetCreatureQuestInvolvedRelationMap()->insert({ ENDER_NPC_ENTRY, OBJECTIVE_QUEST_ID });
+    sObjectMgr->GetCreatureQuestInvolvedRelationMap()->insert({ ENDER_NPC_ENTRY, SHARABLE_QUEST_ID });
+    constexpr auto request = &WorldSession::HandleQuestgiverRequestRewardOpcode;
+
+    // Unlogged quest whose requirements are no longer met
+    QuestWindowCapture::Session = lowLevel->GetSession();
+    Handle(lowLevel, request, ender->GetGUID(), AUTO_COMPLETE_QUEST_ID);
+    EXPECT_EQ(QuestWindowCapture::RefusalReasons, std::vector<uint32>{ INVALIDREASON_DONT_HAVE_REQ });
+    EXPECT_EQ(QuestWindowCapture::Count, 0u);
+
+    // Unlogged quest refused by a script hook
+    QuestWindowCapture::Session = eligible->GetSession();
+    QuestWindowCapture::RefusalReasons.clear();
+    BeforeQuestCompleteRefuser::RefusedQuestId = AUTO_COMPLETE_QUEST_ID;
+    Handle(eligible, request, ender->GetGUID(), AUTO_COMPLETE_QUEST_ID);
+    EXPECT_EQ(QuestWindowCapture::RefusalReasons, std::vector<uint32>{ INVALIDREASON_DONT_HAVE_REQ });
+    EXPECT_EQ(QuestWindowCapture::Count, 0u);
+
+    // Logged quest that is no longer complete
+    BeforeQuestCompleteRefuser::RefusedQuestId = 0;
+    for (QuestStatus status : { QUEST_STATUS_INCOMPLETE, QUEST_STATUS_FAILED, QUEST_STATUS_NONE })
+    {
+        SCOPED_TRACE(status);
+        QuestWindowCapture::RefusalReasons.clear();
+        if (status == QUEST_STATUS_NONE)
+            eligible->getQuestStatusMap().erase(OBJECTIVE_QUEST_ID);
+        else
+            eligible->getQuestStatusMap()[OBJECTIVE_QUEST_ID].Status = status;
+
+        Handle(eligible, request, ender->GetGUID(), OBJECTIVE_QUEST_ID);
+
+        EXPECT_EQ(QuestWindowCapture::RefusalReasons, std::vector<uint32>{ INVALIDREASON_DONT_HAVE_REQ });
+        EXPECT_EQ(QuestWindowCapture::Count, 0u);
+    }
+
+    // Logged quest whose completion is refused by a script hook
+    QuestWindowCapture::RefusalReasons.clear();
+    eligible->getQuestStatusMap()[SHARABLE_QUEST_ID].Status = QUEST_STATUS_INCOMPLETE;
+    BeforeQuestCompleteRefuser::RefusedQuestId = SHARABLE_QUEST_ID;
+    Handle(eligible, request, ender->GetGUID(), SHARABLE_QUEST_ID);
+    EXPECT_EQ(QuestWindowCapture::RefusalReasons, std::vector<uint32>{ INVALIDREASON_DONT_HAVE_REQ });
+    EXPECT_EQ(QuestWindowCapture::Count, 0u);
+    EXPECT_EQ(eligible->GetQuestStatus(SHARABLE_QUEST_ID), QUEST_STATUS_INCOMPLETE);
 }

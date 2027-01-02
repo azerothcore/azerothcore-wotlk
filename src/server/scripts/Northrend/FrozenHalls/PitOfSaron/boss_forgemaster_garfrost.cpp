@@ -22,6 +22,7 @@
 #include "ScriptedCreature.h"
 #include "SharedDefines.h"
 #include "SpellAuras.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"

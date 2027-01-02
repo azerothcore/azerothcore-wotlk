@@ -131,16 +131,11 @@ public:
                     handler->SendSysMessage("========================");
                 }
                 std::string const& name = player->GetName();
-                uint8 size = uint8(name.size());
                 uint8 security = playerSec;
-                uint8 max = ((16 - size) / 2);
-                uint8 max2 = max;
-                if ((max + max2 + size) == 16)
-                    max2 = max - 1;
                 if (handler->GetSession())
                     handler->PSendSysMessage("|    {} GMLevel {}", name, security);
                 else
-                    handler->PSendSysMessage("|{}{}{}|   {}  |", max, " ", name, max2, " ", security);
+                    handler->PSendSysMessage("|{:^16}|   {}  |", name, security);
             }
         }
         if (footer)
@@ -169,14 +164,10 @@ public:
                 Field* fields = result->Fetch();
                 std::string name = fields[0].Get<std::string>();
                 uint8 security = fields[1].Get<uint8>();
-                uint8 max = (16 - name.length()) / 2;
-                uint8 max2 = max;
-                if ((max + max2 + name.length()) == 16)
-                    max2 = max - 1;
                 if (handler->GetSession())
                     handler->PSendSysMessage("|    {} GMLevel {}", name, security);
                 else
-                    handler->PSendSysMessage("|{}{}{}|   {}  |", max, " ", name, max2, " ", security);
+                    handler->PSendSysMessage("|{:^16}|   {}  |", name, security);
             } while (result->NextRow());
             handler->SendSysMessage("========================");
         }

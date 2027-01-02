@@ -16,6 +16,7 @@
  */
 
 #include "CombatManager.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "IntegrationTestFixture.h"
 #include "MovementGenerator.h"
@@ -25,8 +26,8 @@
 #include "SpellInfoTestHelper.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
-#include "gtest/gtest.h"
 #include "WorldConfig.h"
+#include "gtest/gtest.h"
 #include <memory>
 #include <thread>
 

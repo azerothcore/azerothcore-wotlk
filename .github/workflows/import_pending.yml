@@ -4,13 +4,20 @@ on:
     branches:
       - master
 
+concurrency:
+  # One import at a time. A waiting run is replaced by a newer one, which imports
+  # the files of both.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   import-pending:
     strategy:
       fail-fast: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions: write-all
+    permissions:
+      contents: read
     if: github.repository == 'azerothcore/azerothcore-wotlk' && !github.event.pull_request.draft
     steps:
       - uses: actions/checkout@v7
@@ -21,7 +28,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.ref_name }}
 
-      - uses: denoland/setup-deno@v1
+      - uses: denoland/setup-deno@v2
         with:
           # Specifies latest 1.x
           deno-version: "~1.0"
@@ -33,7 +40,7 @@ jobs:
           # Get the latest changes from git
           git pull --rebase origin "${{ github.ref_name }}"
           bash bin/acore-db-pendings
-          deno run --allow-all --unstable apps/ci/ci-pending-changelogs.ts
+          deno run --unstable --allow-run --allow-read=acore.json,doc/changelog --allow-write=acore.json,doc/changelog apps/ci/ci-pending-changelogs.ts
           git add -A .
           git commit -am "chore(DB): import pending files" -m "Referenced commit(s): ${GITHUB_SHA}" || true
         env:
@@ -42,9 +49,10 @@ jobs:
           BRANCH: ${{ github.ref_name }}
 
       - name: Push changes
-        uses: ad-m/github-push-action@master
-        with:
-          github_token: ${{ secrets.AC_GITHUB_TOKEN }}
+        run: bash apps/ci/ci-push-pending.sh
+        env:
+          # A push with the default github.token would not start the other workflows
+          PUSH_TOKEN: ${{ secrets.AC_GITHUB_TOKEN }}
           # Noting that the branch name can only be master, as per the event
           # triggering this action
-          branch: ${{ github.ref_name }}
+          BRANCH: ${{ github.ref_name }}

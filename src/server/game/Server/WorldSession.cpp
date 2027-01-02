@@ -20,6 +20,7 @@
 */
 
 #include "WorldSession.h"
+#include "AccountFlags.h"
 #include "AccountMgr.h"
 #include "AddonMgr.h"
 #include "BanMgr.h"
@@ -48,6 +49,7 @@
 #include "Player.h"
 #include "PlayerMovementMgr.h"
 #include "QueryHolder.h"
+#include "RBAC.h"
 #include "Realm.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"

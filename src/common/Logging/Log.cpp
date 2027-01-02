@@ -65,14 +65,19 @@ Appender* Log::GetAppenderByName(std::string_view name)
 void Log::CreateAppenderFromConfig(std::string const& appenderName)
 {
     if (appenderName.empty())
-    {
         return;
-    }
+
+    CreateAppenderFromConfigLine(appenderName, sConfigMgr->GetOption<std::string>(appenderName, ""));
+}
+
+void Log::CreateAppenderFromConfigLine(std::string const& appenderName, std::string const& options)
+{
+    if (appenderName.size() <= 9 || !appenderName.starts_with("Appender."))
+        return;
 
     // Format = type, level, flags, optional1, optional2
     // if type = File. optional1 = file and option2 = mode
     // if type = Console. optional1 = Color
-    std::string options = sConfigMgr->GetOption<std::string>(appenderName, "");
 
     std::vector<std::string_view> tokens = Acore::Tokenize(options, ',', true);
 
@@ -126,17 +131,22 @@ void Log::CreateAppenderFromConfig(std::string const& appenderName)
     }
 }
 
-void Log::CreateLoggerFromConfig(std::string const& appenderName)
+void Log::CreateLoggerFromConfig(std::string const& loggerName)
 {
-    if (appenderName.empty())
-    {
+    if (loggerName.empty())
         return;
-    }
+
+    CreateLoggerFromConfigLine(loggerName, sConfigMgr->GetOption<std::string>(loggerName, ""));
+}
+
+void Log::CreateLoggerFromConfigLine(std::string const& loggerName, std::string const& options)
+{
+    if (loggerName.size() <= 7 || !loggerName.starts_with("Logger."))
+        return;
 
     LogLevel level = LOG_LEVEL_DISABLED;
 
-    std::string options = sConfigMgr->GetOption<std::string>(appenderName, "");
-    std::string name = appenderName.substr(7);
+    std::string name = loggerName.substr(7);
 
     if (options.empty())
     {
@@ -148,7 +158,7 @@ void Log::CreateLoggerFromConfig(std::string const& appenderName)
 
     if (tokens.size() != 2)
     {
-        fmt::print(stderr, "Log::CreateLoggerFromConfig: Wrong config option Logger.%s=%s\n", name, options);
+        fmt::print(stderr, "Log::CreateLoggerFromConfig: Wrong config option Logger.{}={}\n", name, options);
         return;
     }
 

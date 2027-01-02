@@ -20,6 +20,8 @@
 #include "CommandScript.h"
 #include "CreatureAI.h"
 #include "CreatureGroups.h"
+#include "DatabaseEnv.h"
+#include "GameEventMgr.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -31,6 +33,7 @@
 #include "Player.h"
 #include "PoolMgr.h"
 #include "RBAC.h"
+#include "SpawnData.h"
 #include "TargetedMovementGenerator.h"                      // for HandleNpcUnFollowCommand
 #include "Transport.h"
 #include "World.h"
@@ -728,6 +731,10 @@ public:
         handler->PSendSysMessage(LANG_NPCINFO_POSITION, float(target->GetPositionX()), float(target->GetPositionY()), float(target->GetPositionZ()));
         handler->PSendSysMessage(LANG_NPCINFO_AIINFO, target->GetAIName(), target->GetScriptName());
 
+        // Pets have no creature data, and a runtime GUID that can match another creature's spawn id
+        if (cData)
+            sGameEventMgr->SendSpawnEvents(handler, sGameEventMgr->GetSpawnEvents(SPAWN_TYPE_CREATURE, { target->GetSpawnId() }), false);
+
         for (auto npcFlagText : npcFlagTexts)
             if (npcflags & npcFlagText.flag)
                 handler->PSendSysMessage(npcFlagText.text, npcFlagText.flag);
@@ -766,6 +773,7 @@ public:
         handler->PSendSysMessage(LANG_NPCINFO_EQUIPMENT, cData->equipmentId, cData->equipmentId);
         handler->PSendSysMessage(LANG_NPCINFO_AIINFO, cInfo->AIName,
             sObjectMgr->GetScriptName(scriptId));
+        sGameEventMgr->SendSpawnEvents(handler, sGameEventMgr->GetSpawnEvents(SPAWN_TYPE_CREATURE, { lowGuid }), false);
         return true;
     }
 

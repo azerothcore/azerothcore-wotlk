@@ -17,6 +17,7 @@
 
 #include "ConditionMgr.h"
 #include "AchievementMgr.h"
+#include "DatabaseEnv.h"
 #include "DBCEnums.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
@@ -27,6 +28,7 @@
 #include "InstanceScript.h"
 #include "LFGMgr.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"

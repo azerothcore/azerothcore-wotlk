@@ -100,6 +100,8 @@ public:
 
     bool IsSmart(Creature* c, bool silent = false) const;
     bool IsSmart(GameObject* g, bool silent = false) const;
+    bool IsSmart(SmartScriptHolder const& e, Creature* c) const;
+    bool IsSmart(SmartScriptHolder const& e, GameObject* g) const;
 
     void StoreTargetList(ObjectVector const& targets, uint32 id)
     {

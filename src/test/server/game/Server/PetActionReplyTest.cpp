@@ -155,11 +155,11 @@ protected:
         sSpellMgr->SetSpellInfoForTest(PET_SPELL_ID, spell);
     }
 
-    void OrderSpell(ObjectGuid target = ObjectGuid::Empty)
+    void OrderSpell(ObjectGuid target = ObjectGuid::Empty, uint8 type = ACT_ENABLED)
     {
         WorldPacket packet(CMSG_PET_ACTION, 8 + 4 + 8);
         packet << OrderedPet->GetGUID();
-        packet << uint32(MAKE_UNIT_ACTION_BUTTON(PET_SPELL_ID, ACT_ENABLED));
+        packet << uint32(MAKE_UNIT_ACTION_BUTTON(PET_SPELL_ID, type));
         packet << target;
         Owner->GetSession()->HandlePetAction(packet);
     }
@@ -272,4 +272,16 @@ TEST_F(PetActionReplyTest, AreaSpellAroundThePetNeedsNoTarget)
 
     EXPECT_TRUE(PetHasCast());
     EXPECT_TRUE(PetReplyCapture::Sent.empty());
+}
+
+// The bar of a chess piece in Karazhan: the spells have the types 8 to 17, one for each slot
+// cppcheck-suppress syntaxError
+TEST_F(PetActionReplyTest, SpellWithTheTypeOfItsSlotIsCast)
+{
+    MakeCharmed();
+    AddHostileSpell(TARGET_UNIT_TARGET_ENEMY);
+
+    OrderSpell(Target->GetGUID(), 10);
+
+    EXPECT_TRUE(PetHasCast());
 }

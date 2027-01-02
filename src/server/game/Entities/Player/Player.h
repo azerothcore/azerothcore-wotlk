@@ -379,6 +379,7 @@ struct DuelInfo
     bool const IsMounted;
     DuelState State = DUEL_STATE_CHALLENGED;
     time_t StartTime = 0;
+    TimePoint CountdownEnd;     // StartTime only knows the second, the countdown of the client ends here
     time_t OutOfBoundsTime = 0;
 };
 
@@ -1373,6 +1374,7 @@ public:
         uint32 itemLimitCategory = 0, uint8 bagSlot = INVENTORY_SLOT_BAG_0);
     void SendBuyError(BuyResult msg, Creature* creature, uint32 item, uint32 param);
     void SendSellError(SellResult msg, Creature* creature, ObjectGuid guid, uint32 param);
+    void SendSellError(SellResult msg, ObjectGuid vendorGuid, ObjectGuid guid, uint32 param = 0);
     void AddWeaponProficiency(uint32 newflag) { m_WeaponProficiency |= newflag; }
     void AddArmorProficiency(uint32 newflag) { m_ArmorProficiency |= newflag; }
     [[nodiscard]] uint32 GetWeaponProficiency() const { return m_WeaponProficiency; }
@@ -1443,6 +1445,7 @@ public:
 
     void PrepareQuestMenu(ObjectGuid guid);
     void SendPreparedQuest(ObjectGuid guid);
+    void SendQuestGiverQuestWindow(Quest const* quest, ObjectGuid guid, bool autoLaunched);
     [[nodiscard]] bool IsActiveQuest(uint32 quest_id) const;
     Quest const* GetNextQuest(ObjectGuid guid, Quest const* quest);
     bool CanSeeStartQuest(Quest const* quest);
@@ -1826,6 +1829,7 @@ public:
     SkillStatusMap& GetSkillStatusMap() { return mSkillStatus; }
 
     void AddSpellMod(SpellModifier* mod, bool apply);
+    [[nodiscard]] bool IsSpellModOfOwnClass(SpellModifier const* mod) const;
     bool IsAffectedBySpellmod(SpellInfo const* spellInfo, SpellModifier* mod, Spell* spell = nullptr);
     bool HasSpellMod(SpellModifier* mod, Spell* spell);
     template <class T>
@@ -2520,11 +2524,12 @@ public:
     [[nodiscard]] Group const* GetGroup() const { return (Group const*)m_group.getTarget(); }
     GroupReference& GetGroupRef() { return m_group; }
     void SetGroup(Group* group, int8 subgroup = -1);
+    void UpdateGroupLeaderFlag();
     void UpdateGroupVisibility();
     [[nodiscard]] uint8 GetSubGroup() const { return m_group.getSubGroup(); }
     [[nodiscard]] uint32 GetGroupUpdateFlag() const { return m_groupUpdateMask; }
     void SetGroupUpdateFlag(uint32 flag) { m_groupUpdateMask |= flag; }
-    // Unit reported in this member's party pet fields (active charm if any, otherwise own pet)
+    // Unit reported in this member's party pet fields (active charm if any, otherwise own pet or controllable guardian)
     [[nodiscard]] Unit* GetGroupPet() const;
     [[nodiscard]] uint64 GetAuraUpdateMaskForRaid() const { return m_auraRaidUpdateMask; }
     void SetAuraUpdateMaskForRaid(uint8 slot) { m_auraRaidUpdateMask |= (uint64(1) << slot); }
@@ -3011,9 +3016,10 @@ private:
     Item* _LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint32 timeDiff, Field* fields);
 
     // trans: holds a guild-paid repair's bank debit until the caller saves it with the repaired items
-    // guildRefused: set once a guild bank withdrawal was refused, so a repair-all reports it once
     uint32 _DurabilityRepair(uint16 pos, bool cost, float discountMod, bool guildBank,
-        CharacterDatabaseTransaction trans, bool& guildRefused);
+        CharacterDatabaseTransaction trans);
+    uint32 _DurabilityRepairAllGuild(float discountMod);
+    void _ApplyDurabilityRepair(Item* item, uint16 pos);
 
     CinematicMgr _cinematicMgr;
     std::unique_ptr<PlayerMovementMgr> _movementMgr;

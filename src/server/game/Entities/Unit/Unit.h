@@ -1811,6 +1811,10 @@ public:
 
     [[nodiscard]] virtual bool CanEnterWater() const = 0;
     [[nodiscard]] virtual bool CanSwim() const;
+    // Client swim state used for water aura interrupts.
+    [[nodiscard]] bool IsDeepEnoughToSwim(LiquidData const& liquidData, float z) const;
+    [[nodiscard]] bool IsSwimmingInClientState(MovementInfo const& movementInfo, LiquidData const& liquidData, float z,
+                                               bool onTransport, bool allowFallingFromWater = true) const;
     [[nodiscard]] bool CanFreeMove() const
     {
         return !HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_IN_FLIGHT |
@@ -1846,13 +1850,14 @@ public:
     [[nodiscard]] virtual MovementGeneratorType GetDefaultMovementType() const;
 
     [[nodiscard]] bool IsStopped() const { return !(HasUnitState(UNIT_STATE_MOVING)); }
-    void StopMoving();
+    void StopMoving(bool force = false);
     void StopMovingOnCurrentPos();   /// @brief Disable the unit movement by clearing UNIT_STATE_MOVING and stopping the spline.
     void StopClientMovement();       /// @brief Clear the moving and turning flags of a client that lost control.
     virtual void PauseMovement(uint32 timer = 0, uint8 slot = 0); // timer in ms
     void ResumeMovement(uint32 timer = 0, uint8 slot = 0);
 
     void SetControlled(bool apply, UnitState state, Unit* source = nullptr, bool isFear = false);
+    void SendMoveRoot(bool state);
     void DisableRotate(bool apply);
     void DisableSpline();
 
@@ -2218,6 +2223,13 @@ public:
 
     void BuildUpdate(UpdateDataMapType& data_map) override;
 
+    /// @brief Drops the cached values update, for an update built outside of the normal object update.
+    void InvalidateValuesUpdateCache()
+    {
+        if (!_valuesUpdateCache.empty())
+            _valuesUpdateCache.clear();
+    }
+
 protected:
     explicit Unit();
 
@@ -2238,7 +2250,6 @@ protected:
     void UpdateFearAndConfuseFlags();
     void SetStunned(bool apply);
     void SetRooted(bool apply, bool stun = false, bool logout = false);
-    void SendMoveRoot(bool state);
 
     //----------- Protected variables ----------//
     UnitAI* i_AI;
@@ -2350,11 +2361,6 @@ private:
 
     void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers const& posPointers, uint32 posOffset,
         Player* target, uint32 visibleFlag);
-    void InvalidateValuesUpdateCache()
-    {
-        if (!_valuesUpdateCache.empty())
-            _valuesUpdateCache.clear();
-    }
 
     [[nodiscard]] float processDummyAuras(float TakenTotalMod) const;
 

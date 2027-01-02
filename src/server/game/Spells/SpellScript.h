@@ -18,19 +18,31 @@
 #ifndef __SPELL_SCRIPT_H
 #define __SPELL_SCRIPT_H
 
+#include "Define.h"
+#include "ObjectGuid.h"
 #include "SharedDefines.h"
-#include "Spell.h"
 #include "SpellAuraDefines.h"
 #include "Util.h"
+#include <ctime>
+#include <initializer_list>
+#include <iterator>
+#include <list>
 #include <stack>
+#include <string>
 
 class Unit;
 class SpellInfo;
 class SpellScript;
 class Spell;
 class Aura;
+class AuraApplication;
 class AuraEffect;
+class DamageInfo;
+class DispelInfo;
+class ProcEventInfo;
+struct SpellDestination;
 struct SpellModifier;
+struct SpellValue;
 class Creature;
 class GameObject;
 class DynamicObject;

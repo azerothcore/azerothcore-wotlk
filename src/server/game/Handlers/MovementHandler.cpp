@@ -29,6 +29,7 @@
 #include "MapMgr.h"
 #include "MathUtil.h"
 #include "MoveSpline.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
@@ -559,8 +560,6 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
 
     Position const oldPos = mover->GetPosition();
 
-    mover->UpdatePosition(movementInfo.pos);
-
     if (movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
     {
         // if we boarded a transport, add us to it (generalized for both players and creatures)
@@ -616,6 +615,8 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
     }
 
     mover->m_movementInfo = movementInfo;
+
+    mover->UpdatePosition(movementInfo.pos);
 
     // Some vehicles allow the passenger to turn by himself
     if (Vehicle* vehicle = mover->GetVehicle())
@@ -920,11 +921,22 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
         }
     }
 
-    if (plrMover && ((movementInfo.flags & MOVEMENTFLAG_SWIMMING) != 0) != plrMover->IsInWater())
+    if (plrMover)
     {
-        // now client not include swimming flag in case jumping under water
-        plrMover->SetInWater(!plrMover->IsInWater() || plrMover->GetMap()->IsUnderWater(plrMover->GetPhaseMask(), movementInfo.pos.GetPositionX(),
-            movementInfo.pos.GetPositionY(), movementInfo.pos.GetPositionZ(), plrMover->GetCollisionHeight()));
+        bool const inWater = plrMover->IsInWater();
+        bool const onTransport = !movementInfo.transport.guid.IsEmpty();
+        bool swimming = movementInfo.HasMovementFlag(MOVEMENTFLAG_SWIMMING);
+        if (!swimming && !onTransport && (inWater || movementInfo.HasMovementFlag(MOVEMENTFLAG_FALLING)))
+        {
+            LiquidData const liquidData = plrMover->GetMap()->GetLiquidData(plrMover->GetPhaseMask(),
+                movementInfo.pos.GetPositionX(), movementInfo.pos.GetPositionY(), movementInfo.pos.GetPositionZ(),
+                plrMover->GetCollisionHeight(), {});
+            swimming = plrMover->IsSwimmingInClientState(movementInfo, liquidData, movementInfo.pos.GetPositionZ(),
+                onTransport, opcode != MSG_MOVE_STOP_SWIM);
+        }
+
+        if (swimming != inWater)
+            plrMover->SetInWater(swimming);
     }
 
     if (plrMover)//Hook for OnPlayerMove
@@ -1363,17 +1375,9 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
             if (plrMover->IsImmobilizedState() || !plrMover->GetMovementMgr().MatchesPendingUnroot(counter))
                 return;
         }
-        else
-        {
-            if (!mover->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT))
-                return;
-
-            // Legit unroots clear the state first, so a still immobilized mover was never sent one.
-            // This ack bypasses VerifyMovementInfo()'s root check, so accepting it clears
-            // MOVEMENTFLAG_ROOT permanently.
-            if (mover->IsCreature() && mover->IsImmobilizedState())
-                return;
-        }
+        else if (mover->IsImmobilizedState() ||
+                 !_player->GetMovementMgr().MatchesPendingControlledRoot(guid, counter, false))
+            return;
     }
     else // root case
     {
@@ -1382,7 +1386,7 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
             if (!plrMover->GetMovementMgr().MatchesPendingRoot(counter))
                 return;
         }
-        else if (mover->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT))
+        else if (!_player->GetMovementMgr().MatchesPendingControlledRoot(guid, counter, true))
             return;
     }
 
@@ -1398,18 +1402,51 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
         else
             plrMover->GetMovementMgr().OnMoveRootAcked(movementInfo.HasMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_PENDING_ROOT));
     }
+    else
+    {
+        _player->GetMovementMgr().ClearPendingControlledRoot();
+        if (opcode == CMSG_FORCE_MOVE_UNROOT_ACK)
+            movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ROOT); // the unit is free now
+        else if (mover->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT))
+            return;
+    }
 
     Opcodes const response = opcode == CMSG_FORCE_MOVE_UNROOT_ACK ? MSG_MOVE_UNROOT : MSG_MOVE_ROOT;
+    bool const expectingChangeTransport = plrMover == _player && _player->GetMovementMgr().IsExpectingChangeTransport();
 
     if (!ProcessMovementInfo(movementInfo, mover, plrMover, recvData))
     {
-        if (!_player->GetMovementMgr().IsExpectingChangeTransport())
-            RelayAckDuringTeleport(plrMover, response, movementInfo, 0);
+        if (plrMover && plrMover->GetMovementMgr().IsAwaitingTeleportAck())
+        {
+            if (!expectingChangeTransport)
+                RelayAckDuringTeleport(plrMover, response, movementInfo, 0);
+        }
+        else if (plrMover != _player && (opcode == CMSG_FORCE_MOVE_UNROOT_ACK || mover->IsImmobilizedState()))
+        {
+            if (!plrMover)
+            {
+                if (opcode == CMSG_FORCE_MOVE_UNROOT_ACK)
+                    mover->RemoveUnitMovementFlag(MOVEMENTFLAG_ROOT);
+                else
+                {
+                    mover->RemoveUnitMovementFlag(MOVEMENTFLAG_MASK_MOVING | MOVEMENTFLAG_MASK_MOVING_FLY);
+                    mover->AddUnitMovementFlag(MOVEMENTFLAG_ROOT);
+                }
+            }
+
+            if (mover->HasBroadcastRecipients(_player))
+            {
+                WorldPacket data(opcode == CMSG_FORCE_MOVE_UNROOT_ACK ? SMSG_SPLINE_MOVE_UNROOT : SMSG_SPLINE_MOVE_ROOT,
+                    mover->GetPackGUID().size());
+                data << mover->GetPackGUID();
+                mover->SendMessageToSet(&data, _player);
+            }
+        }
 
         return;
     }
 
-    if (_player->GetMovementMgr().IsExpectingChangeTransport())
+    if (expectingChangeTransport)
         return;
 
     if (!mover->HasBroadcastRecipients(_player))

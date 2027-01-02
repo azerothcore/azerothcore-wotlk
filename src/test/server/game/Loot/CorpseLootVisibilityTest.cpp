@@ -17,7 +17,6 @@
 
 #include "ByteBuffer.h"
 #include "Corpse.h"
-#include "IntegrationTestFixture.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
@@ -27,6 +26,7 @@
 #include "UpdateFields.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <unordered_map>
 #include <vector>
 

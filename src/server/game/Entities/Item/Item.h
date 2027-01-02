@@ -19,10 +19,13 @@
 #define AZEROTHCORE_ITEM_H
 
 #include "Common.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "Object.h"
+#include <ctime>
+#include <string>
 
 class SpellInfo;
 class Bag;
@@ -126,7 +129,7 @@ enum InventoryResult : uint8
     EQUIP_ERR_PERSONAL_ARENA_RATING_TOO_LOW      = 80,
     EQUIP_ERR_EVENT_AUTOEQUIP_BIND_CONFIRM       = 81,
     EQUIP_ERR_ARTEFACTS_ONLY_FOR_OWN_CHARACTERS  = 82,
-    // no output                                 = 83,
+    EQUIP_ERR_NO_OUTPUT                          = 83,
     EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED     = 84,
     EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED  = 85,
     EQUIP_ERR_SCALING_STAT_ITEM_LEVEL_EXCEEDED           = 86,

@@ -15,15 +15,22 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Template definitions for GridNotifiers.h. Include this in every .cpp that uses a searcher, VisibleNotifier or
+// LocalizedPacketDo/LocalizedPacketListDo: without it the file compiles, but may fail to link.
+// IWYU pragma: always_keep
+
 #ifndef ACORE_GRIDNOTIFIERSIMPL_H
 #define ACORE_GRIDNOTIFIERSIMPL_H
 
+#include "Common.h"
 #include "Corpse.h"
+#include "Define.h"
 #include "GridNotifiers.h"
 #include "Object.h"
 #include "Player.h"
 #include "WorldPacket.h"
-#include "WorldSession.h"
+#include <cstddef>
+#include <vector>
 
 template<class T>
 inline void Acore::VisibleNotifier::Visit(std::vector<T>& m)
@@ -545,7 +552,7 @@ void Acore::PlayerLastSearcher<Check>::Visit(PlayerMapType& m)
 template<class Builder>
 void Acore::LocalizedPacketDo<Builder>::operator()(Player* p)
 {
-    LocaleConstant loc_idx = p->GetSession()->GetSessionDbLocaleIndex();
+    LocaleConstant loc_idx = GetSessionDbLocaleIndex(p);
     uint32 cache_idx = loc_idx + 1;
     WorldPacket* data;
 
@@ -570,7 +577,7 @@ void Acore::LocalizedPacketDo<Builder>::operator()(Player* p)
 template<class Builder>
 void Acore::LocalizedPacketListDo<Builder>::operator()(Player* p)
 {
-    LocaleConstant loc_idx = p->GetSession()->GetSessionDbLocaleIndex();
+    LocaleConstant loc_idx = GetSessionDbLocaleIndex(p);
     uint32 cache_idx = loc_idx + 1;
     WorldPacketList* data_list;
 

@@ -97,7 +97,7 @@ namespace Acore::ChatCommands
                     return tail;
                 start = args.substr(0, _string.length() + remainingToken.length());
             }
-            return Acore::Impl::ChatCommands::FormatAcoreString(handler, LANG_CMDPARSER_EXACT_SEQ_MISMATCH, _string, start);
+            return Acore::Impl::ChatCommands::GetExactSequenceError(handler, _string, start);
         }
 
         private:
@@ -132,7 +132,7 @@ namespace Acore::ChatCommands
             if (Utf8toWStr(args, *this))
                 return std::string_view();
             else
-                return Acore::Impl::ChatCommands::GetAcoreString(handler, LANG_CMDPARSER_INVALID_UTF8);
+                return Acore::Impl::ChatCommands::GetInvalidUtf8Error(handler);
         }
     };
 
@@ -223,7 +223,7 @@ namespace Acore::ChatCommands
 
             // store value
             if (!linktag::StoreTo(val, info.data))
-                return Acore::Impl::ChatCommands::GetAcoreString(handler, LANG_CMDPARSER_LINKDATA_INVALID);
+                return Acore::Impl::ChatCommands::GetInvalidLinkDataError(handler);
 
             // finally, skip any potential delimiters
             auto [token, next] = Acore::Impl::ChatCommands::tokenize(info.tail);

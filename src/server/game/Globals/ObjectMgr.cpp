@@ -34,8 +34,10 @@
 #include "GroupMgr.h"
 #include "GuildMgr.h"
 #include "ItemEnchantmentMgr.h"
+#include "Language.h"
 #include "LFGMgr.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "MapMgr.h"
 #include "Pet.h"
 #include "Player.h"
@@ -55,11 +57,13 @@
 #include "Vehicle.h"
 #include "World.h"
 #include "WorldConfig.h"
+#include <algorithm>
 #include <array>
 #include <boost/regex.hpp>
 #include <cstddef>
 #include <numeric>
 #include <string_view>
+#include <unordered_set>
 
 ScriptMapMap sSpellScripts;
 ScriptMapMap sEventScripts;
@@ -2684,7 +2688,7 @@ void ObjectMgr::LoadCreatureSparring()
 
         if (!GetCreatureData(spawnId))
         {
-            LOG_ERROR("sql.sql", "Entry {} has a record in `creature_sparring` but doesn't exist in `creatures` table");
+            LOG_ERROR("sql.sql", "Creature (GUID: {}) has a record in `creature_sparring` but doesn't exist in `creature` table", spawnId);
             continue;
         }
 
@@ -9460,32 +9464,74 @@ void ObjectMgr::LoadGameobjectQuestEnders()
     }
 }
 
+std::unordered_set<uint32> ObjectMgr::GetCreatureEntriesWithQuestGiverSpawn() const
+{
+    std::unordered_set<uint32> creatureEntries;
+    for (auto const& [spawnId, data] : _creatureDataStore)
+    {
+        // 0 means the spawn uses the template's npcflag
+        if (!(data.npcflag & UNIT_NPC_FLAG_QUESTGIVER))
+            continue;
+
+        // The spawn's npcflag applies to whichever entry it rolls; same precedence as Map::ChooseSpawnEntry
+        SpawnGroupRollData const* roll = GetSpawnGroupRollData(data.spawnGroupId, SPAWN_TYPE_CREATURE);
+        if (roll && !roll->entries.empty())
+        {
+            uint32 members = 0;
+            auto range = GetSpawnDataForGroup(data.spawnGroupId);
+            for (auto itr = range.first; itr != range.second; ++itr)
+                if (itr->second->type == SPAWN_TYPE_CREATURE)
+                    ++members;
+
+            uint32 minimum = 0;
+            for (SpawnGroupEntryLimit const& limit : roll->entries)
+                minimum += limit.minCount;
+
+            // Minimums are filled first: once they take every member, an entry without one is never picked
+            for (SpawnGroupEntryLimit const& limit : roll->entries)
+                if (limit.minCount || minimum < members)
+                    creatureEntries.insert(limit.entry);
+        }
+        else if (SpawnEntryList const* choices = GetSpawnEntries(SPAWN_TYPE_CREATURE, spawnId))
+        {
+            // An entry at weight 0 is never picked, unless all are: then they roll at equal odds
+            bool const hasWeight = std::any_of(choices->begin(), choices->end(),
+                [](SpawnEntryChoice const& choice) { return choice.probability > 0.0f; });
+            for (SpawnEntryChoice const& choice : *choices)
+                if (!hasWeight || choice.probability > 0.0f)
+                    creatureEntries.insert(choice.entry);
+        }
+        else
+            creatureEntries.insert(data.id);
+    }
+
+    return creatureEntries;
+}
+
+void ObjectMgr::CheckCreatureQuestRelations(QuestRelations const& relations, std::string_view table)
+{
+    std::unordered_set<uint32> const spawnQuestGivers = GetCreatureEntriesWithQuestGiverSpawn();
+
+    for (auto const& [entry, questId] : relations)
+    {
+        CreatureTemplate const* cInfo = GetCreatureTemplate(entry);
+        if (!cInfo)
+            LOG_ERROR("sql.sql", "Table `{}` have data for not existed creature entry ({}) and existed quest {}", table, entry, questId);
+        else if (!(cInfo->npcflag & UNIT_NPC_FLAG_QUESTGIVER) && !spawnQuestGivers.contains(entry))
+            LOG_ERROR("sql.sql", "Table `{}` has creature entry ({}) for quest {}, but npcflag does not include UNIT_NPC_FLAG_QUESTGIVER", table, entry, questId);
+    }
+}
+
 void ObjectMgr::LoadCreatureQuestStarters()
 {
     LoadQuestRelationsHelper(_creatureQuestRelations, "creature_queststarter", true, false);
-
-    for (QuestRelations::iterator itr = _creatureQuestRelations.begin(); itr != _creatureQuestRelations.end(); ++itr)
-    {
-        CreatureTemplate const* cInfo = GetCreatureTemplate(itr->first);
-        if (!cInfo)
-            LOG_ERROR("sql.sql", "Table `creature_queststarter` have data for not existed creature entry ({}) and existed quest {}", itr->first, itr->second);
-        else if (!(cInfo->npcflag & UNIT_NPC_FLAG_QUESTGIVER))
-            LOG_ERROR("sql.sql", "Table `creature_queststarter` has creature entry ({}) for quest {}, but npcflag does not include UNIT_NPC_FLAG_QUESTGIVER", itr->first, itr->second);
-    }
+    CheckCreatureQuestRelations(_creatureQuestRelations, "creature_queststarter");
 }
 
 void ObjectMgr::LoadCreatureQuestEnders()
 {
     LoadQuestRelationsHelper(_creatureQuestInvolvedRelations, "creature_questender", false, false);
-
-    for (QuestRelations::iterator itr = _creatureQuestInvolvedRelations.begin(); itr != _creatureQuestInvolvedRelations.end(); ++itr)
-    {
-        CreatureTemplate const* cInfo = GetCreatureTemplate(itr->first);
-        if (!cInfo)
-            LOG_ERROR("sql.sql", "Table `creature_questender` have data for not existed creature entry ({}) and existed quest {}", itr->first, itr->second);
-        else if (!(cInfo->npcflag & UNIT_NPC_FLAG_QUESTGIVER))
-            LOG_ERROR("sql.sql", "Table `creature_questender` has creature entry ({}) for quest {}, but npcflag does not include UNIT_NPC_FLAG_QUESTGIVER", itr->first, itr->second);
-    }
+    CheckCreatureQuestRelations(_creatureQuestInvolvedRelations, "creature_questender");
 }
 
 namespace
@@ -10803,7 +10849,7 @@ void ObjectMgr::LoadTrainers()
             if (trainerType == Trainer::Type::Class)
             {
                 if (!requirement || requirement >= MAX_CLASSES)
-                    LOG_ERROR("sql.sql", "Table `trainer` has invalid class requirement for trainer {}, ignoring");
+                    LOG_ERROR("sql.sql", "Table `trainer` has invalid class requirement for trainer {}, ignoring", trainerId);
                 else
                 {
                     uint8 classId = static_cast<uint8>(requirement);
@@ -10836,8 +10882,8 @@ void ObjectMgr::LoadTrainers()
             if (Trainer::Trainer* trainer = Acore::Containers::MapGetValuePtr(_trainers, trainerId))
                 trainer->AddGreetingLocale(locale, fields[2].Get<std::string>());
             else
-                LOG_ERROR("sql.sql", "Table `trainer_locale` references non-existing trainer (TrainerId: {}) for locale %s, ignoring",
-                    trainerId, localeName.c_str());
+                LOG_ERROR("sql.sql", "Table `trainer_locale` references non-existing trainer (TrainerId: {}) for locale {}, ignoring",
+                    trainerId, localeName);
         } while (trainerLocalesResult->NextRow());
     }
 
@@ -10860,7 +10906,7 @@ void ObjectMgr::LoadCreatureDefaultTrainers()
 
             if (!GetCreatureTemplate(creatureId))
             {
-                LOG_ERROR("sql.sql", "Table `creature_default_trainer` references non-existing creature template (CreatureId: %u), ignoring", creatureId);
+                LOG_ERROR("sql.sql", "Table `creature_default_trainer` references non-existing creature template (CreatureId: {}), ignoring", creatureId);
                 continue;
             }
 

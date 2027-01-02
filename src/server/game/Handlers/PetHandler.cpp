@@ -18,6 +18,7 @@
 #include "CharmInfo.h"
 #include "Common.h"
 #include "CreatureAI.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "Group.h"
@@ -69,6 +70,10 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
 
     uint32 spellId = UNIT_ACTION_BUTTON_ACTION(data);
     uint8 flag = UNIT_ACTION_BUTTON_TYPE(data);             //delete = 0x07 CastSpell = C1
+
+    // The bars of possessed creatures, vehicles and chess pieces use the number of the slot as type
+    if (flag >= 8 && flag < 8 + MAX_SPELL_CONTROL_BAR)
+        flag = ACT_PASSIVE;
 
     // used also for charmed creature
     Unit* pet = ObjectAccessor::GetUnit(*_player, guid1);
@@ -703,6 +708,9 @@ void WorldSession::SendPetNameQuery(ObjectGuid petguid, uint32 petnumber)
         else
             name = pet->GetCreatureTemplate()->Name;
     }
+    // A controlled creature that is no pet has no name of its own: same name as in the creature query answer
+    else if (!pet->IsPet())
+        name = pet->GetNameForLocaleIdx(GetSessionDbLocaleIndex());
     else
         name = pet->GetName();
 
@@ -846,7 +854,9 @@ void WorldSession::HandlePetSetAction(WorldPacket& recvData)
                 continue;
 
             //if it's act for spell (en/disable/cast) and there is a spell given (0 = remove spell) which pet doesn't know, don't add
-            if (!((act_state == ACT_ENABLED || act_state == ACT_DISABLED || act_state == ACT_PASSIVE) && spell_id && !pet->HasSpell(spell_id)))
+            bool const isSlotType = act_state >= 8 && act_state < 8 + MAX_SPELL_CONTROL_BAR;
+            if (!((act_state == ACT_ENABLED || act_state == ACT_DISABLED || act_state == ACT_PASSIVE || isSlotType) &&
+                spell_id && !pet->HasSpell(spell_id)))
             {
                 if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spell_id))
                 {
@@ -886,6 +896,11 @@ void WorldSession::HandlePetSetAction(WorldPacket& recvData)
                             }
                         }
                     }
+
+                    if ((act_state == ACT_ENABLED || act_state == ACT_DISABLED) && spellInfo->IsAutocastable() &&
+                        SummonSavesPetAutocast(pet))
+                        _player->GetPetAutocastPreferences().Set(_player->GetGUID().GetCounter(), pet->GetEntry(),
+                                                                 spell_id, act_state == ACT_ENABLED);
                 }
 
                 charmInfo->SetActionBar(position[i], spell_id, ActiveStates(act_state));

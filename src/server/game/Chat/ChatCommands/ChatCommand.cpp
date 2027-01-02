@@ -20,6 +20,7 @@
 #include "Chat.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
+#include "Language.h"
 #include "Log.h"
 #include "Player.h"
 #include "RBAC.h"

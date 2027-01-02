@@ -56,6 +56,8 @@ func TestAC_28038_SpellstealWithoutCopyKeepsSingleTarget(t *testing.T) {
 	mageShaman.Teleport(t, pad.X+15, pad.Y+3, pad.Z, pad.Map)
 
 	mage.Learn(t, spellSpellsteal)
+	// Otherwise Spellsteal misses the warrior 4% of the time.
+	mage.Learn(t, spellPlusFiveSpellHit)
 	mageShaman.Learn(t, spellEarthShieldR5)
 	shaman.Learn(t, spellEarthShieldR5)
 	for _, b := range bots {

@@ -26,9 +26,9 @@ const (
 
 	// How far the hunter goes from the summon point, well past the snakes' wander radius.
 	snakeTrapWalkAway float32 = 25
-	// The snakes wander within 5 yards of where they were summoned; the rest is the spread
-	// of the summon positions around the caster.
-	snakeTrapStayRadius float32 = 10
+	// The snakes wander within 5 yards of where they were summoned. That is up to 5 yards from
+	// a point 2 yards (PET_FOLLOW_DIST) from the caster. The last yard is tolerance.
+	snakeTrapStayRadius float32 = 13
 )
 
 // snakeTrapBots logs in a hunter and an observer on the package pad, with no creature

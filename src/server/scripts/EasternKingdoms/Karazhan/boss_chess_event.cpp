@@ -15,20 +15,20 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "CharmInfo.h"
 #include "CreatureScript.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "Unit.h"
 #include "World.h"
 #include "karazhan.h"
 #include <array>
-
-#include "SpellMgr.h"
 
 enum EchoOfMedivhGossipOptions
 {
@@ -1547,7 +1547,8 @@ struct npc_chesspiece : public ScriptedAI
                         continue;
                     }
 
-                    data << uint32(MAKE_UNIT_ACTION_BUTTON(spellId, ACT_ENABLED));
+                    // Without a spellbook list macros find a spell only when its button has the type of its slot
+                    data << uint32(MAKE_UNIT_ACTION_BUTTON(spellId, i + 8));
                 }
 
                 for (uint32 i = MAX_CREATURE_SPELLS; i < MAX_SPELL_CONTROL_BAR; ++i)

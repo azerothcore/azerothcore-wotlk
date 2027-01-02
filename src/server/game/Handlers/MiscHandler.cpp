@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "AccountFlags.h"
 #include "AccountMgr.h"
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
@@ -583,6 +584,10 @@ void WorldSession::HandleTogglePvP(WorldPacket& recv_data)
     {
         bool newPvPStatus;
         recv_data >> newPvPStatus;
+
+        if (newPvPStatus == GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
+            return;
+
         GetPlayer()->ApplyModFlag(PLAYER_FLAGS, PLAYER_FLAGS_IN_PVP, newPvPStatus);
     }
     else
@@ -618,22 +623,15 @@ void WorldSession::HandleSetSelectionOpcode(WorldPacket& recv_data)
     _player->SetSelection(guid);
 
     // Change target of current autoshoot spell
-    if (guid)
-    {
-        if (Spell* autoReapeatSpell = _player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
-        {
-            if (autoReapeatSpell->m_targets.GetUnitTargetGUID() != guid)
-            {
-                if (Unit* unit = ObjectAccessor::GetUnit(*_player, guid))
-                {
-                    if (unit->IsAlive() && !_player->IsFriendlyTo(unit) && unit->isTargetableForAttack(true, _player))
-                    {
-                        autoReapeatSpell->m_targets.SetUnitTarget(unit);
-                    }
-                }
-            }
-        }
-    }
+    Spell* autoRepeatSpell = _player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
+    if (!autoRepeatSpell || autoRepeatSpell->m_targets.GetUnitTargetGUID() == guid)
+        return;
+
+    Unit* unit = ObjectAccessor::GetUnit(*_player, guid);
+    if (unit && _player->IsValidAttackTarget(unit, autoRepeatSpell->GetSpellInfo()))
+        autoRepeatSpell->m_targets.SetUnitTarget(unit);
+    else // ends with the next shot, unless the player selects a valid target before
+        autoRepeatSpell->m_targets.RemoveObjectTarget();
 }
 
 void WorldSession::HandleStandStateChangeOpcode(WorldPacket& recv_data)

@@ -16,14 +16,15 @@
  */
 
 #include "MoveSplineInit.h"
+#include "Log.h"
 #include "MoveSpline.h"
 #include "MovementPacketBuilder.h"
 #include "Opcodes.h"
+#include "Position.h"
 #include "Transport.h"
 #include "Unit.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
-#include "Log.h"
 
 namespace Movement
 {
@@ -55,6 +56,16 @@ namespace Movement
             real_position.y = pos->GetPositionY();
             real_position.z = pos->GetPositionZ();
             real_position.orientation = unit->GetOrientation();
+            if (transport)
+            {
+                // Keep the unit's current facing relative to its direct vehicle or transport
+                if (Unit* vehicle = unit->GetVehicleBase())
+                    real_position.orientation -= vehicle->GetOrientation();
+                else if (Transport* trans = unit->GetTransport())
+                    real_position.orientation -= trans->GetOrientation();
+
+                real_position.orientation = Position::NormalizeOrientation(real_position.orientation);
+            }
         }
 
         // should i do the things that user should do? - no.
@@ -131,17 +142,17 @@ namespace Movement
         return move_spline.Duration();
     }
 
-    void MoveSplineInit::Stop()
+    void MoveSplineInit::Stop(bool force /*= false*/)
     {
         MoveSpline& move_spline = *unit->movespline;
 
         // No need to stop if we are not moving
-        if (move_spline.Finalized())
+        if (!force && move_spline.Finalized())
             return;
 
         bool transport = unit->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT) && unit->GetTransGUID();
         Location loc;
-        if (move_spline.onTransport == transport)
+        if (!move_spline.Finalized() && move_spline.onTransport == transport)
             loc = move_spline.ComputePosition();
         else
         {

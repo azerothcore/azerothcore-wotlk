@@ -1121,7 +1121,8 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                 LOG_ERROR("entities.pet", "Unknown type pet {} is summoned by player class {}", GetEntry(), owner->getClass());
         }
 
-        if (petType == HUNTER_PET || petType == SUMMON_PET)
+        // Speeds don't depend on level; in world, resetting them would drop active slows without telling the client
+        if (!IsInWorld() && (petType == HUNTER_PET || petType == SUMMON_PET))
         {
             // The client plays the walk animation up to twice the walk speed, so a fast template walk hides the run
             SetSpeed(MOVE_WALK, 1.0f);

@@ -21,7 +21,7 @@
 #include "AhoCorasick.h"
 #include "Bag.h"
 #include "Creature.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
 #include "Define.h"
 #include "GameObject.h"
 #include "ItemTemplate.h"
@@ -37,13 +37,20 @@
 #include "Trainer.h"
 #include "VehicleDefines.h"
 #include <array>
+#include <cstddef>
 #include <functional>
 #include <limits>
+#include <list>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 class Item;
@@ -1707,6 +1714,8 @@ private:
 private:
     void LoadScripts(ScriptsType type);
     void LoadQuestRelationsHelper(QuestRelations& map, std::string const& table, bool starter, bool go);
+    [[nodiscard]] std::unordered_set<uint32> GetCreatureEntriesWithQuestGiverSpawn() const;
+    void CheckCreatureQuestRelations(QuestRelations const& relations, std::string_view table);
     void PlayerCreateInfoAddItemHelper(uint32 race_, uint32 class_, uint32 itemId, int32 count);
 
     MailLevelRewardContainer _mailLevelRewardStore;

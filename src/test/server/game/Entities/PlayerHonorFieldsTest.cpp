@@ -17,13 +17,13 @@
 
 #include "Common.h"
 #include "GameTime.h"
-#include "IntegrationTestFixture.h"
 #include "ObjectDefines.h"
 #include "Player.h"
 #include "SharedDefines.h"
 #include "TestPlayer.h"
 #include "UpdateFields.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <ctime>
 #include <gtest/gtest.h>
 

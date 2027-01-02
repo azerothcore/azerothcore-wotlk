@@ -23,6 +23,7 @@
 #include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
 #include "UpdateFields.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <gtest/gtest.h>
 

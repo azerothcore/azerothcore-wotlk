@@ -18,7 +18,6 @@
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "InstanceScript.h"
-#include "IntegrationTestFixture.h"
 #include "Map.h"
 #include "Opcodes.h"
 #include "ScriptDefines/AllMapScript.h"
@@ -28,6 +27,7 @@
 #include "WorldSession.h"
 #include "WorldStateDefines.h"
 #include "WorldStatePackets.h"
+#include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <map>
 #include <optional>

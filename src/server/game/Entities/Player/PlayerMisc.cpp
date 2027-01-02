@@ -16,6 +16,7 @@
  */
 
 #include "AccountMgr.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "InstancePackets.h"
 #include "Mail.h"
@@ -429,13 +430,17 @@ void Player::UpdateFFAPvPFlag(time_t currTime)
 
 void Player::UpdateDuelFlag(time_t currTime)
 {
-    if (duel && duel->State == DUEL_STATE_COUNTDOWN && duel->StartTime <= currTime)
+    if (duel && duel->State == DUEL_STATE_COUNTDOWN && duel->StartTime <= currTime
+        && duel->CountdownEnd <= GameTime::Now())
     {
         sScriptMgr->OnPlayerDuelStart(this, duel->Opponent);
 
         SetUInt32Value(PLAYER_DUEL_TEAM, 1);
         duel->Opponent->SetUInt32Value(PLAYER_DUEL_TEAM, 2);
 
+        // Debuffs from before the duel stay when it ends
+        duel->StartTime = currTime;
+        duel->Opponent->duel->StartTime = currTime;
         duel->State = DUEL_STATE_IN_PROGRESS;
         duel->Opponent->duel->State = DUEL_STATE_IN_PROGRESS;
     }

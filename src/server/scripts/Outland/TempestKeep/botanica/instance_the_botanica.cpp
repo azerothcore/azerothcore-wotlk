@@ -20,6 +20,7 @@
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "ObjectAccessor.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "the_botanica.h"

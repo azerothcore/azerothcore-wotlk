@@ -349,8 +349,14 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
 
     bool isStoppedBecauseOfCasting = cOwner && cOwner->IsMovementPreventedByCasting();
 
-    // the owner might be unable to move (rooted or casting), or we have lost the target, pause movement
-    if (owner->HasUnitState(UNIT_STATE_NOT_MOVE) || HasLostTarget(owner) || isStoppedBecauseOfCasting)
+    bool const isPaused = owner->HasUnitState(UNIT_STATE_NOT_MOVE) || HasLostTarget(owner) || isStoppedBecauseOfCasting;
+
+    // splines cannot launch at this speed (see MoveSplineInitArgs::Validate), e.g. Hardened Bark (62663) at 20 stacks
+    // distancing only ends with its movement, so it is not paused
+    bool const isSlowedToStop = !isPaused && m_currentMode != CHASE_MODE_DISTANCING && owner->GetSpeed(MOVE_RUN) <= 0.01f;
+
+    // the owner might be unable to move (rooted, casting or slowed to a stop), or we have lost the target, pause movement
+    if (isPaused || isSlowedToStop)
     {
         // Every time a caster mob stops to cast a spell, the leash timer ticks down. Once the timer expires, the mob evades and walks home.
         owner->StopMoving();
@@ -360,6 +366,10 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
 
         if (cOwner)
             cOwner->SetCannotReachTarget();
+
+        // it can still turn towards its target
+        if (isSlowedToStop)
+            owner->SetInFront(GetTarget());
 
         return true;
     }

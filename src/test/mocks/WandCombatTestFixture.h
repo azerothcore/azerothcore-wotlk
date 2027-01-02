@@ -18,12 +18,13 @@
 #ifndef AZEROTHCORE_WAND_COMBAT_TEST_FIXTURE_H
 #define AZEROTHCORE_WAND_COMBAT_TEST_FIXTURE_H
 
-#include "IntegrationTestFixture.h"
+#include "DBCStores.h"
 #include "Item.h"
 #include "ObjectMgr.h"
 #include "Spell.h"
 #include "SpellInfoTestHelper.h"
 #include "WorldConfig.h"
+#include "IntegrationTestFixture.h"
 
 class WandTestSpell : public Spell
 {

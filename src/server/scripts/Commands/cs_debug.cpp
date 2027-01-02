@@ -33,6 +33,7 @@
 #include "Language.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "M2Stores.h"
 #include "MapMgr.h"
 #include "ObjectAccessor.h"
@@ -1057,8 +1058,8 @@ public:
                 else if (ref->IsSuppressed())
                     stateStr = "[suppressed] ";
 
-                handler->PSendSysMessage("   {}.   {}{}   ({})  - threat {}", ++count, stateStr,
-                    owner->GetName(), owner->GetGUID().ToString(), ref->GetThreat());
+                handler->PSendSysMessage("   {}.   {}{}   ({}, SpawnID {})  - threat {}", ++count, stateStr,
+                    owner->GetName(), owner->GetGUID().ToString(), owner->GetSpawnId(), ref->GetThreat());
             }
             else
             {
@@ -1071,16 +1072,18 @@ public:
         // Also show combat refs that may not appear in the threat list
         // (e.g. creatures without threat lists like triggers/environmental hazards)
         handler->PSendSysMessage("Combat refs (InCombat: {} | HasCombat: {})", target->IsInCombat(), target->GetCombatManager().HasCombat());
+        // Pets store their runtime GUID as spawn ID, so print 0 for them
         for (auto const& ref : target->GetCombatManager().GetPvECombatRefs())
         {
             Unit* unit = ref.second->GetOther(target);
-            handler->PSendSysMessage("   [PvE] {} ({}) Entry: {}", unit->GetName(), unit->GetGUID().ToString(),
-                unit->IsCreature() ? unit->ToCreature()->GetEntry() : 0);
+            handler->PSendSysMessage("   [PvE] {} ({}, SpawnID {}) Entry: {}", unit->GetName(), unit->GetGUID().ToString(),
+                unit->IsCreature() && !unit->IsPet() ? unit->ToCreature()->GetSpawnId() : 0, unit->IsCreature() ? unit->ToCreature()->GetEntry() : 0);
         }
         for (auto const& ref : target->GetCombatManager().GetPvPCombatRefs())
         {
             Unit* unit = ref.second->GetOther(target);
-            handler->PSendSysMessage("   [PvP] {} ({})", unit->GetName(), unit->GetGUID().ToString());
+            handler->PSendSysMessage("   [PvP] {} ({}, SpawnID {})", unit->GetName(), unit->GetGUID().ToString(),
+                unit->IsCreature() && !unit->IsPet() ? unit->ToCreature()->GetSpawnId() : 0);
         }
 
         return true;

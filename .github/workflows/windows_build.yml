@@ -205,12 +205,12 @@ jobs:
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           where cl || exit /b 1
           "%ProgramFiles%\Git\bin\bash.exe" ./acore.sh compiler build
-      - name: ccache results
+      - name: ccache stats
         if: always() && steps.build.outcome != 'skipped'
         shell: bash
-        run: |
-          ccache -svv || true
-          grep -o 'Result: .*' "$RUNNER_TEMP/ccache.log" | sort | uniq -c | sort -nr || true
+        env:
+          CCACHE_LOGFILE: ${{ runner.temp }}\ccache.log
+        run: bash apps/ci/ci-ccache-stats.sh -vv
       # Files this build used have a newer timestamp than its start, also the restored ones.
       # Keeping others could fill the cache, and ccache then deletes the precompiled headers.
       - name: Remove unused files from ccache

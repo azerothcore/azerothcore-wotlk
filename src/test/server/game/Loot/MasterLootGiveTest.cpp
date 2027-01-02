@@ -22,7 +22,6 @@
 #include "gmock/gmock.h"
 #include "Group.h"
 #include "GroupMgr.h"
-#include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
@@ -33,6 +32,7 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <utility>
 #include <vector>
 

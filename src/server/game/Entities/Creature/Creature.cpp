@@ -19,6 +19,7 @@
 #include "BattlegroundMgr.h"
 #include "CellImpl.h"
 #include "Common.h"
+#include "ConditionMgr.h"
 #include "CreatureAI.h"
 #include "CreatureAISelector.h"
 #include "CreatureGroups.h"
@@ -27,10 +28,12 @@
 #include "GameEventMgr.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "MoveSpline.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -57,12 +60,6 @@
 #include <array>
 #include <mutex>
 #include <unordered_map>
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 // How far (yards, squared) a wandering creature may travel between refreshes of its swim / fly / hover
 // movement flags. Combat, evading, and player-charmed/owned creatures use a tighter 1-yard spline
@@ -292,6 +289,7 @@ Creature::Creature(): Unit(), MovableMapObject(), m_groupLootTimer(0), lootingGr
 
     ResetLootMode(); // restore default loot mode
     TriggerJustRespawned = true;
+    _firstAppearance = true;
     _focusSpell = nullptr;
 
     m_respawnedTime = time_t(0);
@@ -728,6 +726,8 @@ void Creature::Update(uint32 diff)
                 m_vehicleKit->Reset();
             AI()->JustRespawned();
         }
+
+        _firstAppearance = false;
     }
 
     switch (m_deathState)
@@ -899,6 +899,9 @@ void Creature::Update(uint32 diff)
                     m_assistanceTimer -= diff;
                 }
             }
+
+            if (_interactionPauseTimer)
+                _interactionPauseTimer -= std::min(_interactionPauseTimer, diff);
 
             if (!IsInEvadeMode() && IsAIEnabled)
             {
@@ -2026,6 +2029,8 @@ void Creature::setDeathState(DeathState state, bool despawn)
 
     if (state == DeathState::JustDied)
     {
+        ClearInteractionPause();
+
         // While the charm AI's own UpdateAI is running it can't be deleted; Update restores after it returns
         _killedUnderPossessedAI = false;
         if (!m_AI_locked)
@@ -3049,6 +3054,7 @@ void Creature::SetInCombatWithZone()
 void Creature::AtEngage(Unit* target)
 {
     _aggroReactionSent = false;
+    ClearInteractionPause();
 
     Unit::AtEngage(target);
 
@@ -3204,7 +3210,19 @@ void Creature::PauseMovementForInteraction()
             pauseSlot = MOTION_SLOT_CONTROLLED;
 
         PauseMovement(pause, pauseSlot);
+
+        // A creature in a fight must keep running its script
+        if (_scriptPausedByInteraction && !IsEngaged())
+            _interactionPauseTimer = pause;
     }
+}
+
+void Creature::SetScriptPausedByInteraction(bool enable)
+{
+    _scriptPausedByInteraction = enable;
+
+    if (!enable)
+        ClearInteractionPause();
 }
 
 void Creature::AllLootRemovedFromCorpse()
@@ -3478,6 +3496,9 @@ bool Creature::SetSwim(bool enable)
  */
 bool Creature::CanSwim() const
 {
+    if (HasUnitFlag(UNIT_FLAG_CANNOT_SWIM))
+        return false;
+
     if (Unit::CanSwim() || (!Unit::CanSwim() && !CanFly()))
         return true;
 
