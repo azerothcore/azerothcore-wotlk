@@ -20,6 +20,7 @@
 #include "CreatureScript.h"
 #include "GameObject.h"
 #include "MoveSplineInit.h"
+#include "ObjectAccessor.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -31,6 +32,8 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "Vehicle.h"
+#include <algorithm>
+#include <list>
 
 enum eBKG
 {
@@ -1077,6 +1080,7 @@ enum infraGreenBomberQuests
 
     SPELL_CHARGE_SHIELD         = 59061,
     SPELL_INFRA_GREEN_SHIELD    = 59288,
+    SPELL_SHIELD_RECENTLY_HIT   = 59290,
 
     SPELL_BURNING               = 61171,
     SPELL_COSMETIC_FIRE         = 51195,
@@ -1172,17 +1176,43 @@ class spell_charge_shield_bomber_aura : public AuraScript
 {
     PrepareAuraScript(spell_charge_shield_bomber_aura);
 
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHIELD_RECENTLY_HIT });
+    }
+
     void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
-        // Set absorbtion amount to unlimited
+        // Unlimited in total, the part of each attack is calculated in Absorb
         amount = -1;
     }
 
     void Absorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
     {
-        uint32 absorbPct = GetStackAmount() / 2;
+        // Sniffed: 50% up to 25 charges, 60% up to 50, 70% up to 75, then 5% more every 5 charges, 100% from 96
+        uint32 const charges = GetStackAmount();
+        uint32 const absorbPct = charges > 75 ? (charges + 4) / 5 * 5 : 50 + (charges - 1) / 25 * 10;
         absorbAmount = CalculatePct(dmgInfo.GetDamage(), absorbPct);
-        ModStackAmount(-1);
+
+        // Fitted to the sniffs: 2 charges for hits of 6,800 to 11,600, 3 for hits from 12,450
+        int32 lostCharges = 1 + int32(dmgInfo.GetDamage() / 6000);
+
+        // Sniffed: one more when the hit visual is shown, which is on the first hit after the previous one ran out
+        Unit* bomber = GetUnitOwner();
+        if (!bomber->HasAura(SPELL_SHIELD_RECENTLY_HIT))
+        {
+            bomber->CastSpell(bomber, SPELL_SHIELD_RECENTLY_HIT, true);
+            ++lostCharges;
+        }
+
+        ModStackAmount(-lostCharges);
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        // The stations ride the bomber and copy its charges
+        if (!GetUnitOwner()->GetVehicle())
+            ModStackAmount(-1);
     }
 
     void Register() override
@@ -1191,6 +1221,8 @@ class spell_charge_shield_bomber_aura : public AuraScript
         {
             DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_charge_shield_bomber_aura::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
             OnEffectAbsorb += AuraEffectAbsorbFn(spell_charge_shield_bomber_aura::Absorb, EFFECT_0);
+            OnEffectPeriodic += AuraEffectPeriodicFn(spell_charge_shield_bomber_aura::HandlePeriodic,
+                EFFECT_2, SPELL_AURA_PERIODIC_DUMMY);
         }
     }
 };
@@ -1220,12 +1252,9 @@ class spell_fight_fire_bomber : public SpellScript
                     if (!extinguished)
                     {
                         GetCaster()->CastSpell(banner, SPELL_EXTINGUISH_FIRE, true);
+                        banner->RemoveAurasDueToSpell(SPELL_COSMETIC_FIRE);
                         extinguished = true;
-                        if (urand(0, 2))
-                        {
-                            banner->RemoveAurasDueToSpell(SPELL_COSMETIC_FIRE);
-                            continue;
-                        }
+                        continue;
                     }
                     fireCount++;
                 }
@@ -1244,17 +1273,47 @@ class spell_anti_air_rocket_bomber : public SpellScript
 {
     PrepareSpellScript(spell_anti_air_rocket_bomber);
 
+    void StoreDestination()
+    {
+        if (WorldLocation const* dest = GetExplTargetDest())
+            _destination.Relocate(*dest);
+    }
+
+    void SelectEnemy(std::list<WorldObject*>& targets)
+    {
+        if (!targets.empty())
+            _enemyGUID = (*std::min_element(targets.begin(), targets.end(),
+                Acore::ObjectDistanceOrderPred(GetCaster())))->GetGUID();
+    }
+
     void HandleDummy(SpellEffIndex effIndex)
     {
         PreventHitDefaultEffect(effIndex);
-        WorldLocation const* loc = GetExplTargetDest();
-        GetCaster()->CastSpell(loc->GetPositionX(), loc->GetPositionY(), loc->GetPositionZ(), GetSpellInfo()->Effects[effIndex].CalcValue(), true);
+        if (!GetExplTargetDest())
+            return;
+
+        // The rocket detonates on an enemy in front of the turret. Without one it flies to the destination sent by the
+        // client, which is farther than the 100 yards the core limits the trajectory to.
+        Unit* caster = GetCaster();
+        Position dest = _destination;
+        if (Unit const* enemy = ObjectAccessor::GetUnit(*caster, _enemyGUID))
+            dest = enemy->GetPosition();
+
+        caster->CastSpell(dest.GetPositionX(), dest.GetPositionY(), dest.GetPositionZ(),
+            GetSpellInfo()->Effects[effIndex].CalcValue(), true);
     }
 
     void Register() override
     {
+        BeforeCast += SpellCastFn(spell_anti_air_rocket_bomber::StoreDestination);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_anti_air_rocket_bomber::SelectEnemy,
+            EFFECT_1, TARGET_UNIT_CONE_ENEMY_24);
         OnEffectLaunch += SpellEffectFn(spell_anti_air_rocket_bomber::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
+
+private:
+    Position _destination;
+    ObjectGuid _enemyGUID;
 };
 
 class npc_infra_green_bomber_generic : public CreatureScript
@@ -1296,10 +1355,15 @@ public:
             me->AddUnitMovementFlag(MOVEMENTFLAG_FLYING);
             me->SetSpeed(MOVE_FLIGHT, 0.1f);
             me->SetFaction(player->GetFaction());
+            me->CastCustomSpell(SPELL_INFRA_GREEN_SHIELD, SPELLVALUE_AURA_STACK, 100, me, true);
         }
 
-        void DamageTaken(Unit* who, uint32&, DamageEffectType, SpellSchoolMask) override
+        void DamageTaken(Unit* who, uint32& damage, DamageEffectType, SpellSchoolMask) override
         {
+            // Also called for attacks the shield absorbed completely, those do not start a fire
+            if (!damage)
+                return;
+
             if (who != me)
                 if (me->HealthBelowPct(80) && urand(0, 1))
                     SpreadFire(true);

@@ -852,9 +852,25 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
 
         if (mover->IsCreature())
         {
+            bool const hasTransportData = movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+
             movementInfo.transport.guid = mover->m_movementInfo.transport.guid;
             movementInfo.transport.pos.Relocate(mover->m_movementInfo.transport.pos.GetPositionX(), mover->m_movementInfo.transport.pos.GetPositionY(), mover->m_movementInfo.transport.pos.GetPositionZ());
             movementInfo.transport.seat = mover->m_movementInfo.transport.seat;
+
+            // The original client always sends the transport data of a seat. A custom client may leave it out: the
+            // seat-relative orientation is then zero, and the next relocation of the vehicle would turn the seat. Keep
+            // the one it has, or take the new facing if the seat can turn
+            if (!hasTransportData)
+            {
+                movementInfo.transport.pos.SetOrientation(mover->m_movementInfo.transport.pos.GetOrientation());
+
+                if (Vehicle* vehicle = mover->GetVehicle())
+                    if (VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(mover))
+                        if (seat->m_flags & VEHICLE_SEAT_FLAG_ALLOW_TURNING)
+                            movementInfo.transport.pos.SetOrientation(Position::NormalizeOrientation(
+                                movementInfo.pos.GetOrientation() - vehicle->GetBase()->GetOrientation()));
+            }
 
             // Keep the transport flag too: without it, every client that loads a seat riding on a vehicle later
             // shows it detached from that vehicle

@@ -83,6 +83,8 @@ private:
 
     void InitMovementInfoForBase();
     void AnnounceAsVehicle();
+    [[nodiscard]] bool IsBaseFlying() const;
+    void CastParachute(Unit* passenger);
 
     /// This method transforms supplied transport offsets into global coordinates
     void CalculatePassengerPosition(float& x, float& y, float& z, float* o /*= nullptr*/) const override

@@ -22,6 +22,7 @@
 #include "Group.h"
 #include "Log.h"
 #include "MoveSplineInit.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -604,7 +605,7 @@ void Vehicle::RemovePassenger(Unit* unit)
     seat->second.Passenger.Reset();
 
     // RemoveCharmedBy() clears flying movement state, so cache this before uncharm.
-    bool canFly = _me->IsFlying() || _me->HasUnitMovementFlag(MOVEMENTFLAG_CAN_FLY) || _me->HasAuraType(SPELL_AURA_FLY);
+    bool canFly = IsBaseFlying();
 
     if (_me->IsCreature() && unit->IsPlayer() && seat->second.SeatInfo->m_flags & VEHICLE_SEAT_FLAG_CAN_CONTROL)
         _me->RemoveCharmedBy(unit);
@@ -625,14 +626,41 @@ void Vehicle::RemovePassenger(Unit* unit)
             player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS | GROUP_UPDATE_FLAG_VEHICLE_SEAT);
 
     // only for flyable vehicles
-    if (canFly && !_me->GetInstanceId() && unit->IsPlayer() && !(unit->ToPlayer()->GetDelayedOperations() & DELAYED_VEHICLE_TELEPORT) && _me->GetEntry() != 30275 /*NPC_WILD_WYRM*/)
-        _me->CastSpell(unit, VEHICLE_SPELL_PARACHUTE, true);
+    if (canFly && !_me->GetInstanceId() && _me->GetEntry() != 30275 /*NPC_WILD_WYRM*/)
+        CastParachute(unit);
 
     if (_me->IsCreature())
         sScriptMgr->OnRemovePassenger(this, unit);
 
     if (_me->IsCreature() && _me->ToCreature()->IsAIEnabled)
         _me->ToCreature()->AI()->PassengerBoarded(unit, seat->first, false);
+}
+
+bool Vehicle::IsBaseFlying() const
+{
+    // A seat that is itself a vehicle does not fly, the vehicle carrying it does
+    for (Unit const* base = _me; base; base = base->GetVehicleBase())
+        if (base->IsFlying() || base->HasUnitMovementFlag(MOVEMENTFLAG_CAN_FLY) || base->HasAuraType(SPELL_AURA_FLY))
+            return true;
+
+    return false;
+}
+
+void Vehicle::CastParachute(Unit* passenger)
+{
+    if (Player* player = passenger->ToPlayer())
+    {
+        if (!(player->GetDelayedOperations() & DELAYED_VEHICLE_TELEPORT))
+            _me->CastSpell(player, VEHICLE_SPELL_PARACHUTE, true);
+
+        return;
+    }
+
+    // Players riding this passenger leave it only after it is off the flying vehicle, too late to know they were flying
+    if (Vehicle* kit = passenger->GetVehicleKit())
+        for (auto const& [seatId, seat] : kit->Seats)
+            if (Unit* rider = ObjectAccessor::GetUnit(*passenger, seat.Passenger.Guid))
+                CastParachute(rider);
 }
 
 void Vehicle::RelocatePassengers()
