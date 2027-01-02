@@ -18,13 +18,16 @@
 #include "CreatureScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "Spell.h"
+#include "SpellScript.h"
+#include "SpellScriptLoader.h"
 #include "naxxramas.h"
+#include <list>
 
 enum Says
 {
     SAY_AGGRO                       = 0,
-    SAY_SLAY                        = 1,
-    SAY_TAUNT                       = 2,
+    SAY_SLEEP                       = 1,
     EMOTE_DEATH                     = 3,
     EMOTE_DANCE                     = 4,
     EMOTE_DANCE_END                 = 5,
@@ -39,23 +42,13 @@ enum Spells
     SPELL_TELEPORT_SELF             = 30211
 };
 
-enum Events
-{
-    EVENT_DISRUPTION                = 1,
-    EVENT_DECEPIT_FEVER             = 2,
-    EVENT_ERUPT_SECTION             = 3,
-    EVENT_SWITCH_PHASE              = 4,
-    EVENT_SAFETY_DANCE              = 5,
-    EVENT_PLAGUE_CLOUD              = 6
-};
-
 enum Misc
 {
     PHASE_SLOW_DANCE                = 0,
     PHASE_FAST_DANCE                = 1
 };
 
-float const heiganFastDanceFaceDirection = 2.40f;
+float const heiganFastDanceFaceDirection = 2.276258f;
 
 struct boss_heigan : public BossAI
 {
@@ -68,15 +61,14 @@ struct boss_heigan : public BossAI
         _currentSection = 3;
         _moveRight = true;
         _eruptionScheduler.CancelAll();
+        // He is passive during the dance
+        me->SetReactState(REACT_AGGRESSIVE);
     }
 
     void KilledUnit(Unit* who) override
     {
-        if (!who->IsPlayer())
-            return;
-
-        Talk(SAY_SLAY);
-        instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
+        if (who->IsPlayer())
+            instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
     }
 
     void JustDied(Unit*  killer) override
@@ -94,7 +86,18 @@ struct boss_heigan : public BossAI
         StartFightPhase(PHASE_SLOW_DANCE);
     }
 
-    void StartFightPhase(uint8 phase)
+    void EruptNextSection()
+    {
+        instance->SetData(DATA_HEIGAN_ERUPTION, _currentSection);
+        if (_currentSection == 3)
+            _moveRight = false;
+        else if (_currentSection == 0)
+            _moveRight = true;
+
+        _moveRight ? _currentSection++ : _currentSection--;
+    }
+
+    void StartFightPhase(uint8 phase, bool afterDance = false)
     {
         _currentSection = 3;
         _currentPhase = phase;
@@ -105,49 +108,39 @@ struct boss_heigan : public BossAI
             me->CastStop();
             me->SetReactState(REACT_AGGRESSIVE);
             DoZoneInCombat();
-            ScheduleTimedEvent(12s, 15s, [&] {
+            ScheduleTimedEvent(afterDance ? 10700ms : 16000ms, afterDance ? 14300ms : 17000ms, [&] {
                 DoCastSelf(SPELL_SPELL_DISRUPTION);
-            }, 10s);
-            ScheduleTimedEvent(17s, [&] {
+            }, 16s);
+            ScheduleTimedEvent(afterDance ? 1000ms : 11400ms, afterDance ? 1400ms : 16000ms, [&] {
                 DoCastSelf(SPELL_DECREPIT_FEVER);
-            }, 22s, 25s);
-            _eruptionScheduler.Schedule(15s, [this](TaskContext context){
-                instance->SetData(DATA_HEIGAN_ERUPTION, _currentSection);
-                if (_currentSection == 3)
-                    _moveRight = false;
-                else if (_currentSection == 0)
-                    _moveRight = true;
-
-                _moveRight ? _currentSection++ : _currentSection--;
-                Talk(SAY_TAUNT);
+            }, 21s, 28s);
+            ScheduleTimedEvent(afterDance ? 4s : 15s, afterDance ? 12s : 28s, [&] {
+                Talk(SAY_SLEEP);
+            }, 21s, 66s);
+            _eruptionScheduler.Schedule(16s, [this](TaskContext context){
+                EruptNextSection();
                 context.Repeat(10s);
-            }).Schedule(90s, [this](TaskContext /*context*/) {
+            }).Schedule(afterDance ? 88400ms : 90700ms, [this](TaskContext /*context*/) {
                 StartFightPhase(PHASE_FAST_DANCE);
             });
         }
         else // if (phase == PHASE_FAST_DANCE)
         {
             Talk(EMOTE_DANCE);
-            Talk(SAY_DANCE);
             me->AttackStop();
             me->StopMoving();
             me->SetReactState(REACT_PASSIVE);
-            me->CastSpell(me, SPELL_TELEPORT_SELF, false);
-            me->SetFacingTo(heiganFastDanceFaceDirection);
-            scheduler.Schedule(1s, [this](TaskContext /*context*/) {
+            DoCastSelf(SPELL_TELEPORT_SELF);
+            scheduler.Schedule(RAID_MODE(1600ms, 1200ms), [this](TaskContext /*context*/) {
+                me->SetFacingTo(heiganFastDanceFaceDirection);
                 DoCastSelf(SPELL_PLAGUE_CLOUD);
+                Talk(SAY_DANCE);
             });
-            _eruptionScheduler.Schedule(7s, [this](TaskContext context){
-                instance->SetData(DATA_HEIGAN_ERUPTION, _currentSection);
-                if (_currentSection == 3)
-                    _moveRight = false;
-                else if (_currentSection == 0)
-                    _moveRight = true;
-
-                _moveRight ? _currentSection++ : _currentSection--;
-                context.Repeat(4s);
-            }).Schedule(45s, [this](TaskContext /*context*/) {
-                StartFightPhase(PHASE_SLOW_DANCE);
+            _eruptionScheduler.Schedule(8000ms, 9600ms, [this](TaskContext context){
+                EruptNextSection();
+                context.Repeat(3500ms);
+            }).Schedule(47500ms, [this](TaskContext /*context*/) {
+                StartFightPhase(PHASE_SLOW_DANCE, true);
                 Talk(EMOTE_DANCE_END); // avoid play the emote on aggro
             });
         }
@@ -190,7 +183,28 @@ private:
     TaskScheduler _eruptionScheduler;
 };
 
+// 29371 - Eruption
+class spell_heigan_eruption : public SpellScript
+{
+    PrepareSpellScript(spell_heigan_eruption);
+
+    // Its area is around the caster, but Heigan casts it once for every player on an erupting section
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.clear();
+        if (Unit* target = GetSpell()->GetOriginalTarget())
+            targets.push_back(target);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_heigan_eruption::FilterTargets,
+            EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
+    }
+};
+
 void AddSC_boss_heigan()
 {
     RegisterNaxxramasCreatureAI(boss_heigan);
+    RegisterSpellScript(spell_heigan_eruption);
 }

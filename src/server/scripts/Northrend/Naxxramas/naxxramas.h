@@ -142,12 +142,6 @@ enum NaxxramasGameObject
     GO_CONS_EYE_RAMP_BOSS           = 181232
 };
 
-enum NaxxramasGameObjectsDisplayId
-{
-    GO_DISPLAY_ID_HEIGAN_ERUPTION1     = 1287,
-    GO_DISPLAY_ID_HEIGAN_ERUPTION2     = 6785
-};
-
 enum NaxxramasCreatureId
 {
     // Anub'Rekhan
@@ -181,6 +175,9 @@ enum NaxxramasCreatureId
 
     // Heigan the Unclean
     NPC_HEIGAN                      = 15936,
+
+    // Loatheb
+    NPC_EYE_STALK                   = 16236,
 
     // Four horseman
     NPC_BARON_RIVENDARE             = 30549,
@@ -315,7 +312,8 @@ enum NaxxramasSpells
 
 enum NaxxramasActions
 {
-    ACTION_SAPPHIRON_BIRTH          = 1
+    ACTION_SAPPHIRON_BIRTH          = 1,
+    ACTION_EYE_STALK_FIRST_CYCLE    = 2
 };
 
 enum NaxxramasSounds
