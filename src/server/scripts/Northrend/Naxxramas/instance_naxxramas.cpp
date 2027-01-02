@@ -141,7 +141,6 @@ static DoorData const doorData[]
     { GO_HORSEMEN_GATE,          BOSS_HORSEMAN,   DOOR_TYPE_ROOM    },
     { GO_DEATHKNIGHT_EYE_PORTAL, BOSS_HORSEMAN,   DOOR_TYPE_PASSAGE },
     { GO_MILI_EYE_RAMP_BOSS,     BOSS_HORSEMAN,   DOOR_TYPE_PASSAGE },
-    { GO_KELTHUZAD_GATE,         BOSS_KELTHUZAD,  DOOR_TYPE_ROOM    },
     { 0,                         0,               DOOR_TYPE_ROOM    }
 };
 
@@ -196,8 +195,9 @@ public:
         LoadBossBoundaries(boundaries);
 
         // Controls
-        _currentWingTaunt = SAY_FIRST_WING_TAUNT;
         _horsemanLoaded = 0;
+        _loading = false;
+        _kelThuzadDialogRunning = false;
         _thaddiusScreamsScheduled = false;
 
         // Achievements
@@ -234,7 +234,33 @@ public:
     void ActivateWingPortal(uint32 wingPortal)
     {
         ActivateWingPortal(GetGameObject(wingPortal), DONE);
-        _events.RescheduleEvent(EVENT_KELTHUZAD_WING_TAUNT, 6s);
+        if (!_loading)
+            _events.RescheduleEvent(EVENT_KELTHUZAD_WING_TAUNT, 6s);
+    }
+
+    // one taunt per wing cleared, in the order the wings fall
+    uint8 GetWingTaunt() const
+    {
+        uint8 wingsDone = 0;
+        for (uint32 bossId : { BOSS_LOATHEB, BOSS_MAEXXNA, BOSS_THADDIUS, BOSS_HORSEMAN })
+            if (GetBossState(bossId) == DONE)
+                ++wingsDone;
+
+        return SAY_FIRST_WING_TAUNT + std::max<uint8>(wingsDone, 1) - 1;
+    }
+
+    // Kel'Thuzad's gate stays shut until the RP after Sapphiron's death is over, and while he is fought
+    bool IsKelThuzadGateOpen(EncounterState kelThuzadState) const
+    {
+        return GetBossState(BOSS_SAPPHIRON) == DONE && !_kelThuzadDialogRunning && kelThuzadState != IN_PROGRESS;
+    }
+
+    // Load sets every killed boss to DONE again: that must not replay the wing taunts or Sapphiron's RP
+    void Load(char const* data) override
+    {
+        _loading = true;
+        InstanceScript::Load(data);
+        _loading = false;
     }
 
     static uint8 GetEruptionSection(float x, float y)
@@ -332,6 +358,9 @@ public:
                 if (GetBossState(BOSS_SAPPHIRON) == DONE)
                     go->SetGoState(GO_STATE_ACTIVE);
 
+                break;
+            case GO_KELTHUZAD_GATE:
+                go->SetGoState(IsKelThuzadGateOpen(GetBossState(BOSS_KELTHUZAD)) ? GO_STATE_ACTIVE : GO_STATE_READY);
                 break;
             case GO_LOATHEB_PORTAL:
                 ActivateWingPortal(go, GetBossState(BOSS_LOATHEB));
@@ -484,6 +513,14 @@ public:
             default:
                 return false;
         }
+    }
+
+    // The Undying and The Immortal: any death during a boss fight counts, whatever caused it. Deaths on trash don't
+    void OnUnitDeath(Unit* unit) override
+    {
+        Player* player = unit->ToPlayer();
+        if (player && !player->IsGameMaster() && IsEncounterInProgress())
+            StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
     }
 
     void SetData(uint32 id, uint32 data) override
@@ -667,12 +704,13 @@ public:
                         break;
                     case DONE:
                     {
-                        if (GetPersistentData(PERSISTENT_DATA_KELTHUZAD_DIALOG))
+                        if (_loading || GetPersistentData(PERSISTENT_DATA_KELTHUZAD_DIALOG))
                             break;
 
                         StorePersistentData(PERSISTENT_DATA_KELTHUZAD_DIALOG, 1);
+                        _kelThuzadDialogRunning = true;
                         SetGoState(DATA_KELTHUZAD_GATE, GO_STATE_READY);
-                        _events.ScheduleEvent(EVENT_FROSTWYRM_WATERFALL_DOOR, 5s);
+                        _events.ScheduleEvent(EVENT_FROSTWYRM_WATERFALL_DOOR, 6000ms, 10300ms);
                         break;
                     }
                     default:
@@ -686,6 +724,7 @@ public:
                 if (state == NOT_STARTED)
                     _abominationsKilled = 0;
 
+                SetGoState(DATA_KELTHUZAD_GATE, IsKelThuzadGateOpen(state) ? GO_STATE_ACTIVE : GO_STATE_READY);
                 break;
             }
             default:
@@ -713,7 +752,7 @@ public:
                 _horsemanAchievement = false;
                 break;
             case EVENT_KELTHUZAD_WING_TAUNT:
-                return CreatureTalk(DATA_KELTHUZAD_BOSS, _currentWingTaunt++);
+                return CreatureTalk(DATA_KELTHUZAD_BOSS, GetWingTaunt());
             case EVENT_HORSEMEN_INTRO1:
                 CreatureTalk(DATA_THANE_KORTHAZZ_BOSS, SAY_HORSEMEN_DIALOG1);
                 return _events.ScheduleEvent(EVENT_HORSEMEN_INTRO2, 4500ms);
@@ -740,26 +779,33 @@ public:
             case EVENT_FROSTWYRM_WATERFALL_DOOR:
                 SetGoState(DATA_SAPPHIRON_GATE, GO_STATE_ACTIVE);
                 if (GetBossState(BOSS_KELTHUZAD) != DONE)
-                    _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK1, 5s);
+                    _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK1, 5400ms, 5500ms);
+                else
+                {
+                    _kelThuzadDialogRunning = false;
+                    SetGoState(DATA_KELTHUZAD_GATE, GO_STATE_ACTIVE);
+                }
 
                 break;
             case EVENT_KELTHUZAD_LICH_KING_TALK1:
                 CreatureTalk(DATA_KELTHUZAD_BOSS, SAY_SAPP_DIALOG1);
-                return _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK2, 10s);
+                return _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK2, 5200ms, 6100ms);
             case EVENT_KELTHUZAD_LICH_KING_TALK2:
                 CreatureTalk(DATA_LICH_KING_BOSS, SAY_SAPP_DIALOG2_LICH);
-                return _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK3, 14s);
+                return _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK3, 15000ms, 16600ms);
             case EVENT_KELTHUZAD_LICH_KING_TALK3:
                 CreatureTalk(DATA_KELTHUZAD_BOSS, SAY_SAPP_DIALOG3);
-                return _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK4, 10s);
+                return _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK4, 9200ms, 10100ms);
             case EVENT_KELTHUZAD_LICH_KING_TALK4:
                 CreatureTalk(DATA_LICH_KING_BOSS, SAY_SAPP_DIALOG4_LICH);
-                return _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK5, 12s);
+                return _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK5, 11300ms, 12700ms);
             case EVENT_KELTHUZAD_LICH_KING_TALK5:
                 CreatureTalk(DATA_KELTHUZAD_BOSS, SAY_SAPP_DIALOG5);
-                return _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK6, 5s);
+                return _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK6, 5200ms, 6100ms);
             case EVENT_KELTHUZAD_LICH_KING_TALK6:
                 CreatureTalk(DATA_KELTHUZAD_BOSS, SAY_SAPP_DIALOG6);
+                // the sniffs open it at the first line; on 3.3.5a it stays shut until the RP is over
+                _kelThuzadDialogRunning = false;
                 return SetGoState(DATA_KELTHUZAD_GATE, GO_STATE_ACTIVE);
             default:
                 break;
@@ -769,8 +815,9 @@ public:
 private:
     // Controls
     EventMap _events;
-    uint8 _currentWingTaunt;
     uint8 _horsemanLoaded;
+    bool _loading;
+    bool _kelThuzadDialogRunning;
     bool _thaddiusScreamsScheduled;
 
     // GameObjects
@@ -800,8 +847,9 @@ public:
         if (!instance)
             return;
 
+        // no curse from a dead Kel'Thuzad
         Creature* kelThuzad = instance->GetCreature(DATA_KELTHUZAD_BOSS);
-        if (!kelThuzad)
+        if (!kelThuzad || !kelThuzad->IsAlive() || instance->GetBossState(BOSS_KELTHUZAD) == DONE)
             return;
 
         kelThuzad->AI()->Talk(SAY_CAT_DIED);
