@@ -22,6 +22,7 @@
 #include "Duration.h"
 #include "GridDefines.h"
 #include "LootMgr.h"
+#include "ObjectGuid.h"
 #include "PathGenerator.h"
 #include "SharedDefines.h"
 #include "SpellInfo.h"
@@ -900,6 +901,7 @@ public:
     uint32 _castResultParam = 0;    // first extra value of a cast result that a script returns
     bool _fromController = false;
     SystemTimePoint _globalCooldownEnd; // of the global cooldown this spell started
+    ObjectGuid _summonTargetGuid; // player who was selected when Summon Friend started
 };
 
 namespace Acore

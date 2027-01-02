@@ -40,6 +40,7 @@
 #include "LootMgr.h"
 #include "LootStore.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
@@ -2331,14 +2332,21 @@ void Spell::SelectEffectTypeImplicitTargets(uint8 effIndex)
     {
         case SPELL_EFFECT_SUMMON_RAF_FRIEND:
         case SPELL_EFFECT_SUMMON_PLAYER:
-            if (unitCaster && unitCaster->IsPlayer() && unitCaster->ToPlayer()->GetTarget())
+            if (unitCaster && unitCaster->IsPlayer())
             {
-                WorldObject* target = ObjectAccessor::FindPlayer(unitCaster->ToPlayer()->GetTarget());
+                ObjectGuid targetGuid = unitCaster->ToPlayer()->GetTarget();
+                if (m_spellInfo->Effects[effIndex].Effect == SPELL_EFFECT_SUMMON_RAF_FRIEND && _summonTargetGuid)
+                    targetGuid = _summonTargetGuid;
 
-                CallScriptObjectTargetSelectHandlers(target, SpellEffIndex(effIndex), SpellImplicitTargetInfo());
+                if (targetGuid)
+                {
+                    WorldObject* target = ObjectAccessor::FindPlayer(targetGuid);
 
-                if (target && target->ToPlayer())
-                    AddUnitTarget(target->ToUnit(), 1 << effIndex, false);
+                    CallScriptObjectTargetSelectHandlers(target, SpellEffIndex(effIndex), SpellImplicitTargetInfo());
+
+                    if (target && target->ToPlayer())
+                        AddUnitTarget(target->ToUnit(), 1 << effIndex, false);
+                }
             }
             return;
         default:
@@ -4030,6 +4038,10 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
     // Set combo point requirement
     if (HasTriggeredCastFlag(TRIGGERED_IGNORE_COMBO_POINTS) || m_CastItem)
         m_needComboPoints = false;
+
+    // The client selects the friend only for the moment of the request
+    if (unitCaster && unitCaster->IsPlayer() && m_spellInfo->HasEffect(SPELL_EFFECT_SUMMON_RAF_FRIEND))
+        _summonTargetGuid = unitCaster->ToPlayer()->GetTarget();
 
     uint32 param1 = 0, param2 = 0;
     SpellCastResult result = CheckCast(true, &param1, &param2);
@@ -7646,11 +7658,11 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         return SPELL_FAILED_BAD_TARGETS;
 
                     Player* playerCaster = unitCaster->ToPlayer();
-                    //
-                    if (!(playerCaster->GetTarget()))
+                    ObjectGuid targetGuid = _summonTargetGuid ? _summonTargetGuid : playerCaster->GetTarget();
+                    if (!targetGuid)
                         return SPELL_FAILED_BAD_TARGETS;
 
-                    Player* target = ObjectAccessor::FindPlayer(unitCaster->ToPlayer()->GetTarget());
+                    Player* target = ObjectAccessor::FindPlayer(targetGuid);
 
                     if (!target ||
                             !(target->GetSession()->GetRecruiterId() == playerCaster->GetSession()->GetAccountId() || target->GetSession()->GetAccountId() == playerCaster->GetSession()->GetRecruiterId()))
