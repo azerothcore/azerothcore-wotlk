@@ -14029,6 +14029,9 @@ void Unit::SetStandState(uint8 state)
 
     if (IsPlayer())
     {
+        // a looping emote like /dance ends, or it would start again after standing up
+        ClearEmoteState();
+
         WorldPacket data(SMSG_STANDSTATE_UPDATE, 1);
         data << (uint8)state;
         ToPlayer()->SendDirectMessage(&data);
