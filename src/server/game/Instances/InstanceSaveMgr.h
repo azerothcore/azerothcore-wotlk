@@ -28,6 +28,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 struct InstanceTemplate;
@@ -215,6 +216,9 @@ public:
     void CopyBinds(ObjectGuid from, ObjectGuid to, Player* toPlr = nullptr);
     void UnbindAllFor(InstanceSave* save);
 
+    // Saves a player who is not on the map of the instance, in the next Update() on the world thread
+    void QueuePermanentBind(ObjectGuid guid, uint32 instanceId);
+
     void SanitizeInstanceSavedData();
     void DeleteInstanceSavedData(uint32 instanceId);
 protected:
@@ -223,6 +227,7 @@ protected:
     static BoundInstancesMap emptyBoundInstancesMap;
 
 private:
+    void ProcessQueuedBinds();
     void _ResetOrWarnAll(uint32 mapid, Difficulty difficulty, bool warn, time_t resetTime);
     void _ResetSave(InstanceSaveHashMap::iterator& itr);
     bool lock_instLists{false};
@@ -230,6 +235,8 @@ private:
     ResetTimeByMapDifficultyMap m_resetTimeByMapDifficulty;
     ResetTimeByMapDifficultyMap m_resetExtendedTimeByMapDifficulty;
     ResetTimeQueue m_resetTimeQueue;
+    std::mutex _queuedBindsLock;
+    std::vector<std::pair<ObjectGuid, uint32>> _queuedBinds;
 };
 
 #define sInstanceSaveMgr InstanceSaveMgr::instance()

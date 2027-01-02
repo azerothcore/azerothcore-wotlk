@@ -36,6 +36,7 @@
 #include "Hyperlinks.h"
 #include "InstanceSaveMgr.h"
 #include "Log.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "Metric.h"
 #include "MiscPackets.h"
@@ -985,6 +986,11 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         else if (_player->HasPendingBind())
         {
             _player->RepopAtGraveyard();
+            if (Map* map = _player->FindMap())
+                if (InstanceMap* instanceMap = map->ToInstanceMap())
+                    if (_player->GetPendingBind() == instanceMap->GetInstanceId())
+                        instanceMap->RemoveAllowedLooter(_player->GetGUID());
+
             _player->SetPendingBind(0, 0);
         }
 
@@ -1061,7 +1067,8 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         if (Map* map = _player->FindMap())
             if (map->IsDungeon())
                 if (InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(_player->GetGUID(), map->GetId(), map->GetDifficulty()))
-                    bind->homebindPending = !_player->m_InstanceValid && !_player->IsGameMaster();
+                    if (bind->save && bind->save->GetInstanceId() == map->GetInstanceId())
+                        bind->homebindPending = !_player->m_InstanceValid && !_player->IsGameMaster();
 
         ///- empty buyback items and save the player in the database
         // some save parts only correctly work in case player present in map/player_lists (pets, etc)

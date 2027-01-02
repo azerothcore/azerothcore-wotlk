@@ -63,6 +63,7 @@ public:
     [[nodiscard]] char const* GetEntryName() const { return _entryName; }
     [[nodiscard]] bool IsRatesAllowed() const { return _ratesAllowed; }
 
+    friend class EncounterParticipantBindTest;
     friend class LootTemplateCollectItemIdsTest;
     friend class LootQuestReferenceTest;
     friend class LootItemStorageTest;

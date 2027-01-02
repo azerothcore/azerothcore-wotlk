@@ -1371,7 +1371,9 @@ void Creature::SetLootRecipient(Unit* unit, bool withGroup)
     m_lootRecipient = player->GetGUID();
 
     Map* map = GetMap();
-    if (map && map->IsDungeon() && (isWorldBoss() || IsDungeonBoss()))
+    bool const trackAllowedLooters = map && map->IsDungeon() &&
+        (isWorldBoss() || IsDungeonBoss() || HasFlagsExtra(CREATURE_FLAG_EXTRA_INSTANCE_BIND));
+    if (trackAllowedLooters)
     {
         AddAllowedLooter(m_lootRecipient);
     }
@@ -1382,7 +1384,7 @@ void Creature::SetLootRecipient(Unit* unit, bool withGroup)
         {
             m_lootRecipientGroup = group->GetGUID().GetCounter();
 
-            if (map && map->IsDungeon() && (isWorldBoss() || IsDungeonBoss()))
+            if (trackAllowedLooters)
             {
                 Map::PlayerList const& PlayerList = map->GetPlayers();
                 for (Map::PlayerList::const_iterator i = PlayerList.begin(); i != PlayerList.end(); ++i)
@@ -1407,6 +1409,18 @@ void Creature::SetLootRecipient(Unit* unit, bool withGroup)
         m_lootRecipientGroup = 0;
 
     SetDynamicFlag(UNIT_DYNFLAG_TAPPED);
+}
+
+void Creature::ClearLootRecipient(ObjectGuid guid)
+{
+    if (!GetAllowedLooters().contains(guid))
+        return;
+
+    RemoveAllowedLooter(guid);
+    if (GetAllowedLooters().empty())
+        SetLootRecipient(nullptr);
+    else if (m_lootRecipient == guid)
+        m_lootRecipient.Clear();
 }
 
 // return true if this creature is tapped by the player or by a member of his group.

@@ -262,6 +262,8 @@ public:
     [[nodiscard]] ObjectGuid::LowType GetLootRecipientGroupGUID() const { return m_lootRecipientGroup; }
     void SetLootRecipient(Creature* creature);
     void SetLootRecipient(Map* map);
+    // Removes guid from allowed looters if listed; locks loot if none remain, else clears matching m_lootRecipient
+    void ClearLootRecipient(ObjectGuid guid);
     bool IsLootAllowedFor(Player const* player) const;
     [[nodiscard]] bool HasLootRecipient() const { return m_lootRecipient || m_lootRecipientGroup; }
     uint32 m_groupLootTimer;                            // (msecs)timer used for group loot
@@ -457,5 +459,6 @@ private:
     GameObjectAI* m_AI;
 
     bool m_saveStateOnDb = false;
+    bool _allowedLootersCleared = false;
 };
 #endif

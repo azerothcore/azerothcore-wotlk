@@ -19,6 +19,7 @@
 #include "Common.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Group.h"
@@ -27,7 +28,9 @@
 #include "Map.h"
 #include "MapInstanced.h"
 #include "MapMgr.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "TC9Sidecar.h"
@@ -35,8 +38,12 @@
 #include "Transport.h"
 #include "World.h"
 #include "WorldConfig.h"
+#include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
+#include <mutex>
+#include <utility>
+#include <vector>
 
 uint16 InstanceSaveMgr::ResetTimeDelay[] = {3600, 900, 300, 60, 0};
 PlayerBindStorage InstanceSaveMgr::playerBindStorage;
@@ -625,6 +632,9 @@ void InstanceSaveMgr::Update()
     time_t t;
     bool resetOccurred = false;
 
+    // First, because these kills happened before a reset that is due now
+    ProcessQueuedBinds();
+
     while (!m_resetTimeQueue.empty())
     {
         t = m_resetTimeQueue.begin()->first;
@@ -663,6 +673,54 @@ void InstanceSaveMgr::Update()
                 itr->second->HandleCalendarGetCalendar(dummy);
                 plr->SendRaidInfo();
             }
+    }
+}
+
+void InstanceSaveMgr::QueuePermanentBind(ObjectGuid guid, uint32 instanceId)
+{
+    std::scoped_lock lock(_queuedBindsLock);
+    _queuedBinds.emplace_back(guid, instanceId);
+}
+
+void InstanceSaveMgr::ProcessQueuedBinds()
+{
+    std::vector<std::pair<ObjectGuid, uint32>> binds;
+    {
+        std::scoped_lock lock(_queuedBindsLock);
+        binds.swap(_queuedBinds);
+    }
+
+    for (auto const& [guid, instanceId] : binds)
+    {
+        InstanceSave* save = GetInstanceSave(instanceId);
+        if (!save)
+            continue;
+
+        InstancePlayerBind const* bind = PlayerGetBoundInstance(guid, save->GetMapId(), save->GetDifficulty());
+        if (bind && bind->perm)
+            continue;
+
+        Player* player = ObjectAccessor::FindConnectedPlayer(guid);
+        PlayerCreateBoundInstancesMaps(guid);
+        if (player)
+        {
+            WorldPacket data(SMSG_INSTANCE_SAVE_CREATED, 4);
+            data << uint32(0);
+            player->SendDirectMessage(&data);
+        }
+
+        PlayerBindToInstance(guid, save, true, player);
+
+        // A player in another copy of the same instance has to leave it
+        Map const* map = player && !player->IsGameMaster() ? player->FindMap() : nullptr;
+        if (!map || !map->IsDungeon() || map->GetId() != save->GetMapId() || map->GetInstanceId() == instanceId)
+            continue;
+
+        Difficulty const difficulty = IsSharedDifficultyMap(map->GetId())
+            ? Difficulty(map->GetDifficulty() % 2)
+            : map->GetDifficulty();
+        if (difficulty == save->GetDifficulty())
+            player->m_InstanceValid = false;
     }
 }
 

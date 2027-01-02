@@ -14942,7 +14942,7 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         Map* instanceMap = creature->GetMap();
         if (instanceMap->IsDungeon() && player && instanceMap->IsRaidOrHeroicDungeon() &&
             creature->HasFlagsExtra(CREATURE_FLAG_EXTRA_INSTANCE_BIND))
-            instanceMap->ToInstanceMap()->PermBindAllPlayers();
+            instanceMap->ToInstanceMap()->PermBindAllPlayers(creature, player);
     }
 
     // Reward player, his pets, and group/raid members
@@ -14970,14 +14970,19 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         {
             if (creature)
             {
+                // Refresh allowed looters before looter selection so players who entered mid-fight are included
+                creature->SetLootRecipient(looter);
                 group->UpdateLooterGuid(creature, true);
                 if (group->GetLooterGuid() && group->GetLootMethod() != FREE_FOR_ALL)
                 {
-                    looter = ObjectAccessor::FindPlayer(group->GetLooterGuid());
-                    if (looter)
+                    if (Player* groupLooter = ObjectAccessor::FindPlayer(group->GetLooterGuid()))
                     {
                         hasLooterGuid = true;
-                        creature->SetLootRecipient(looter);   // update creature loot recipient to the allowed looter.
+                        if (groupLooter != looter)
+                        {
+                            looter = groupLooter;
+                            creature->SetLootRecipient(looter);
+                        }
                     }
                 }
             }

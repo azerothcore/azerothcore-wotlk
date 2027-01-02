@@ -60,6 +60,7 @@ class Weather;
 class WorldObject;
 class TempSummon;
 class Player;
+class Creature;
 class CreatureGroup;
 struct ScriptInfo;
 struct ScriptAction;
@@ -809,7 +810,11 @@ public:
     [[nodiscard]] std::string const& GetScriptName() const;
     [[nodiscard]] InstanceScript* GetInstanceScript() { return instance_data; }
     [[nodiscard]] InstanceScript const* GetInstanceScript() const { return instance_data; }
-    void PermBindAllPlayers();
+    // Permanently binds the players in the instance. With a boss also the participants who are outside and
+    // belong to the group that gets the loot: the group of looter, or of the loot recipient of the boss.
+    void PermBindAllPlayers(Creature const* boss = nullptr, Player const* looter = nullptr);
+    // Removes a player who declined or left with a pending bind from boss and chest allowed looters on this map
+    void RemoveAllowedLooter(ObjectGuid guid);
     void UnloadAll() override;
     EnterState CannotEnter(Player* player, bool loginCheck = false) override;
     void SendResetWarnings(uint32 timeLeft) const;

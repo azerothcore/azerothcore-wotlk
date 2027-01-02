@@ -3013,6 +3013,7 @@ void GameObject::SetLootRecipient(Creature* creature)
     // set the player whose group should receive the right
     // to loot the creature after it dies
     // should be set to nullptr after the loot disappears
+    _allowedLootersCleared = false;
     if (!creature)
     {
         m_lootRecipient.Clear();
@@ -3028,6 +3029,7 @@ void GameObject::SetLootRecipient(Creature* creature)
 
 void GameObject::SetLootRecipient(Map* map)
 {
+    _allowedLootersCleared = false;
     Group* group = nullptr;
     Map::PlayerList const& PlayerList = map->GetPlayers();
     for (Map::PlayerList::const_iterator i = PlayerList.begin(); i != PlayerList.end(); ++i)
@@ -3064,9 +3066,24 @@ void GameObject::SetLootRecipient(Map* map)
     }
 }
 
+void GameObject::ClearLootRecipient(ObjectGuid guid)
+{
+    if (!GetAllowedLooters().contains(guid))
+        return;
+
+    RemoveAllowedLooter(guid);
+    if (GetAllowedLooters().empty())
+    {
+        _allowedLootersCleared = true;
+        m_lootRecipient.Clear();
+    }
+    else if (m_lootRecipient == guid)
+        m_lootRecipient.Clear();
+}
+
 bool GameObject::IsLootAllowedFor(Player const* player) const
 {
-    if (player->HasPendingBind())
+    if (_allowedLootersCleared || player->HasPendingBind())
     {
         return false;
     }
@@ -3107,7 +3124,8 @@ void GameObject::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* t
     if (!target)
         return;
 
-    bool forcedFlags = GetGoType() == GAMEOBJECT_TYPE_CHEST && GetGOInfo()->chest.groupLootRules && HasLootRecipient();
+    bool forcedFlags = GetGoType() == GAMEOBJECT_TYPE_CHEST && GetGOInfo()->chest.groupLootRules &&
+        (HasLootRecipient() || _allowedLootersCleared);
     bool targetIsGM = target->IsGameMaster() && target->GetSession()->IsGMAccount();
 
     ByteBuffer fieldBuffer;
