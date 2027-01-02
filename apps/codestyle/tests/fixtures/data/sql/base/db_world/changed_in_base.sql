@@ -1,0 +1,1 @@
+-- Fixture for apps/codestyle/codestyle-sql.py: a file in a base directory fails the directory check.

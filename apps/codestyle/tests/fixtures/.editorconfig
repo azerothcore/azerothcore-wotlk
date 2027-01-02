@@ -1,0 +1,5 @@
+# The fixtures hold whitespace mistakes on purpose: keep editors from repairing them
+[*.sql]
+trim_trailing_whitespace = false
+insert_final_newline = false
+indent_style = unset

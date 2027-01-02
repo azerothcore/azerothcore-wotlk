@@ -1,0 +1,2 @@
+-- [File name check] the name of a merged update: only the bot gives it, when the pull request is merged.
+-- A pending file is made by create_sql.sh, which names it rev_<timestamp>.sql.
