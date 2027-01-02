@@ -298,7 +298,8 @@ void CalendarMgr::RemoveInvite(uint64 inviteId, uint64 eventId, ObjectGuid remov
     trans->Append(stmt);
     CharacterDatabase.CommitTransaction(trans);
 
-    if (!IsEventGuildMember(*calendarEvent, (*itr)->GetInviteeGUID()))
+    if (!IsEventGuildMember(*calendarEvent, (*itr)->GetInviteeGUID()) ||
+        (*itr)->GetStatus() == CALENDAR_STATUS_INVITED)
         SendCalendarEventInviteRemoveAlert((*itr)->GetInviteeGUID(), *calendarEvent, CALENDAR_STATUS_REMOVED);
 
     SendCalendarEventInviteRemove(*calendarEvent, **itr, calendarEvent->GetFlags());
@@ -378,6 +379,19 @@ void CalendarMgr::RemovePlayerGuildEventsAndSignups(ObjectGuid guid, uint32 guil
         if (CalendarEvent* calendarEvent = GetEvent((*itr)->GetEventId(), nullptr))
             if (calendarEvent->IsGuildEvent() && calendarEvent->GetGuildId() == guildId)
                 RemoveInvite((*itr)->GetInviteId(), (*itr)->GetEventId(), guid);
+}
+
+void CalendarMgr::RemovePlayerPendingGuildInvites(ObjectGuid guid, uint32 guildId)
+{
+    if (!guildId)
+        return;
+
+    CalendarInviteStore playerInvites = GetPlayerInvites(guid);
+    for (CalendarInvite const* invite : playerInvites)
+        if (invite->GetStatus() == CALENDAR_STATUS_INVITED)
+            if (CalendarEvent const* calendarEvent = GetEvent(invite->GetEventId()))
+                if (IsEventGuildMember(*calendarEvent, guildId))
+                    RemoveInvite(invite->GetInviteId(), invite->GetEventId(), ObjectGuid::Empty);
 }
 
 CalendarEvent* CalendarMgr::GetEvent(uint64 eventId, CalendarEventStore::iterator* it)
@@ -851,9 +865,17 @@ void CalendarMgr::SendCalendarEventInviteAlert(CalendarEvent const& calendarEven
                     : GetEventInviteForPlayer(calendarEvent.GetEventId(), member->GetGUID());
                 if (memberInvite)
                 {
-                    WorldPacket data = buildAlert(memberInvite->GetInviteId(), memberInvite->GetStatus(),
+                    CalendarInviteStatus status = memberInvite->GetStatus();
+                    bool isSignupStatus = status == CALENDAR_STATUS_SIGNED_UP ||
+                        status == CALENDAR_STATUS_NOT_SIGNED_UP;
+                    // Send a guild sign-up status first so the event stays a guild sign-up, then apply the real status
+                    WorldPacket data = buildAlert(memberInvite->GetInviteId(),
+                        isSignupStatus ? status : CALENDAR_STATUS_SIGNED_UP,
                         memberInvite->GetRank(), calendarEvent.GetCreatorGUID());
                     member->SendDirectMessage(&data);
+
+                    if (!isSignupStatus)
+                        SendCalendarEventInviteStatusAlert(calendarEvent, *memberInvite);
                 }
                 else
                     member->SendDirectMessage(&unsignedData);
