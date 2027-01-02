@@ -16,8 +16,9 @@
  */
 
 #include "IntermediateValues.h"
-#include <string>
 #include "StringFormat.h"
+#include <cstdio>
+#include <string>
 
 namespace MMAP
 {
@@ -32,23 +33,21 @@ namespace MMAP
 
     void IntermediateValues::writeIV(std::string const& dataPath, uint32 mapID, uint32 tileX, uint32 tileY)
     {
-        char fileName[512];
         char tileString[25];
         sprintf(tileString, "[%02u,%02u]: ", tileX, tileY);
 
         printf("%sWriting debug output...                       \r", tileString);
 
-        std::string name(dataPath+"/meshes/%03u%02i%02i.");
+        std::string const name = Acore::StringFormat("{}/meshes/{:03}{:02}{:02}.", dataPath, mapID, tileY, tileX);
 
 #define DEBUG_WRITE(fileExtension,data) \
     do { \
-    sprintf(fileName, (name + fileExtension).c_str(), mapID, tileY, tileX); \
-    FILE* file = fopen(fileName, "wb"); \
+    std::string const fileName = name + fileExtension; \
+    FILE* file = fopen(fileName.c_str(), "wb"); \
     if (!file) \
         { \
-        char message[1024]; \
-        sprintf(message, "%sFailed to open %s for writing!\n",  tileString, fileName); \
-        perror(message); \
+        std::string const message = Acore::StringFormat("{}Failed to open {} for writing!\n", tileString, fileName); \
+        perror(message.c_str()); \
         } \
             else \
             debugWrite(file, data); \
@@ -211,9 +210,8 @@ namespace MMAP
         FILE* objFile = fopen(objFileName.c_str(), "wb");
         if (!objFile)
         {
-            char message[1024];
-            sprintf(message, "Failed to open %s for writing!\n", objFileName.c_str());
-            perror(message);
+            std::string const message = Acore::StringFormat("Failed to open {} for writing!\n", objFileName);
+            perror(message.c_str());
             return;
         }
 
@@ -251,9 +249,8 @@ namespace MMAP
         objFile = fopen(objFileName.c_str(), "wb");
         if (!objFile)
         {
-            char message[1024];
-            sprintf(message, "Failed to open %s for writing!\n", objFileName.c_str());
-            perror(message);
+            std::string const message = Acore::StringFormat("Failed to open {} for writing!\n", objFileName);
+            perror(message.c_str());
             return;
         }
 
@@ -270,9 +267,8 @@ namespace MMAP
         objFile = fopen(objFileName.c_str(), "wb");
         if (!objFile)
         {
-            char message[1024];
-            sprintf(message, "Failed to open %s for writing!\n", objFileName.c_str());
-            perror(message);
+            std::string const message = Acore::StringFormat("Failed to open {} for writing!\n", objFileName);
+            perror(message.c_str());
             return;
         }
 
