@@ -26,15 +26,22 @@
 #include "Log.h"
 #include "Mail.h"
 #include "MailMgr.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Optional.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "StringConvert.h"
+#include "UpdateFields.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <cstddef>
 #include <set>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #define MAX_INBOX_CLIENT_CAPACITY 50
@@ -187,12 +194,16 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
     Player* receive = ObjectAccessor::FindConnectedPlayer(receiverGuid);
 
     uint32 rc_teamId = TEAM_NEUTRAL;
-    uint16 mails_count = 0;                                  //do not allow to send to one player more than 100 mails
+    uint32 mails_count = 0;                                  //do not allow to send to one player more than 100 mails
 
     if (receive)
     {
         rc_teamId = receive->GetTeamId();
-        mails_count = receive->GetMailSize();
+        for (Mail const* mail : receive->GetMails())
+        {
+            if (mail->state != MAIL_STATE_DELETED)
+                ++mails_count;
+        }
     }
     else
     {
@@ -874,8 +885,8 @@ void WorldSession::SendMailList(bool keepShownOrder)
             data << uint32((item ? item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) : 0));
             // durability
             data << uint32((item ? item->GetUInt32Value(ITEM_FIELD_DURABILITY) : 0));
-            // unknown wotlk
-            data << uint8(0);
+            // unlocked
+            data << uint8(item && !item->IsLocked() ? 1 : 0);
         }
 
         shownMailIds.push_back(mail->messageID);
@@ -958,7 +969,9 @@ void WorldSession::HandleMailCreateTextItem(WorldPacket& recvData)
     else
         bodyItem->SetText(m->body);
 
-    bodyItem->SetUInt32Value(ITEM_FIELD_CREATOR, m->sender);
+    if (m->messageType == MAIL_NORMAL && m->sender)
+        bodyItem->SetGuidValue(ITEM_FIELD_CREATOR, ObjectGuid::Create<HighGuid::Player>(m->sender));
+
     bodyItem->SetFlag(ITEM_FIELD_FLAGS, ITEM_FLAG_MAIL_TEXT_MASK);
 
     LOG_DEBUG("network.opcode", "HandleMailCreateTextItem mailid={}", mailId);
@@ -992,8 +1005,9 @@ void WorldSession::HandleQueryNextMailTime(WorldPacket& /*recvData*/)
         data << uint32(0);                                 // count
 
         uint32 count = 0;
+        bool hasUnread = false;
         time_t now = GameTime::GetGameTime().count();
-        std::set<std::pair<uint8, uint32>> sentSenders;
+        std::set<std::pair<uint8, uint64>> sentSenders;
         for (Mail const* mail : _player->GetMails())
         {
             if (mail->state == MAIL_STATE_DELETED)
@@ -1007,12 +1021,39 @@ void WorldSession::HandleQueryNextMailTime(WorldPacket& /*recvData*/)
             if (now < mail->deliver_time || now > mail->expire_time)
                 continue;
 
-            // only send each mail sender once
-            if (!sentSenders.emplace(mail->messageType, mail->sender).second)
+            hasUnread = true;
+
+            uint64 senderKey = mail->sender;
+            ObjectGuid senderGuid = ObjectGuid::Empty;
+            uint32 senderEntry = 0;
+
+            if (mail->messageType == MAIL_NORMAL)
+                senderGuid = ObjectGuid::Create<HighGuid::Player>(mail->sender);
+            else if (mail->messageType == MAIL_CALENDAR)
+            {
+                // Calendar mail subjects store "<remover_guid>:<title>".
+                std::size_t const colon = mail->subject.find(':');
+                if (colon == std::string::npos)
+                    continue;
+
+                std::string_view const prefix = std::string_view(mail->subject).substr(0, colon);
+                Optional<uint64> removerGuid = Acore::StringTo<uint64>(prefix);
+                if (!removerGuid || !*removerGuid)
+                    continue;
+
+                senderKey = *removerGuid;
+                senderGuid = ObjectGuid(*removerGuid);
+            }
+            else
+                senderEntry = mail->sender;
+
+            // only send each mail sender once, a player counts for normal and for calendar mails
+            uint8 const senderType = senderGuid ? uint8(MAIL_NORMAL) : mail->messageType;
+            if (!sentSenders.emplace(senderType, senderKey).second)
                 continue;
 
-            data << (mail->messageType == MAIL_NORMAL ? ObjectGuid::Create<HighGuid::Player>(mail->sender) : ObjectGuid::Empty);  // player guid
-            data << uint32(mail->messageType != MAIL_NORMAL ? mail->sender : 0);  // non-player entries
+            data << senderGuid;
+            data << senderEntry;
             data << uint32(mail->messageType);
             data << uint32(mail->stationery);
             data << float(mail->deliver_time - now);
@@ -1024,7 +1065,7 @@ void WorldSession::HandleQueryNextMailTime(WorldPacket& /*recvData*/)
 
         if (count > 0)
             data.put<uint32>(4, count);
-        else
+        else if (!hasUnread)
         {
             _player->unReadMails = 0;
             data.put<float>(0, float(-DAY));
