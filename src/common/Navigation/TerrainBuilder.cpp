@@ -16,19 +16,23 @@
  */
 
 #include "TerrainBuilder.h"
-#include "MapBuilder.h"
+#include "Log.h"
 #include "MapDefines.h"
 #include "MapTree.h"
 #include "ModelInstance.h"
-#include "PathCommon.h"
 #include "StringFormat.h"
 #include "VMapMgr2.h"
 #include <algorithm>
 #include <array>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <vector>
 
+namespace
+{
 // ******************************************
 // Map file format defines
 // ******************************************
@@ -101,8 +105,6 @@ static_assert(sizeof(map_liquidLayerHeader) == 16, "Unexpected map_liquidLayerHe
 #define MAP_LIQUID_TYPE_SLIME       0x08
 #define MAP_LIQUID_TYPE_DARK_WATER  0x10
 
-namespace
-{
     struct MMapLiquidLayer
     {
         map_liquidLayerHeader header{};
@@ -115,12 +117,12 @@ namespace
         uint64 deepMask{ 0 };
         std::vector<MMapLiquidLayer> layers;
     };
+
+    char const* const TERRAIN_MAP_FILE_NAME_FORMAT = "{}/{:03}{:02}{:02}.map";
 }
 
 namespace MMAP
 {
-    static char const* const MAP_FILE_NAME_FORMAT  = "{}/{:03}{:02}{:02}.map";
-
     uint32 const MAP_VERSION_MAGIC = 10;
 
     TerrainBuilder::TerrainBuilder(std::string const& dataDirPath, bool skipLiquid) :
@@ -181,7 +183,7 @@ namespace MMAP
     bool TerrainBuilder::loadMap(uint32 mapID, uint32 tileX, uint32 tileY, MeshData& meshData, Spot portion)
     {
         const std::string mapFileName = Acore::StringFormat(
-            MAP_FILE_NAME_FORMAT,
+            TERRAIN_MAP_FILE_NAME_FORMAT,
             m_mapsPath,
             mapID, tileY, tileX
         );
@@ -195,7 +197,7 @@ namespace MMAP
                 fheader.versionMagic != MAP_VERSION_MAGIC)
         {
             fclose(mapFile);
-            printf("%s is the wrong version, please extract new .map files\n", mapFileName.c_str());
+            LOG_ERROR("maps.mmapgen", "{} is the wrong version, please extract new .map files", mapFileName);
             return false;
         }
 
@@ -227,7 +229,7 @@ namespace MMAP
         {
             fseek(mapFile, fheader.holesOffset, SEEK_SET);
             if (fread(holes, sizeof(holes), 1, mapFile) != 1)
-                printf("TerrainBuilder::loadMap: Failed to read holes data expected 1, read 0\n");
+                LOG_ERROR("maps.mmapgen", "TerrainBuilder::loadMap: Failed to read holes data expected 1, read 0");
         }
 
         if (isFlatTerrain && haveTerrain && fheader.holesSize != 0)
@@ -253,8 +255,8 @@ namespace MMAP
             if (fheader.impassableSize != sizeof(impassable) ||
                 fheader.impassableOffset < sizeof(map_fileheader))
             {
-                printf("TerrainBuilder::loadMap: Invalid impassable section offset=%u size=%u\n",
-                    fheader.impassableOffset, fheader.impassableSize);
+                LOG_ERROR("maps.mmapgen", "TerrainBuilder::loadMap: Invalid impassable section offset={} size={}",
+                          fheader.impassableOffset, fheader.impassableSize);
                 fclose(mapFile);
                 return false;
             }
@@ -262,7 +264,8 @@ namespace MMAP
             fseek(mapFile, fheader.impassableOffset, SEEK_SET);
             if (fread(impassable.data(), sizeof(impassable), 1, mapFile) != 1)
             {
-                printf("TerrainBuilder::loadMap: Failed to read impassable data expected 1, read 0\n");
+                LOG_ERROR("maps.mmapgen",
+                          "TerrainBuilder::loadMap: Failed to read impassable data expected 1, read 0");
                 fclose(mapFile);
                 return false;
             }
@@ -301,7 +304,8 @@ namespace MMAP
                 count += fread(v9, sizeof(uint8), V9_SIZE_SQ, mapFile);
                 count += fread(v8, sizeof(uint8), V8_SIZE_SQ, mapFile);
                 if (count != expected)
-                    printf("TerrainBuilder::loadMap: Failed to read some data expected %d, read %d\n", expected, count);
+                    LOG_ERROR("maps.mmapgen", "TerrainBuilder::loadMap: Failed to read some data expected {}, read {}",
+                              expected, count);
 
                 heightMultiplier = (hheader.gridMaxHeight - hheader.gridHeight) / 255;
 
@@ -319,7 +323,8 @@ namespace MMAP
                 count += fread(v9, sizeof(uint16), V9_SIZE_SQ, mapFile);
                 count += fread(v8, sizeof(uint16), V8_SIZE_SQ, mapFile);
                 if (count != expected)
-                    printf("TerrainBuilder::loadMap: Failed to read some data expected %d, read %d\n", expected, count);
+                    LOG_ERROR("maps.mmapgen", "TerrainBuilder::loadMap: Failed to read some data expected {}, read {}",
+                              expected, count);
 
                 heightMultiplier = (hheader.gridMaxHeight - hheader.gridHeight) / 65535;
 
@@ -335,7 +340,8 @@ namespace MMAP
                 count += fread(V9, sizeof(float), V9_SIZE_SQ, mapFile);
                 count += fread(V8, sizeof(float), V8_SIZE_SQ, mapFile);
                 if (count != expected)
-                    printf("TerrainBuilder::loadMap: Failed to read some data expected %d, read %d\n", expected, count);
+                    LOG_ERROR("maps.mmapgen", "TerrainBuilder::loadMap: Failed to read some data expected {}, read {}",
+                              expected, count);
             }
 
             int count = meshData.solidVerts.size() / 3;
@@ -378,7 +384,7 @@ namespace MMAP
             fseek(mapFile, fheader.liquidMapOffset, SEEK_SET);
             if (fread(&lheader, sizeof(map_liquidHeader), 1, mapFile) != 1 || lheader.chunkCount > 16 * 16)
             {
-                printf("TerrainBuilder::loadMap: Failed to read liquid header\n");
+                LOG_ERROR("maps.mmapgen", "TerrainBuilder::loadMap: Failed to read liquid header");
                 haveLiquid = false;
             }
             else
@@ -388,7 +394,7 @@ namespace MMAP
                     map_liquidChunkHeader cheader{};
                     if (fread(&cheader, sizeof(cheader), 1, mapFile) != 1 || cheader.chunkIndex >= 16 * 16)
                     {
-                        printf("TerrainBuilder::loadMap: Failed to read liquid chunk header\n");
+                        LOG_ERROR("maps.mmapgen", "TerrainBuilder::loadMap: Failed to read liquid chunk header");
                         haveLiquid = false;
                         break;
                     }
@@ -405,7 +411,7 @@ namespace MMAP
                             layer.header.offsetX + layer.header.width > 8 ||
                             layer.header.offsetY + layer.header.height > 8)
                         {
-                            printf("TerrainBuilder::loadMap: Failed to read liquid layer header\n");
+                            LOG_ERROR("maps.mmapgen", "TerrainBuilder::loadMap: Failed to read liquid layer header");
                             haveLiquid = false;
                             break;
                         }
@@ -688,8 +694,8 @@ namespace MMAP
     /**************************************************************************/
     bool TerrainBuilder::loadVMap(uint32 mapID, uint32 tileX, uint32 tileY, MeshData& meshData)
     {
-        std::string const mapFileName = VMapMgr2::getMapFileName(mapID);
-        std::unique_ptr<StaticMapTree> staticTree = std::make_unique<StaticMapTree>(mapID, m_vmapsPath);
+        std::string const mapFileName = VMAP::VMapMgr2::getMapFileName(mapID);
+        std::unique_ptr<VMAP::StaticMapTree> staticTree = std::make_unique<VMAP::StaticMapTree>(mapID, m_vmapsPath);
         if (!staticTree->InitMap(mapFileName))
             return false;
 
@@ -699,7 +705,7 @@ namespace MMAP
 
         do
         {
-            ModelInstance* models = nullptr;
+            VMAP::ModelInstance* models = nullptr;
             uint32 count = 0;
             staticTree->GetModelInstances(models, count);
 
@@ -708,18 +714,15 @@ namespace MMAP
 
             for (uint32 i = 0; i < count; ++i)
             {
-                ModelInstance instance = models[i];
+                VMAP::ModelInstance instance = models[i];
 
                 // model instances exist in tree even though there are instances of that model in this tile
-                WorldModel* worldModel = instance.getWorldModel();
+                VMAP::WorldModel const* worldModel = instance.getWorldModel();
                 if (!worldModel)
                     continue;
 
                 // now we have a model to add to the meshdata
                 retval = true;
-
-                std::vector<GroupModel> groupModels;
-                worldModel->GetGroupModels(groupModels);
 
                 // all M2s need to have triangle indices reversed
                 bool isM2 = instance.name.find(".m2") != std::string::npos || instance.name.find(".M2") != std::string::npos;
@@ -731,109 +734,7 @@ namespace MMAP
                 position.x -= 32 * GRID_SIZE;
                 position.y -= 32 * GRID_SIZE;
 
-                for (auto & groupModel : groupModels)
-                {
-                    std::vector<G3D::Vector3> tempVertices;
-                    std::vector<G3D::Vector3> transformedVertices;
-                    std::vector<MeshTriangle> tempTriangles;
-                    WmoLiquid* liquid = nullptr;
-
-                    groupModel.GetMeshData(tempVertices, tempTriangles, liquid);
-
-                    // first handle collision mesh
-                    transform(tempVertices, transformedVertices, scale, rotation, position);
-
-                    int offset = meshData.solidVerts.size() / 3;
-
-                    copyVertices(transformedVertices, meshData.solidVerts);
-                    copyIndices(tempTriangles, meshData.solidTris, offset, isM2);
-
-                    // now handle liquid data
-                    if (liquid && liquid->GetFlagsStorage())
-                    {
-                        std::vector<G3D::Vector3> liqVerts;
-                        std::vector<int> liqTris;
-                        uint32 tilesX, tilesY, vertsX, vertsY;
-                        G3D::Vector3 corner;
-                        liquid->GetPosInfo(tilesX, tilesY, corner);
-                        vertsX = tilesX + 1;
-                        vertsY = tilesY + 1;
-                        uint8* flags = liquid->GetFlagsStorage();
-                        float* data = liquid->GetHeightStorage();
-                        uint8 type = NAV_EMPTY;
-
-                        switch (liquid->GetType() & 3)
-                        {
-                            case 0:
-                            case 1:
-                                type = NAV_WATER;
-                                break;
-                            case 2:
-                                type = NAV_MAGMA;
-                                break;
-                            case 3:
-                                type = NAV_SLIME;
-                                break;
-                        }
-
-                        // indexing is weird...
-                        // after a lot of trial and error, this is what works:
-                        // vertex = y*vertsX+x
-                        // tile   = x*tilesY+y
-                        // flag   = y*tilesY+x
-
-                        G3D::Vector3 vert;
-                        for (uint32 x = 0; x < vertsX; ++x)
-                        {
-                            for (uint32 y = 0; y < vertsY; ++y)
-                            {
-                                vert = G3D::Vector3(corner.x + x * GRID_PART_SIZE, corner.y + y * GRID_PART_SIZE, data[y * vertsX + x]);
-                                vert = vert * rotation * scale + position;
-                                vert.x *= -1.f;
-                                vert.y *= -1.f;
-                                liqVerts.push_back(vert);
-                            }
-                        }
-
-                        int idx1, idx2, idx3, idx4;
-                        uint32 square;
-                        for (uint32 x = 0; x < tilesX; ++x)
-                        {
-                            for (uint32 y = 0; y < tilesY; ++y)
-                            {
-                                if ((flags[x + y * tilesX] & 0x0f) != 0x0f)
-                                {
-                                    square = x * tilesY + y;
-                                    idx1 = square + x;
-                                    idx2 = square + 1 + x;
-                                    idx3 = square + tilesY + 1 + 1 + x;
-                                    idx4 = square + tilesY + 1 + x;
-
-                                    // top triangle
-                                    liqTris.push_back(idx3);
-                                    liqTris.push_back(idx2);
-                                    liqTris.push_back(idx1);
-                                    // bottom triangle
-                                    liqTris.push_back(idx4);
-                                    liqTris.push_back(idx3);
-                                    liqTris.push_back(idx1);
-                                }
-                            }
-                        }
-
-                        uint32 liqOffset = meshData.liquidVerts.size() / 3;
-                        for (auto & liqVert : liqVerts)
-                        {
-                            meshData.liquidVerts.append(liqVert.y, liqVert.z, liqVert.x);
-                        }
-
-                        for (uint32 j = 0; j < liqTris.size() / 3; ++j)
-                        {
-                            meshData.liquidTris.append(liqTris[j * 3 + 1] + liqOffset, liqTris[j * 3 + 2] + liqOffset, liqTris[j * 3] + liqOffset);
-                            meshData.liquidType.append(type);
-                        }
-                    }
-                }
+                loadVMapModel(*worldModel, position, rotation, scale, isM2, meshData);
             }
         } while (false);
 
@@ -841,9 +742,114 @@ namespace MMAP
     }
 
     /**************************************************************************/
-    void TerrainBuilder::transform(std::vector<G3D::Vector3>& source, std::vector<G3D::Vector3>& transformedVertices, float scale, G3D::Matrix3& rotation, G3D::Vector3& position)
+    void TerrainBuilder::loadVMapModel(VMAP::WorldModel const& worldModel, G3D::Vector3 const& position,
+                                       G3D::Matrix3 const& rotation, float scale, bool isM2, MeshData& meshData)
     {
-        for (auto & it : source)
+        for (VMAP::GroupModel const& groupModel : worldModel.GetGroupModels())
+        {
+            std::vector<G3D::Vector3> transformedVertices;
+            VMAP::WmoLiquid const* liquid = groupModel.GetLiquid();
+
+            // first handle collision mesh
+            transform(groupModel.GetVertices(), transformedVertices, scale, rotation, position);
+
+            int offset = meshData.solidVerts.size() / 3;
+
+            copyVertices(transformedVertices, meshData.solidVerts);
+            copyIndices(groupModel.GetTriangles(), meshData.solidTris, offset, isM2);
+
+            // now handle liquid data
+            if (liquid && liquid->GetFlagsStorage())
+            {
+                std::vector<G3D::Vector3> liqVerts;
+                std::vector<int> liqTris;
+                uint32 tilesX, tilesY, vertsX, vertsY;
+                G3D::Vector3 corner;
+                liquid->GetPosInfo(tilesX, tilesY, corner);
+                vertsX = tilesX + 1;
+                vertsY = tilesY + 1;
+                uint8 const* flags = liquid->GetFlagsStorage();
+                float const* data = liquid->GetHeightStorage();
+                uint8 type = NAV_EMPTY;
+
+                switch (liquid->GetType() & 3)
+                {
+                    case 0:
+                    case 1:
+                        type = NAV_WATER;
+                        break;
+                    case 2:
+                        type = NAV_MAGMA;
+                        break;
+                    case 3:
+                        type = NAV_SLIME;
+                        break;
+                }
+
+                // indexing is weird...
+                // after a lot of trial and error, this is what works:
+                // vertex = y*vertsX+x
+                // tile   = x*tilesY+y
+                // flag   = y*tilesY+x
+
+                G3D::Vector3 vert;
+                for (uint32 x = 0; x < vertsX; ++x)
+                {
+                    for (uint32 y = 0; y < vertsY; ++y)
+                    {
+                        vert = G3D::Vector3(corner.x + x * GRID_PART_SIZE, corner.y + y * GRID_PART_SIZE, data[y * vertsX + x]);
+                        vert = vert * rotation * scale + position;
+                        vert.x *= -1.f;
+                        vert.y *= -1.f;
+                        liqVerts.push_back(vert);
+                    }
+                }
+
+                int idx1, idx2, idx3, idx4;
+                uint32 square;
+                for (uint32 x = 0; x < tilesX; ++x)
+                {
+                    for (uint32 y = 0; y < tilesY; ++y)
+                    {
+                        if ((flags[x + y * tilesX] & 0x0f) != 0x0f)
+                        {
+                            square = x * tilesY + y;
+                            idx1 = square + x;
+                            idx2 = square + 1 + x;
+                            idx3 = square + tilesY + 1 + 1 + x;
+                            idx4 = square + tilesY + 1 + x;
+
+                            // top triangle
+                            liqTris.push_back(idx3);
+                            liqTris.push_back(idx2);
+                            liqTris.push_back(idx1);
+                            // bottom triangle
+                            liqTris.push_back(idx4);
+                            liqTris.push_back(idx3);
+                            liqTris.push_back(idx1);
+                        }
+                    }
+                }
+
+                uint32 liqOffset = meshData.liquidVerts.size() / 3;
+                for (auto & liqVert : liqVerts)
+                {
+                    meshData.liquidVerts.append(liqVert.y, liqVert.z, liqVert.x);
+                }
+
+                for (uint32 j = 0; j < liqTris.size() / 3; ++j)
+                {
+                    meshData.liquidTris.append(liqTris[j * 3 + 1] + liqOffset, liqTris[j * 3 + 2] + liqOffset, liqTris[j * 3] + liqOffset);
+                    meshData.liquidType.append(type);
+                }
+            }
+        }
+    }
+
+    /**************************************************************************/
+    void TerrainBuilder::transform(std::vector<G3D::Vector3> const& source, std::vector<G3D::Vector3>& transformedVertices, float scale, G3D::Matrix3 const& rotation, G3D::Vector3 const& position)
+    {
+        for (auto const& it : source)
         {
             // apply tranform, then mirror along the horizontal axes
             G3D::Vector3 v(it * rotation * scale + position);
@@ -854,9 +860,9 @@ namespace MMAP
     }
 
     /**************************************************************************/
-    void TerrainBuilder::copyVertices(std::vector<G3D::Vector3>& source, G3D::Array<float>& dest)
+    void TerrainBuilder::copyVertices(std::vector<G3D::Vector3> const& source, G3D::Array<float>& dest)
     {
-        for (auto & it : source)
+        for (auto const& it : source)
         {
             dest.push_back(it.y);
             dest.push_back(it.z);
@@ -865,11 +871,11 @@ namespace MMAP
     }
 
     /**************************************************************************/
-    void TerrainBuilder::copyIndices(std::vector<MeshTriangle>& source, G3D::Array<int>& dest, int offset, bool flip)
+    void TerrainBuilder::copyIndices(std::vector<VMAP::MeshTriangle> const& source, G3D::Array<int>& dest, int offset, bool flip)
     {
         if (flip)
         {
-            for (auto & it : source)
+            for (auto const& it : source)
             {
                 dest.push_back(it.idx2 + offset);
                 dest.push_back(it.idx1 + offset);
@@ -878,7 +884,7 @@ namespace MMAP
         }
         else
         {
-            for (auto & it : source)
+            for (auto const& it : source)
             {
                 dest.push_back(it.idx0 + offset);
                 dest.push_back(it.idx1 + offset);
@@ -888,9 +894,9 @@ namespace MMAP
     }
 
     /**************************************************************************/
-    void TerrainBuilder::copyIndices(G3D::Array<int>& source, G3D::Array<int>& dest, int offset)
+    void TerrainBuilder::copyIndices(G3D::Array<int> const& source, G3D::Array<int>& dest, int offset)
     {
-        int* src = source.getCArray();
+        int const* src = source.getCArray();
         for (int32 i = 0; i < source.size(); ++i)
             dest.append(src[i] + offset);
     }
@@ -959,7 +965,7 @@ namespace MMAP
                        &p1[0], &p1[1], &p1[2],
                        &size) != 10)
             {
-                printf("Skipped off-mesh connection '%s': invalid format\n", line.c_str());
+                LOG_ERROR("maps.mmapgen", "Skipped off-mesh connection '{}': invalid format", line);
                 continue;
             }
 

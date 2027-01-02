@@ -15,25 +15,33 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "DatabaseEnv.h"
+#include "Common.h"
+#include "DBCEnums.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
+#include "DatabaseEnv.h"
+#include "Field.h"
 #include "Item.h"
 #include "ItemPackets.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "QueryResult.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SocialMgr.h"
 #include "TC9Sidecar.h"
 #include "TradeData.h"
+#include "UpdateFields.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <set>
 #include <utility>
 #include <vector>
@@ -45,7 +53,18 @@ constexpr uint32 TEST_TRADE_ITEM_ENTRY_B = 900402;
 constexpr uint32 TEST_TRADE_UNIQUE_ITEM_ENTRY = 900403;
 constexpr uint32 TEST_TRADE_LIMITCAT_ITEM_ENTRY = 900404;
 constexpr uint32 TEST_TRADE_WRAPPER_ENTRY = 900405;
+constexpr uint32 TEST_TRADE_SINGLE_ITEM_ENTRY = 900406;
+constexpr uint32 TEST_TRADE_CONJURED_ITEM_ENTRY = 900407;
+constexpr uint32 TEST_TRADE_EQUIP_LIMITCAT_ITEM_ENTRY = 900408;
 constexpr uint32 TEST_TRADE_LIMITCAT_ID = 9004;
+constexpr uint32 TEST_TRADE_EQUIP_LIMITCAT_ID = 9005;
+
+struct EquipErrorEvent
+{
+    uint8 Code;
+    ObjectGuid ItemGuid;
+    uint32 ExtraU32;
+};
 
 struct TradeStatusEvent
 {
@@ -101,6 +120,22 @@ public:
             copy >> slot >> ev.Slot0Entry >> displayId >> ev.Slot0Count;
             Updates.push_back(ev);
         }
+        else if (packet.GetOpcode() == SMSG_INVENTORY_CHANGE_FAILURE)
+        {
+            WorldPacket copy(packet);
+            EquipErrorEvent ev{};
+            copy >> ev.Code;
+            if (ev.Code != EQUIP_ERR_OK)
+            {
+                ObjectGuid otherItem;
+                uint8 bagSubClass = 0;
+                copy >> ev.ItemGuid >> otherItem >> bagSubClass;
+                if (copy.rpos() + sizeof(uint32) <= copy.size())
+                    copy >> ev.ExtraU32;
+            }
+
+            EquipErrors.push_back(ev);
+        }
     }
 
     static void EnsureRegistered()
@@ -113,6 +148,7 @@ public:
     {
         Statuses.clear();
         Updates.clear();
+        EquipErrors.clear();
     }
 
     static bool HasStatus(WorldSession const* session, uint32 status)
@@ -156,6 +192,38 @@ public:
     inline static bool Capturing = false;
     inline static std::vector<TradeStatusEvent> Statuses;
     inline static std::vector<TradeUpdateEvent> Updates;
+    inline static std::vector<EquipErrorEvent> EquipErrors;
+};
+
+class GiftField : public ::Field
+{
+public:
+    GiftField(void const* data, uint32 length, QueryResultFieldMetadata const* metadata)
+    {
+        SetMetadata(metadata);
+        SetByteValue(static_cast<char const*>(data), length);
+    }
+};
+
+class GiftRowResultSet : public PreparedResultSet
+{
+public:
+    GiftRowResultSet(uint32 entry, uint32 flags)
+        : PreparedResultSet(nullptr, nullptr, 0, 0), _entry(entry), _flags(flags)
+    {
+        m_fieldCount = 2;
+        m_rowCount = 1;
+        m_fieldMetadata.resize(m_fieldCount);
+        m_fieldMetadata[0].Type = DatabaseFieldTypes::Int32;
+        m_fieldMetadata[1].Type = DatabaseFieldTypes::Int32;
+        m_rows.resize(m_fieldCount);
+        m_rows[0] = GiftField(&_entry, sizeof(_entry), &m_fieldMetadata[0]);
+        m_rows[1] = GiftField(&_flags, sizeof(_flags), &m_fieldMetadata[1]);
+    }
+
+private:
+    uint32 _entry;
+    uint32 _flags;
 };
 
 struct QueuedTransaction
@@ -244,19 +312,27 @@ protected:
         _templateLimitCat.ItemLimitCategory = TEST_TRADE_LIMITCAT_ID;
         _templateWrapper = MakeTradeItemTemplate(TEST_TRADE_WRAPPER_ENTRY, 20);
         _templateWrapper.Flags = ITEM_FLAG_IS_WRAPPER;
+        _templateSingle = MakeTradeItemTemplate(TEST_TRADE_SINGLE_ITEM_ENTRY, 1);
+        _templateConjured = MakeTradeItemTemplate(TEST_TRADE_CONJURED_ITEM_ENTRY, 1);
+        _templateConjured.Flags = ITEM_FLAG_CONJURED;
+        _templateEquipLimitCat = MakeTradeItemTemplate(TEST_TRADE_EQUIP_LIMITCAT_ITEM_ENTRY, 1);
+        _templateEquipLimitCat.ItemLimitCategory = TEST_TRADE_EQUIP_LIMITCAT_ID;
 
         EnsureTradeLimitCategoryEntry();
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         _oldTemplateSize = templates->size();
-        if (templates->size() <= TEST_TRADE_WRAPPER_ENTRY)
-            templates->resize(TEST_TRADE_WRAPPER_ENTRY + 1);
+        if (templates->size() <= TEST_TRADE_EQUIP_LIMITCAT_ITEM_ENTRY)
+            templates->resize(TEST_TRADE_EQUIP_LIMITCAT_ITEM_ENTRY + 1);
 
         (*templates)[TEST_TRADE_ITEM_ENTRY_A] = &_templateA;
         (*templates)[TEST_TRADE_ITEM_ENTRY_B] = &_templateB;
         (*templates)[TEST_TRADE_UNIQUE_ITEM_ENTRY] = &_templateUnique;
         (*templates)[TEST_TRADE_LIMITCAT_ITEM_ENTRY] = &_templateLimitCat;
         (*templates)[TEST_TRADE_WRAPPER_ENTRY] = &_templateWrapper;
+        (*templates)[TEST_TRADE_SINGLE_ITEM_ENTRY] = &_templateSingle;
+        (*templates)[TEST_TRADE_CONJURED_ITEM_ENTRY] = &_templateConjured;
+        (*templates)[TEST_TRADE_EQUIP_LIMITCAT_ITEM_ENTRY] = &_templateEquipLimitCat;
 
         PlayerA = CreateTestPlayer(9501, "TradePlayerA");
         PlayerB = CreateTestPlayer(9502, "TradePlayerB");
@@ -302,6 +378,9 @@ protected:
         (*templates)[TEST_TRADE_UNIQUE_ITEM_ENTRY] = nullptr;
         (*templates)[TEST_TRADE_LIMITCAT_ITEM_ENTRY] = nullptr;
         (*templates)[TEST_TRADE_WRAPPER_ENTRY] = nullptr;
+        (*templates)[TEST_TRADE_SINGLE_ITEM_ENTRY] = nullptr;
+        (*templates)[TEST_TRADE_CONJURED_ITEM_ENTRY] = nullptr;
+        (*templates)[TEST_TRADE_EQUIP_LIMITCAT_ITEM_ENTRY] = nullptr;
         templates->resize(_oldTemplateSize);
 
         IntegrationTestFixture::TearDown();
@@ -382,6 +461,33 @@ protected:
         TradePacketCapture::Clear();
     }
 
+    Item* AddWrappedGift(TestPlayer* player)
+    {
+        Item* gift = AddItemToBackpack(player, TEST_TRADE_SINGLE_ITEM_ENTRY, 1);
+        if (!gift)
+            return nullptr;
+
+        gift->SetEntry(TEST_TRADE_WRAPPER_ENTRY);
+        gift->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_WRAPPED);
+        return gift;
+    }
+
+    void SendWrapItem(TestPlayer* player, Item* paper, Item* target)
+    {
+        WorldPacket pkt(CMSG_WRAP_ITEM, 4);
+        pkt << paper->GetBagSlot() << paper->GetSlot() << target->GetBagSlot() << target->GetSlot();
+        WorldPackets::Item::WrapItem wrap(std::move(pkt));
+        wrap.Read();
+        player->GetSession()->HandleWrapItemOpcode(wrap);
+    }
+
+    void OpenWrappedItem(TestPlayer* player, Item* wrapped, uint32 origEntry, uint32 origFlags)
+    {
+        PreparedQueryResult result = std::make_shared<GiftRowResultSet>(origEntry, origFlags);
+        player->GetSession()->HandleOpenWrappedItemCallback(
+            wrapped->GetBagSlot(), wrapped->GetSlot(), wrapped->GetGUID().GetCounter(), result);
+    }
+
     TestPlayer* PlayerA = nullptr;
     TestPlayer* PlayerB = nullptr;
     PlayerSocial* SocialA = nullptr;
@@ -395,12 +501,17 @@ private:
             return;
 
         initialized = true;
-        auto* entry = new ItemLimitCategoryEntry();
-        std::memset(entry, 0, sizeof(ItemLimitCategoryEntry));
-        entry->ID = TEST_TRADE_LIMITCAT_ID;
-        entry->maxCount = 1;
-        entry->mode = ITEM_LIMIT_CATEGORY_MODE_HAVE;
-        sItemLimitCategoryStore.SetEntry(TEST_TRADE_LIMITCAT_ID, entry);
+        auto addCategory = [](uint32 id, uint32 mode)
+        {
+            auto* entry = new ItemLimitCategoryEntry();
+            std::memset(entry, 0, sizeof(ItemLimitCategoryEntry));
+            entry->ID = id;
+            entry->maxCount = 1;
+            entry->mode = mode;
+            sItemLimitCategoryStore.SetEntry(id, entry);
+        };
+        addCategory(TEST_TRADE_LIMITCAT_ID, ITEM_LIMIT_CATEGORY_MODE_HAVE);
+        addCategory(TEST_TRADE_EQUIP_LIMITCAT_ID, ITEM_LIMIT_CATEGORY_MODE_EQUIP);
     }
 
     ItemTemplate _templateA{};
@@ -408,6 +519,9 @@ private:
     ItemTemplate _templateUnique{};
     ItemTemplate _templateLimitCat{};
     ItemTemplate _templateWrapper{};
+    ItemTemplate _templateSingle{};
+    ItemTemplate _templateConjured{};
+    ItemTemplate _templateEquipLimitCat{};
     size_t _oldTemplateSize = 0;
 };
 }
@@ -876,7 +990,7 @@ TEST_F(TradeAcceptChecksTest, TradeKeepsGiftCreator)
 // cppcheck-suppress syntaxError
 TEST_F(TradeAcceptChecksTest, ItemWithGiftCreatorButNotWrappedCanBeWrapped)
 {
-    Item* item = AddItemToBackpack(PlayerA, TEST_TRADE_LIMITCAT_ITEM_ENTRY, 1);
+    Item* item = AddItemToBackpack(PlayerA, TEST_TRADE_SINGLE_ITEM_ENTRY, 1);
     Item* paper = AddItemToBackpack(PlayerA, TEST_TRADE_WRAPPER_ENTRY, 2);
     ASSERT_NE(item, nullptr);
     ASSERT_NE(paper, nullptr);
@@ -1123,4 +1237,124 @@ TEST_F(TradeAcceptChecksTest, ItemThatBecameSoulboundCancelsTheTradeOnce)
         SendCancelTrade(PlayerB);
         EXPECT_TRUE(TradePacketCapture::Statuses.empty());
     }
+}
+
+// Carry-limited and conjured items cannot be wrapped; unique-equipped items can.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, WrapRefusesLimitCategoryAndConjuredItems)
+{
+    Item* paper = AddItemToBackpack(PlayerA, TEST_TRADE_WRAPPER_ENTRY, 5);
+    Item* haveLimit = AddItemToBackpack(PlayerA, TEST_TRADE_LIMITCAT_ITEM_ENTRY, 1);
+    Item* conjured = AddItemToBackpack(PlayerA, TEST_TRADE_CONJURED_ITEM_ENTRY, 1);
+    Item* equipLimit = AddItemToBackpack(PlayerA, TEST_TRADE_EQUIP_LIMITCAT_ITEM_ENTRY, 1);
+    ASSERT_TRUE(paper && haveLimit && conjured && equipLimit);
+
+    for (Item* restricted : { haveLimit, conjured })
+    {
+        TradePacketCapture::Clear();
+        SendWrapItem(PlayerA, paper, restricted);
+        ASSERT_EQ(TradePacketCapture::EquipErrors.size(), 1u);
+        EXPECT_EQ(TradePacketCapture::EquipErrors[0].Code, EQUIP_ERR_UNIQUE_CANT_BE_WRAPPED);
+        EXPECT_EQ(TradePacketCapture::EquipErrors[0].ItemGuid, restricted->GetGUID());
+        EXPECT_FALSE(restricted->IsWrapped());
+    }
+
+    EXPECT_EQ(paper->GetCount(), 5u);
+
+    TradePacketCapture::Clear();
+    SendWrapItem(PlayerA, paper, equipLimit);
+    EXPECT_TRUE(TradePacketCapture::EquipErrors.empty());
+    EXPECT_TRUE(equipLimit->IsWrapped());
+    EXPECT_EQ(paper->GetCount(), 4u);
+}
+
+// A refundable item cannot be wrapped while its refund window is active and can be wrapped once it expires.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, WrapRefusesRefundableItemUntilWindowExpires)
+{
+    Item* paper = AddItemToBackpack(PlayerA, TEST_TRADE_WRAPPER_ENTRY, 5);
+    Item* item = AddItemToBackpack(PlayerA, TEST_TRADE_SINGLE_ITEM_ENTRY, 1);
+    ASSERT_TRUE(paper && item);
+
+    item->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_REFUNDABLE);
+    item->SetRefundRecipient(PlayerA->GetGUID().GetCounter());
+    item->SetPaidExtendedCost(1);
+    PlayerA->AddRefundReference(item->GetGUID());
+
+    TradePacketCapture::Clear();
+    SendWrapItem(PlayerA, paper, item);
+    ASSERT_EQ(TradePacketCapture::EquipErrors.size(), 1u);
+    EXPECT_EQ(TradePacketCapture::EquipErrors[0].Code, EQUIP_ERR_CANT_DO_RIGHT_NOW);
+    EXPECT_EQ(TradePacketCapture::EquipErrors[0].ItemGuid, item->GetGUID());
+    EXPECT_FALSE(item->IsWrapped());
+    EXPECT_TRUE(item->IsRefundable());
+    EXPECT_EQ(paper->GetCount(), 5u);
+
+    item->SetUInt32Value(ITEM_FIELD_CREATE_PLAYED_TIME, 2 * HOUR + 1);
+    TradePacketCapture::Clear();
+    SendWrapItem(PlayerA, paper, item);
+    EXPECT_TRUE(TradePacketCapture::EquipErrors.empty());
+    EXPECT_TRUE(item->IsWrapped());
+    EXPECT_FALSE(item->IsRefundable());
+    EXPECT_EQ(paper->GetCount(), 4u);
+}
+
+// Opening a gift when the player already carries the maximum count leaves the gift wrapped.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, OpenWrappedItemAtLimitIsRefusedAndKeepsGift)
+{
+    Item* carriedLimit = AddItemToBackpack(PlayerA, TEST_TRADE_LIMITCAT_ITEM_ENTRY, 1);
+    Item* wrappedLimit = AddWrappedGift(PlayerA);
+    Item* carriedUnique = AddItemToBackpack(PlayerA, TEST_TRADE_UNIQUE_ITEM_ENTRY, 1);
+    Item* wrappedUnique = AddWrappedGift(PlayerA);
+    ASSERT_TRUE(carriedLimit && wrappedLimit && carriedUnique && wrappedUnique);
+
+    TradePacketCapture::Clear();
+    DrainQueuedTransactions();
+    OpenWrappedItem(PlayerA, wrappedLimit, TEST_TRADE_LIMITCAT_ITEM_ENTRY, 0);
+    ASSERT_EQ(TradePacketCapture::EquipErrors.size(), 1u);
+    EXPECT_EQ(TradePacketCapture::EquipErrors[0].Code, EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED);
+    EXPECT_EQ(TradePacketCapture::EquipErrors[0].ItemGuid, wrappedLimit->GetGUID());
+    EXPECT_EQ(TradePacketCapture::EquipErrors[0].ExtraU32, TEST_TRADE_LIMITCAT_ID);
+    EXPECT_TRUE(wrappedLimit->IsWrapped());
+    EXPECT_TRUE(DrainQueuedTransactions().empty());
+
+    PlayerA->DestroyItem(carriedLimit->GetBagSlot(), carriedLimit->GetSlot(), true);
+    TradePacketCapture::Clear();
+    OpenWrappedItem(PlayerA, wrappedLimit, TEST_TRADE_LIMITCAT_ITEM_ENTRY, 0);
+    EXPECT_TRUE(TradePacketCapture::EquipErrors.empty());
+    EXPECT_FALSE(wrappedLimit->IsWrapped());
+    EXPECT_EQ(wrappedLimit->GetEntry(), TEST_TRADE_LIMITCAT_ITEM_ENTRY);
+    std::vector<QueuedTransaction> txs = DrainQueuedTransactions();
+    ASSERT_EQ(txs.size(), 1u);
+    EXPECT_TRUE(HasStatement(txs[0].Statements, CHAR_DEL_GIFT));
+
+    TradePacketCapture::Clear();
+    OpenWrappedItem(PlayerA, wrappedUnique, TEST_TRADE_UNIQUE_ITEM_ENTRY, 0);
+    ASSERT_EQ(TradePacketCapture::EquipErrors.size(), 1u);
+    EXPECT_EQ(TradePacketCapture::EquipErrors[0].Code, EQUIP_ERR_CANT_CARRY_MORE_OF_THIS);
+    EXPECT_EQ(TradePacketCapture::EquipErrors[0].ItemGuid, wrappedUnique->GetGUID());
+    EXPECT_TRUE(wrappedUnique->IsWrapped());
+    EXPECT_TRUE(DrainQueuedTransactions().empty());
+}
+
+// Opening a gift whose saved flags include refundable clears the refund state and deletes its refund row.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, OpenWrappedItemSavedAsRefundableClearsRefund)
+{
+    Item* gift = AddWrappedGift(PlayerA);
+    ASSERT_NE(gift, nullptr);
+
+    TradePacketCapture::Clear();
+    DrainQueuedTransactions();
+    OpenWrappedItem(PlayerA, gift, TEST_TRADE_SINGLE_ITEM_ENTRY, ITEM_FIELD_FLAG_REFUNDABLE);
+    EXPECT_TRUE(TradePacketCapture::EquipErrors.empty());
+    EXPECT_FALSE(gift->IsWrapped());
+    EXPECT_EQ(gift->GetEntry(), TEST_TRADE_SINGLE_ITEM_ENTRY);
+    EXPECT_FALSE(gift->IsRefundable());
+
+    std::vector<QueuedTransaction> txs = DrainQueuedTransactions();
+    ASSERT_EQ(txs.size(), 1u);
+    EXPECT_TRUE(HasStatement(txs[0].Statements, CHAR_DEL_GIFT));
+    EXPECT_TRUE(HasStatement(txs[0].Statements, CHAR_DEL_ITEM_REFUND_INSTANCE));
 }

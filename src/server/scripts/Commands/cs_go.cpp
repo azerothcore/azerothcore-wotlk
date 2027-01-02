@@ -19,17 +19,21 @@
 #include "CommandScript.h"
 #include "DatabaseEnv.h"
 #include "GameGraveyard.h"
+#include "GameObjectData.h"
 #include "Language.h"
 #include "MapMgr.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "PlayerMovementMgr.h"
 #include "RBAC.h"
 #include "TicketMgr.h"
 #include "Transport.h"
-
-#include "boost/algorithm/string.hpp"
+#include "Util.h"
+#include <boost/algorithm/string.hpp>
 #include <regex>
+#include <string>
+#include <string_view>
 
 using namespace Acore::ChatCommands;
 
@@ -42,19 +46,20 @@ public:
     {
         static ChatCommandTable goCommandTable =
         {
-            { "creature",      HandleGoCreatureSpawnIdCommand,   rbac::RBAC_PERM_COMMAND_GO, Console::No },
-            { "creature id",   HandleGoCreatureCIdCommand,       rbac::RBAC_PERM_COMMAND_GO, Console::No },
-            { "creature name", HandleGoCreatureNameCommand,      rbac::RBAC_PERM_COMMAND_GO, Console::No },
-            { "gameobject",    HandleGoGameObjectSpawnIdCommand, rbac::RBAC_PERM_COMMAND_GO, Console::No },
-            { "gameobject id", HandleGoGameObjectGOIdCommand,    rbac::RBAC_PERM_COMMAND_GO, Console::No },
-            { "graveyard",     HandleGoGraveyardCommand,         rbac::RBAC_PERM_COMMAND_GO, Console::No },
-            { "grid",          HandleGoGridCommand,              rbac::RBAC_PERM_COMMAND_GO, Console::No },
-            { "taxinode",      HandleGoTaxinodeCommand,          rbac::RBAC_PERM_COMMAND_GO, Console::No },
-            { "trigger",       HandleGoTriggerCommand,           rbac::RBAC_PERM_COMMAND_GO, Console::No },
-            { "zonexy",        HandleGoZoneXYCommand,            rbac::RBAC_PERM_COMMAND_GO, Console::No },
-            { "xyz",           HandleGoXYZCommand,               rbac::RBAC_PERM_COMMAND_GO, Console::No },
-            { "ticket",        HandleGoTicketCommand,            rbac::RBAC_PERM_COMMAND_GO, Console::No },
-            { "quest",         HandleGoQuestCommand,             rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "creature",        HandleGoCreatureSpawnIdCommand,   rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "creature id",     HandleGoCreatureCIdCommand,       rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "creature name",   HandleGoCreatureNameCommand,      rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "gameobject",      HandleGoGameObjectSpawnIdCommand, rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "gameobject id",   HandleGoGameObjectGOIdCommand,    rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "gameobject name", HandleGoGameObjectNameCommand,    rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "graveyard",       HandleGoGraveyardCommand,         rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "grid",            HandleGoGridCommand,              rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "taxinode",        HandleGoTaxinodeCommand,          rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "trigger",         HandleGoTriggerCommand,           rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "zonexy",          HandleGoZoneXYCommand,            rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "xyz",             HandleGoXYZCommand,               rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "ticket",          HandleGoTicketCommand,            rbac::RBAC_PERM_COMMAND_GO, Console::No },
+            { "quest",           HandleGoQuestCommand,             rbac::RBAC_PERM_COMMAND_GO, Console::No },
         };
 
         static ChatCommandTable commandTable =
@@ -283,6 +288,55 @@ public:
         }
 
         GameObjectData const* spawnpoint = spawnpoints[--pos];
+
+        return DoTeleport(handler, { spawnpoint->posX, spawnpoint->posY, spawnpoint->posZ }, spawnpoint->mapid);
+    }
+
+    static bool HandleGoGameObjectNameCommand(ChatHandler* handler, Tail name)
+    {
+        std::wstring wName;
+        if (name.empty() || !Utf8toWStr(name, wName))
+            return false;
+
+        wstrToLower(wName);
+
+        // Several templates can share a name, so search the spawns: a template without one is never picked
+        GameObjectData const* spawnpoint = nullptr;
+        ObjectGuid::LowType lowestSpawnId = 0;
+        bool multiple = false;
+        std::wstring wTemplateName;
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllGOData())
+        {
+            GameObjectTemplate const* goTemplate = sObjectMgr->GetGameObjectTemplate(data.id);
+            if (!goTemplate)
+                continue;
+
+            // Some names end with a space, which the command parser strips from the input
+            std::string_view templateName = goTemplate->name;
+            templateName = templateName.substr(0, templateName.find_last_not_of(' ') + 1);
+            if (!Utf8toWStr(templateName, wTemplateName))
+                continue;
+
+            wstrToLower(wTemplateName);
+            if (wTemplateName != wName)
+                continue;
+
+            multiple = spawnpoint != nullptr;
+            if (!spawnpoint || spawnId < lowestSpawnId)
+            {
+                spawnpoint = &data;
+                lowestSpawnId = spawnId;
+            }
+        }
+
+        if (!spawnpoint)
+        {
+            handler->SendErrorMessage(LANG_COMMAND_GOOBJNOTFOUND);
+            return false;
+        }
+
+        if (multiple)
+            handler->SendSysMessage(LANG_COMMAND_GOCREATMULTIPLE);
 
         return DoTeleport(handler, { spawnpoint->posX, spawnpoint->posY, spawnpoint->posZ }, spawnpoint->mapid);
     }

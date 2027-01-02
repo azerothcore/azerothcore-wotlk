@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Duration.h"
 #include "GameTime.h"
 #include "Log.h"
 #include "Opcodes.h"
@@ -41,6 +42,10 @@ void WorldSession::HandleDuelAcceptedOpcode(WorldPacket& recvPacket)
     time_t now = GameTime::GetGameTime().count();
     player->duel->StartTime = now + 3;
     target->duel->StartTime = now + 3;
+
+    TimePoint const countdownEnd = GameTime::Now() + 3s;
+    player->duel->CountdownEnd = countdownEnd;
+    target->duel->CountdownEnd = countdownEnd;
 
     player->duel->State = DUEL_STATE_COUNTDOWN;
     target->duel->State = DUEL_STATE_COUNTDOWN;

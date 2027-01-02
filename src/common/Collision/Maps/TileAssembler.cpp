@@ -142,9 +142,15 @@ namespace VMAP
             // global map spawns (WDT), if any (most instances)
             if (success && fwrite("GOBJ", 4, 1, mapfile) != 1) { success = false; }
 
-            for (TileMap::iterator glob = globalRange.first; glob != globalRange.second && success; ++glob)
+            if (!isTiled)
             {
-                success = ModelSpawn::writeToFile(mapfile, map_iter->second->UniqueEntries[glob->second]);
+                for (ModelSpawn const* spawn : mapSpawns)
+                {
+                    if (!success)
+                        break;
+
+                    success = ModelSpawn::writeToFile(mapfile, *spawn);
+                }
             }
 
             fclose(mapfile);

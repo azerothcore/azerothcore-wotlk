@@ -27,6 +27,7 @@
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "GroupReference.h"
 #include "Guild.h"
 #include "LFGMgr.h"
 #include "Language.h"
@@ -35,6 +36,7 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -226,41 +228,29 @@ void WorldSession::HandleBattlemasterJoinOpcode(WorldPacket& recvData)
             return;
 
         ObjectGuid blockerGuid;
-        grp->DoForAllMembers([&err, &blockerGuid, bgQueueTypeId, bgQueueTypeIdRandom, bgTypeId](Player* member)
+        for (GroupReference* itr = grp->GetFirstMember(); itr != nullptr; itr = itr->next())
         {
+            Player* member = itr->GetSource();
+            if (!member)
+                continue;
+
             if (member->InBattlegroundQueueForBattlegroundQueueType(bgQueueTypeIdRandom)) // queued for random bg, so can't queue for anything else
-            {
                 err = ERR_IN_RANDOM_BG;
-                blockerGuid.Clear();
-            }
             else if (member->InBattlegroundQueue() && bgTypeId == BATTLEGROUND_RB) // already in queue, so can't queue for random
-            {
                 err = ERR_IN_NON_RANDOM_BG;
-                blockerGuid.Clear();
-            }
             else if (member->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_2v2) ||
                 member->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_3v3) ||
                 member->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_5v5)) // can't be already queued for arenas
-            {
                 err = ERR_BATTLEGROUND_QUEUED_FOR_RATED;
-                blockerGuid.Clear();
-            }
-            else if (member->InBattlegroundQueueForBattlegroundQueueType(bgQueueTypeId)) // queued for this bg
-            {
-                err = ERR_BATTLEGROUND_NONE;
-                blockerGuid.Clear();
-            }
             else if (!member->GetBGAccessByLevel(bgTypeId))
             {
                 err = ERR_BATTLEGROUND_JOIN_TIMED_OUT;
                 blockerGuid = member->GetGUID();
             }
 
-            if (err < 0)
-            {
-                return;
-            }
-        });
+            if (err <= 0)
+                break;
+        }
 
         if (err > 0)
         {

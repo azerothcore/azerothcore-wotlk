@@ -54,6 +54,18 @@ class Aura;
 
 namespace
 {
+    bool SharesGroupWith(Player* a, Player* b)
+    {
+        if (a == b)
+            return true;
+
+        Group const* ag = a->GetGroup();
+        Group const* ao = a->GetOriginalGroup();
+        Group const* bg = b->GetGroup();
+        Group const* bo = b->GetOriginalGroup();
+        return (ag && (ag == bg || ag == bo)) || (ao && (ao == bg || ao == bo));
+    }
+
     uint16 BuildPartyMemberStatus(Player* player)
     {
         uint16 playerStatus = MEMBER_STATUS_ONLINE;
@@ -925,7 +937,7 @@ void WorldSession::HandleRaidReadyCheckOpcode(WorldPacket& recvData)
         // everything's fine, do it
         WorldPacket data(MSG_RAID_READY_CHECK, 8);
         data << GetPlayer()->GetGUID();
-        group->BroadcastPacket(&data, false, -1);
+        group->BroadcastPacket(&data, true, -1);
 
         group->OfflineReadyCheck();
     }
@@ -1096,7 +1108,7 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
     recvData >> Guid;
 
     Player* player = HashMapHolder<Player>::Find(Guid);
-    if (!player || !player->IsInSameRaidWith(_player))
+    if (!player || !SharesGroupWith(player, _player))
     {
         WorldPacket data(SMSG_PARTY_MEMBER_STATS_FULL, 3 + 4 + 2);
         data << uint8(0);                                   // only for SMSG_PARTY_MEMBER_STATS_FULL, probably arena/bg related

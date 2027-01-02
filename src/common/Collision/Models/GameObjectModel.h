@@ -21,6 +21,7 @@
 #include "Define.h"
 #include <G3D/AABox.h>
 #include <G3D/Matrix3.h>
+#include <G3D/Quat.h>
 #include <G3D/Ray.h>
 #include <G3D/Vector3.h>
 #include <memory>
@@ -47,6 +48,7 @@ public:
     [[nodiscard]] virtual uint32 GetPhaseMask() const = 0;
     [[nodiscard]] virtual G3D::Vector3 GetPosition() const = 0;
     [[nodiscard]] virtual float GetOrientation() const = 0;
+    [[nodiscard]] virtual G3D::Quat GetRotation() const;
     [[nodiscard]] virtual float GetScale() const = 0;
     virtual void DebugVisualizeCorner(G3D::Vector3 const& /*corner*/) const = 0;
 };

@@ -16,17 +16,25 @@
  */
 
 #include "DBCStores.h"
+#include "Define.h"
 #include "Item.h"
 #include "ItemPackets.h"
 #include "ItemTemplate.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
+#include "TestPlayer.h"
+#include "TradeData.h"
+#include "Unit.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace
@@ -235,6 +243,15 @@ protected:
         EquipErrorPacketCapture::Session = nullptr;
         EquipErrorPacketCapture::Clear();
 
+        if (PlayerObj->GetTradeData())
+            PlayerObj->TradeCancel(false);
+
+        if (Partner)
+        {
+            ObjectAccessor::RemoveObject<Player>(Partner);
+            Partner = nullptr;
+        }
+
         GetTestMap()->GetObjectsStore().Remove<Creature>(Vendor->GetGUID());
         ObjectAccessor::RemoveObject<Player>(PlayerObj);
 
@@ -267,6 +284,38 @@ protected:
         return PlayerObj->StoreNewItem(dest, entry, true);
     }
 
+    Item* AddItemToBank(uint32 entry, uint8 bankSlot)
+    {
+        Item* item = AddItem(entry);
+        if (!item)
+            return nullptr;
+
+        PlayerObj->SwapItem(item->GetPos(), uint16((INVENTORY_SLOT_BAG_0 << 8) | bankSlot));
+        EquipErrorPacketCapture::Clear();
+        return PlayerObj->GetItemByPos(INVENTORY_SLOT_BAG_0, bankSlot) == item ? item : nullptr;
+    }
+
+    void OpenTradeWithPartner()
+    {
+        Partner = CreateTestPlayer(9603, "TradePartner");
+        ObjectAccessor::AddObject<Player>(Partner);
+
+        WorldPacket initPkt(CMSG_INITIATE_TRADE, 8);
+        initPkt << Partner->GetGUID();
+        PlayerObj->GetSession()->HandleInitiateTradeOpcode(initPkt);
+
+        WorldPacket beginPkt(CMSG_BEGIN_TRADE, 0);
+        Partner->GetSession()->HandleBeginTradeOpcode(beginPkt);
+        EquipErrorPacketCapture::Clear();
+    }
+
+    void SendSetTradeItem(uint8 tradeSlot, Item* item)
+    {
+        WorldPacket pkt(CMSG_SET_TRADE_ITEM, 3);
+        pkt << tradeSlot << item->GetBagSlot() << item->GetSlot();
+        PlayerObj->GetSession()->HandleSetTradeItemOpcode(pkt);
+    }
+
     void SendAutoEquip(Item* item)
     {
         WorldPacket raw(CMSG_AUTOEQUIP_ITEM, 2);
@@ -286,6 +335,19 @@ protected:
         PlayerObj->GetSession()->HandleSocketOpcode(packet);
     }
 
+    void ExpectSocketRefused(Item* target, Item* gem, InventoryResult code)
+    {
+        EquipErrorPacketCapture::Clear();
+        SendSocketGems(target, gem->GetGUID());
+
+        ASSERT_EQ(EquipErrorPacketCapture::Errors.size(), 1u);
+        EXPECT_EQ(EquipErrorPacketCapture::Errors[0].Code, uint8(code));
+        EXPECT_EQ(EquipErrorPacketCapture::Errors[0].ItemGuid, ObjectGuid::Empty);
+        EXPECT_EQ(EquipErrorPacketCapture::Errors[0].OtherItemGuid, ObjectGuid::Empty);
+        EXPECT_EQ(target->GetEnchantmentId(SOCK_ENCHANTMENT_SLOT), 0u);
+        EXPECT_EQ(PlayerObj->GetItemByGuid(gem->GetGUID()), gem);
+    }
+
     void SendBuyItem(uint32 itemId, uint32 vendorSlotZeroBased)
     {
         WorldPacket raw(CMSG_BUY_ITEM, 8 + 4 + 4 + 4 + 1);
@@ -296,6 +358,7 @@ protected:
     }
 
     TestPlayer* PlayerObj = nullptr;
+    TestPlayer* Partner = nullptr;
     TestCreature* Vendor = nullptr;
 
 private:
@@ -488,7 +551,7 @@ TEST_F(ItemLimitErrorCodesTest, SocketingFourthLimitCategoryGemIntoEquippedItemS
 
     ASSERT_EQ(EquipErrorPacketCapture::Errors.size(), 1u);
     EXPECT_EQ(EquipErrorPacketCapture::Errors[0].Code, uint8(EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED));
-    EXPECT_EQ(EquipErrorPacketCapture::Errors[0].ItemGuid, hands->GetGUID());
+    EXPECT_EQ(EquipErrorPacketCapture::Errors[0].ItemGuid, ObjectGuid::Empty);
     ASSERT_TRUE(EquipErrorPacketCapture::Errors[0].HasExtraU32);
     EXPECT_EQ(EquipErrorPacketCapture::Errors[0].ExtraU32, TEST_GEM_LIMITCAT_ID);
 }
@@ -508,7 +571,7 @@ TEST_F(ItemLimitErrorCodesTest, SocketingTooManyLimitCategoryGemsInOneItemSendsC
 
     ASSERT_EQ(EquipErrorPacketCapture::Errors.size(), 1u);
     EXPECT_EQ(EquipErrorPacketCapture::Errors[0].Code, uint8(EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED));
-    EXPECT_EQ(EquipErrorPacketCapture::Errors[0].ItemGuid, hands->GetGUID());
+    EXPECT_EQ(EquipErrorPacketCapture::Errors[0].ItemGuid, ObjectGuid::Empty);
     ASSERT_TRUE(EquipErrorPacketCapture::Errors[0].HasExtraU32);
     EXPECT_EQ(EquipErrorPacketCapture::Errors[0].ExtraU32, TEST_GEM_SINGLE_LIMITCAT_ID);
 }
@@ -528,7 +591,75 @@ TEST_F(ItemLimitErrorCodesTest, SocketingDuplicateUniqueEquippedGemStillSendsCod
 
     ASSERT_EQ(EquipErrorPacketCapture::Errors.size(), 1u);
     EXPECT_EQ(EquipErrorPacketCapture::Errors[0].Code, uint8(EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE_SOCKETED));
+    EXPECT_EQ(EquipErrorPacketCapture::Errors[0].ItemGuid, ObjectGuid::Empty);
+    EXPECT_EQ(EquipErrorPacketCapture::Errors[0].OtherItemGuid, ObjectGuid::Empty);
     EXPECT_FALSE(EquipErrorPacketCapture::Errors[0].HasExtraU32);
+
+    SendSocketGems(hands, gem1->GetGUID());
+    ASSERT_EQ(hands->GetEnchantmentId(SOCK_ENCHANTMENT_SLOT), TEST_GEM_UNIQUE_ENCHANT_ID);
+
+    EquipErrorPacketCapture::Clear();
+    SendSocketGems(hands, ObjectGuid::Empty, gem2->GetGUID());
+
+    ASSERT_EQ(EquipErrorPacketCapture::Errors.size(), 1u);
+    EXPECT_EQ(EquipErrorPacketCapture::Errors[0].Code, uint8(EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE_SOCKETED));
+    EXPECT_EQ(EquipErrorPacketCapture::Errors[0].ItemGuid, ObjectGuid::Empty);
+    EXPECT_EQ(EquipErrorPacketCapture::Errors[0].OtherItemGuid, ObjectGuid::Empty);
+    EXPECT_EQ(hands->GetEnchantmentId(SOCK_ENCHANTMENT_SLOT_2), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ItemLimitErrorCodesTest, SocketingTradedItemOrGemIsRefused)
+{
+    Item* tradedItem = AddItem(TEST_ARMOUR_HANDS_ENTRY);
+    Item* bagItem = AddItem(TEST_ARMOUR_HANDS_ENTRY);
+    Item* tradedGem = AddItem(TEST_GEM_LIMITCAT_ENTRY);
+    Item* bagGem = AddItem(TEST_GEM_LIMITCAT_ENTRY);
+    ASSERT_NE(tradedItem, nullptr);
+    ASSERT_NE(bagItem, nullptr);
+    ASSERT_NE(tradedGem, nullptr);
+    ASSERT_NE(bagGem, nullptr);
+
+    OpenTradeWithPartner();
+    SendSetTradeItem(0, tradedItem);
+    SendSetTradeItem(1, tradedGem);
+    ASSERT_NE(PlayerObj->GetTradeData(), nullptr);
+    ASSERT_TRUE(PlayerObj->GetTradeData()->HasItem(tradedItem->GetGUID()));
+    ASSERT_TRUE(PlayerObj->GetTradeData()->HasItem(tradedGem->GetGUID()));
+
+    ExpectSocketRefused(tradedItem, bagGem, EQUIP_ERR_CANT_DO_RIGHT_NOW);
+    ExpectSocketRefused(bagItem, tradedGem, EQUIP_ERR_CANT_DO_RIGHT_NOW);
+
+    // Items outside the trade can be socketed
+    SendSocketGems(bagItem, bagGem->GetGUID());
+    EXPECT_EQ(bagItem->GetEnchantmentId(SOCK_ENCHANTMENT_SLOT), TEST_GEM_ENCHANT_ID);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ItemLimitErrorCodesTest, SocketingBankItemOrGemRequiresOpenBank)
+{
+    Item* bagItem = AddItem(TEST_ARMOUR_HANDS_ENTRY);
+    Item* bagGem = AddItem(TEST_GEM_LIMITCAT_ENTRY);
+    Item* bankItem = AddItemToBank(TEST_ARMOUR_HANDS_ENTRY, BANK_SLOT_ITEM_START);
+    Item* bankGem = AddItemToBank(TEST_GEM_LIMITCAT_ENTRY, BANK_SLOT_ITEM_START + 1);
+    ASSERT_NE(bagItem, nullptr);
+    ASSERT_NE(bagGem, nullptr);
+    ASSERT_NE(bankItem, nullptr);
+    ASSERT_NE(bankGem, nullptr);
+
+    ExpectSocketRefused(bagItem, bankGem, EQUIP_ERR_TOO_FAR_AWAY_FROM_BANK);
+    ExpectSocketRefused(bankItem, bagGem, EQUIP_ERR_TOO_FAR_AWAY_FROM_BANK);
+
+    Vendor->SetNpcFlag(UNIT_NPC_FLAG_BANKER);
+    PlayerObj->GetSession()->SendShowBank(Vendor->GetGUID());
+
+    ObjectGuid const bankGemGuid = bankGem->GetGUID();
+    EquipErrorPacketCapture::Clear();
+    SendSocketGems(bankItem, bankGemGuid);
+
+    EXPECT_TRUE(EquipErrorPacketCapture::Errors.empty());
+    EXPECT_EQ(bankItem->GetEnchantmentId(SOCK_ENCHANTMENT_SLOT), TEST_GEM_ENCHANT_ID);
+    EXPECT_EQ(PlayerObj->GetItemByGuid(bankGemGuid), nullptr);
 }
 
 // cppcheck-suppress syntaxError

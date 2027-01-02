@@ -147,6 +147,7 @@ public:
 
     void HandlePlayerEnterZone(Player* player, uint32 zone) override;
     void HandlePlayerLeaveZone(Player* player, uint32 zone) override;
+    void HandlePlayerResurrects(Player* player, uint32 zone) override;
 
     bool Update(uint32 diff) override;
 
@@ -176,6 +177,8 @@ public:
     bool IsLocked() const;
 
 private:
+    void ApplyZoneBuff(Player* player) const;
+
     bool m_IsLocked;
     bool m_JustLocked;
     uint32 m_LockTimer;

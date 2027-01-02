@@ -17,15 +17,31 @@
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "DBCStores.h"
+#include "Define.h"
+#include "Duration.h"
+#include "GameTime.h"
+#include "MotionMaster.h"
 #include "MovementGenerator.h"
+#include "Object.h"
 #include "ObjectAccessor.h"
+#include "ObjectVisibilityContainer.h"
+#include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/PlayerScript.h"
+#include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
+#include "UpdateFields.h"
 #include "Vehicle.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
 #include <gtest/gtest.h>
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -35,6 +51,72 @@ constexpr uint32 TEST_MODEL_ID = 90130;
 constexpr uint32 TEST_VEHICLE_ID = 90130;
 constexpr uint32 TEST_SEAT_ID = 90130;
 constexpr uint32 RIDE_VEHICLE_SPELL_ID = 46598;
+
+struct DuelWinnerPacket
+{
+    WorldSession* Receiver = nullptr;
+    uint8 Flag = 0;
+    std::string Winner;
+    std::string Loser;
+};
+
+// Collects SMSG_DUEL_WINNER sent to each session
+class DuelWinnerCapture : public ServerScript
+{
+public:
+    DuelWinnerCapture() : ServerScript("DuelWinnerCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (!Capturing || packet.GetOpcode() != SMSG_DUEL_WINNER)
+            return;
+
+        DuelWinnerPacket rec;
+        rec.Receiver = session;
+        WorldPacket copy(packet);
+        copy.rpos(0);
+        copy >> rec.Flag >> rec.Winner >> rec.Loser;
+        Sent.push_back(std::move(rec));
+    }
+
+    static void Start()
+    {
+        if (!Instance)
+            Instance = new DuelWinnerCapture();
+
+        Sent.clear();
+        Capturing = true;
+    }
+
+    static void Stop()
+    {
+        Capturing = false;
+        Sent.clear();
+    }
+
+    static std::vector<DuelWinnerPacket> For(Player const* player)
+    {
+        std::vector<DuelWinnerPacket> out;
+        for (DuelWinnerPacket const& rec : Sent)
+            if (rec.Receiver == player->GetSession())
+                out.push_back(rec);
+
+        return out;
+    }
+
+    inline static DuelWinnerCapture* Instance = nullptr;
+    inline static bool Capturing = false;
+    inline static std::vector<DuelWinnerPacket> Sent;
+};
+
+void ExpectWinnerPacket(Player const* player, uint8 flag)
+{
+    std::vector<DuelWinnerPacket> packets = DuelWinnerCapture::For(player);
+    ASSERT_EQ(packets.size(), 1u) << player->GetGUID().ToString();
+    EXPECT_EQ(packets[0].Flag, flag);
+    EXPECT_EQ(packets[0].Winner, "Opponent");
+    EXPECT_EQ(packets[0].Loser, "Duelist");
+}
 
 // Keeps how the last duel ended
 class DuelResultCapture : public PlayerScript
@@ -122,6 +204,7 @@ protected:
 
     void TearDown() override
     {
+        DuelWinnerCapture::Stop();
         if (_duelist->GetVehicle())
             _duelist->_ExitVehicle();
 
@@ -150,6 +233,7 @@ protected:
     TestPlayer* CreateDuelist(ObjectGuid::LowType guidLow, std::string const& name)
     {
         TestPlayer* player = CreateTestPlayer(guidLow, name);
+        player->SetName(name);
         player->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
         player->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
         player->SetUInt32Value(UNIT_FIELD_DISPLAYID, TEST_DISPLAY_ID);
@@ -428,4 +512,87 @@ TEST_F(DuelValidationTest, DeathOfRiderCancelsMountedDuel)
     EXPECT_TRUE(_mount->IsAlive());
     EXPECT_EQ(DuelResultCapture::Result, DUEL_INTERRUPTED);
     EXPECT_EQ(_duelist->duel, nullptr);
+}
+
+TEST_F(DuelValidationTest, DuelBeginsOnlyWhenTheCountdownHasEnded)
+{
+    GameTime::UpdateGameTimers();
+    _duelist->GetMotionMaster()->Initialize();
+    _opponent->GetMotionMaster()->Initialize();
+    SetDuel(DUEL_STATE_CHALLENGED);
+
+    WorldPacket packet(CMSG_DUEL_ACCEPTED, 8);
+    packet << _opponent->GetGuidValue(PLAYER_DUEL_ARBITER);
+    _duelist->GetSession()->HandleDuelAcceptedOpcode(packet);
+    ASSERT_EQ(_duelist->duel->State, DUEL_STATE_COUNTDOWN);
+    EXPECT_EQ(_duelist->duel->CountdownEnd, GameTime::Now() + 3s);
+    EXPECT_EQ(_opponent->duel->CountdownEnd, GameTime::Now() + 3s);
+
+    // The second in which the countdown ends has begun, but the 3 seconds are not over
+    time_t const now = GameTime::GetGameTime().count();
+    _duelist->duel->StartTime = _opponent->duel->StartTime = now - 1;
+    _duelist->Update(1);
+    _opponent->Update(1);
+
+    for (Player* player : { _duelist, _opponent })
+    {
+        ASSERT_NE(player->duel, nullptr);
+        EXPECT_EQ(player->duel->State, DUEL_STATE_COUNTDOWN);
+        EXPECT_EQ(player->GetUInt32Value(PLAYER_DUEL_TEAM), 0u);
+    }
+
+    _duelist->duel->CountdownEnd = _opponent->duel->CountdownEnd = GameTime::Now();
+    _opponent->Update(1);
+
+    for (Player* player : { _duelist, _opponent })
+    {
+        ASSERT_NE(player->duel, nullptr);
+        EXPECT_EQ(player->duel->State, DUEL_STATE_IN_PROGRESS);
+        EXPECT_EQ(player->duel->StartTime, now);
+        EXPECT_NE(player->GetUInt32Value(PLAYER_DUEL_TEAM), 0u);
+    }
+}
+
+TEST_F(DuelValidationTest, DuelWinnerReachesWinnerAndSpectatorWhenLoserHidden)
+{
+    SetDuel(DUEL_STATE_IN_PROGRESS);
+    TestPlayer* spectator = CreateTestPlayer(3, "Spectator");
+    spectator->GetObjectVisibilityContainer().LinkWorldObjectVisibility(_opponent);
+    _duelist->GetObjectVisibilityContainer().LinkWorldObjectVisibility(_opponent);
+
+    DuelWinnerCapture::Start();
+    _duelist->DuelComplete(DUEL_WON);
+
+    ExpectWinnerPacket(_duelist, 0u);
+    ExpectWinnerPacket(_opponent, 0u);
+    ExpectWinnerPacket(spectator, 0u);
+
+    // When both duelists see each other, each still gets the message once
+    SetDuel(DUEL_STATE_IN_PROGRESS);
+    _opponent->GetObjectVisibilityContainer().LinkWorldObjectVisibility(_duelist);
+
+    DuelWinnerCapture::Start();
+    _duelist->DuelComplete(DUEL_WON);
+
+    ExpectWinnerPacket(_duelist, 0u);
+    ExpectWinnerPacket(_opponent, 0u);
+    ExpectWinnerPacket(spectator, 0u);
+}
+
+TEST_F(DuelValidationTest, DuelFledReachesBothDuelistsAndWinnerSpectatorOnly)
+{
+    SetDuel(DUEL_STATE_IN_PROGRESS);
+    TestPlayer* winnerSpectator = CreateTestPlayer(3, "WinnerSpectator");
+    TestPlayer* loserSpectator = CreateTestPlayer(4, "LoserSpectator");
+
+    winnerSpectator->GetObjectVisibilityContainer().LinkWorldObjectVisibility(_opponent);
+    loserSpectator->GetObjectVisibilityContainer().LinkWorldObjectVisibility(_duelist);
+
+    DuelWinnerCapture::Start();
+    _duelist->DuelComplete(DUEL_FLED);
+
+    ExpectWinnerPacket(_duelist, 1u);
+    ExpectWinnerPacket(_opponent, 1u);
+    ExpectWinnerPacket(winnerSpectator, 1u);
+    EXPECT_TRUE(DuelWinnerCapture::For(loserSpectator).empty());
 }

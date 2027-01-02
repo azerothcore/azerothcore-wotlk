@@ -1464,15 +1464,12 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
         return;
 
     uint32 const oldZone = m_zoneUpdateId;
-    if (m_zoneUpdateId != newZone || force)
+    if (m_zoneUpdateId != newZone)
     {
         sOutdoorPvPMgr->HandlePlayerLeaveZone(this, m_zoneUpdateId);
         sOutdoorPvPMgr->HandlePlayerEnterZone(this, newZone);
         sWorldState->HandlePlayerLeaveZone(this, static_cast<AreaTableIDs>(m_zoneUpdateId));
         sWorldState->HandlePlayerEnterZone(this, static_cast<AreaTableIDs>(newZone));
-    }
-    if (m_zoneUpdateId != newZone)
-    {
         sBattlefieldMgr->HandlePlayerLeaveZone(this, m_zoneUpdateId);
         sBattlefieldMgr->HandlePlayerEnterZone(this, newZone);
         SendInitWorldStates(newZone,
@@ -1480,6 +1477,11 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
                                       // just area change, works strange...
         if (Guild* guild = GetGuild())
             guild->UpdateMemberData(this, GUILD_MEMBER_DATA_ZONEID, newZone);
+    }
+    else if (force)
+    {
+        sWorldState->HandlePlayerLeaveZone(this, static_cast<AreaTableIDs>(m_zoneUpdateId));
+        sWorldState->HandlePlayerEnterZone(this, static_cast<AreaTableIDs>(newZone));
     }
 
     GetMap()->UpdatePlayerZoneStats(m_zoneUpdateId, newZone);
@@ -2044,12 +2046,17 @@ void Player::UpdateForQuestWorldObjects()
                     ConditionList const& conds = sConditionMgr->GetConditionsForSpellClickEvent(obj->GetEntry(), _itr->second.spellId);
                     bool buildUpdateBlock = false;
                     for (ConditionList::const_iterator jtr = conds.begin(); jtr != conds.end() && !buildUpdateBlock; ++jtr)
-                        if ((*jtr)->ConditionType == CONDITION_QUESTREWARDED || (*jtr)->ConditionType == CONDITION_QUESTTAKEN)
+                        if ((*jtr)->ConditionType == CONDITION_QUESTREWARDED ||
+                            (*jtr)->ConditionType == CONDITION_QUESTTAKEN ||
+                            (*jtr)->ConditionType == CONDITION_QUEST_COMPLETE ||
+                            (*jtr)->ConditionType == CONDITION_QUEST_NONE ||
+                            (*jtr)->ConditionType == CONDITION_ITEM)
                             buildUpdateBlock = true;
 
                     if (buildUpdateBlock)
                     {
                         obj->BuildValuesUpdateBlockForPlayer(&udata, this);
+                        obj->InvalidateValuesUpdateCache();
                         break;
                     }
                 }

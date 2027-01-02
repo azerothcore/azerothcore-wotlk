@@ -180,18 +180,29 @@ void Doodad::Extract(ADT::MDDF const& doodadDef, char const* ModelInstName, uint
 
 void Doodad::ExtractSet(WMODoodadData const& doodadData, ADT::MODF const& wmo, uint32 mapID, uint32 tileX, uint32 tileY, FILE* pDirfile)
 {
-    if (wmo.DoodadSet >= doodadData.Sets.size())
+    // Objects in destructible buildings are kept: the model of the game object has only the building itself
+    if (doodadData.Sets.empty())
         return;
 
     G3D::Vector3 wmoPosition(wmo.Position.z, wmo.Position.x, wmo.Position.y);
+    if (tileX == 65 && tileY == 65)
+        wmoPosition += G3D::Vector3(533.33333f * 32, 533.33333f * 32, 0.f);
+
     G3D::Matrix3 wmoRotation = G3D::Matrix3::fromEulerAnglesZYX(G3D::toRadians(wmo.Rotation.y), G3D::toRadians(wmo.Rotation.x), G3D::toRadians(wmo.Rotation.z));
 
     uint16 doodadId = 0;
-    WMO::MODS const& doodadSetData = doodadData.Sets[wmo.DoodadSet];
+    WMO::MODS const& defaultSet = doodadData.Sets[0];
+    WMO::MODS const* selectedSet = (wmo.DoodadSet != 0 && wmo.DoodadSet < doodadData.Sets.size())
+        ? &doodadData.Sets[wmo.DoodadSet]
+        : nullptr;
     for (uint16 doodadIndex : doodadData.References)
     {
-        if (doodadIndex < doodadSetData.StartIndex ||
-            doodadIndex >= doodadSetData.StartIndex + doodadSetData.Count)
+        bool const inDefaultSet = doodadIndex >= defaultSet.StartIndex &&
+            doodadIndex < defaultSet.StartIndex + defaultSet.Count;
+        bool const inSelectedSet = selectedSet &&
+            doodadIndex >= selectedSet->StartIndex &&
+            doodadIndex < selectedSet->StartIndex + selectedSet->Count;
+        if (!inDefaultSet && !inSelectedSet)
             continue;
 
         WMO::MODD const& doodad = doodadData.Spawns[doodadIndex];
@@ -208,6 +219,7 @@ void Doodad::ExtractSet(WMODoodadData const& doodadData, ADT::MODF const& wmo, u
             {
                 ModelInstName[nlen - 2] = '2';
                 ModelInstName[nlen - 1] = '\0';
+                --nlen;
             }
         }
 
@@ -231,9 +243,9 @@ void Doodad::ExtractSet(WMODoodadData const& doodadData, ADT::MODF const& wmo, u
         G3D::Vector3 position = wmoPosition + (wmoRotation * G3D::Vector3(doodad.Position.x, doodad.Position.y, doodad.Position.z));
 
         Vec3D rotation;
-        (G3D::Quat(doodad.Rotation.X, doodad.Rotation.Y, doodad.Rotation.Z, doodad.Rotation.W)
-            .toRotationMatrix() * wmoRotation)
-            .toEulerAnglesXYZ(rotation.z, rotation.x, rotation.y);
+        (wmoRotation * G3D::Quat(doodad.Rotation.X, doodad.Rotation.Y, doodad.Rotation.Z, doodad.Rotation.W)
+            .toRotationMatrix())
+            .toEulerAnglesZYX(rotation.y, rotation.x, rotation.z);
 
         rotation.z = G3D::toDegrees(rotation.z);
         rotation.x = G3D::toDegrees(rotation.x);
