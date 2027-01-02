@@ -37,7 +37,9 @@ enum Data
 enum Creatures
 {
     NPC_RUINS_DWELLER                   = 29920,
-    NPC_ECK_THE_FEROCIOUS               = 29932
+    NPC_DRAKKARI_RHINO                  = 29931,
+    NPC_ECK_THE_FEROCIOUS               = 29932,
+    NPC_DRAKKARI_RAIDER                 = 29982
 };
 
 enum GDTexts
