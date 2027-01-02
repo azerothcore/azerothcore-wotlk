@@ -1419,6 +1419,10 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
     uint32 currZone, currArea;
     pCurrChar->GetZoneAndAreaId(currZone, currArea);
     pCurrChar->SendInitWorldStates(currZone, currArea);
+
+    if (Battleground* bg = pCurrChar->GetBattleground(); bg && bg->IsPlayerInBattleground(pCurrChar->GetGUID()))
+        bg->PlayerAddedToBGCheckIfBGIsRunning(pCurrChar);
+
     pCurrChar->SetInGameTime(GameTime::GetGameTimeMS().count());
 
     // Xinef: we need to resend all spell mods
