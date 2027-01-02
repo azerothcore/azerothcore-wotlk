@@ -309,8 +309,11 @@ void GridTerrainLoader::LoadTerrain()
     if (_map->GetInstanceId() == 0)
     {
         LoadVMap();
-        LoadMMap();
+        if (!_map->Instanceable() || !MMAP::MMapMgr::HasPerInstanceNavMesh(_map->GetId()))
+            LoadMMap();
     }
+    else if (MMAP::MMapMgr::HasPerInstanceNavMesh(_map->GetId()))
+        LoadMMap();
 }
 
 void GridTerrainLoader::LoadMap()
