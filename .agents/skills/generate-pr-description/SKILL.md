@@ -39,8 +39,9 @@ carry, contradictory information. Missing fill-in facts are never a reason to as
 ## Title
 
 `type(Scope/Subscope): short description` — imperative, max 72 chars. Types: `feat`, `fix`,
-`refactor`, `style`, `docs`, `test`, `chore`; scopes: `Core`, `Scripts`, `DB`. Copy subscope naming
-from recent commits touching the same areas (`git log --oneline -- <paths>`).
+`refactor`, `style`, `docs`, `test`, `chore`, or `BREAKING CHANGE` in place of any of them when the
+change breaks module or custom code; scopes: `Core`, `Scripts`, `DB`. Copy subscope naming from
+recent commits touching the same areas (`git log --oneline -- <paths>`).
 
 ## Body
 

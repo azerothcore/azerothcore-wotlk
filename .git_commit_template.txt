@@ -36,6 +36,7 @@
 ##    docs     (changes to documentation)
 ##    test     (adding or refactoring tests; no production code change)
 ##    chore    (updating bash scripts, git files etc; no production code change)
+##    BREAKING CHANGE (breaks module or custom code; replaces any type above)
 ## --------------------
 ## Remember to
 ##    Capitalize the subject line
