@@ -15,15 +15,42 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Creature.h"
+#include "Log.h"
 #include "MoveSpline.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
+#include "SpellAuraDefines.h"
+#include "Unit.h"
+#include "UnitDefines.h"
 #include "WaypointMovementGenerator.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+
+void WorldSession::HandleEnableTaxiOpcode(WorldPacket& recvData)
+{
+    ObjectGuid guid;
+    recvData >> guid;
+
+    Creature* unit = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_FLIGHTMASTER);
+    if (!unit)
+    {
+        LOG_DEBUG("network",
+            "WORLD: HandleEnableTaxiOpcode - Unit ({}) not found or you can't interact with him.", guid.ToString());
+        return;
+    }
+
+    if (GetPlayer()->HasUnitState(UNIT_STATE_DIED))
+        GetPlayer()->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
+
+    // Resend status when already known so the client clears the undiscovered icon.
+    if (!SendLearnNewTaxiNode(unit))
+        SendTaxiStatus(guid);
+}
 
 void WorldSession::HandleTaxiNodeStatusQueryOpcode(WorldPacket& recvData)
 {

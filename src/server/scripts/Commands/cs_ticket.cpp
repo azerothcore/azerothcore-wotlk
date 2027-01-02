@@ -254,16 +254,8 @@ public:
         std::string msg = ticket->FormatMessageString(*handler, nullptr, nullptr, nullptr, handler->GetSession() ? handler->GetSession()->GetPlayer()->GetName().c_str() : "Console");
         handler->SendGlobalGMSysMessage(msg.c_str());
 
-        sTicketMgr->RemoveTicket(ticket->GetId());
         sTicketMgr->UpdateLastChange(ticket);
-
-        if (Player* player = ticket->GetPlayer())
-        {
-            // Force abandon ticket
-            WorldPacket data(SMSG_GMTICKET_DELETETICKET, 4);
-            data << uint32(GMTICKET_RESPONSE_TICKET_DELETED);
-            player->SendDirectMessage(&data);
-        }
+        sTicketMgr->RemoveTicket(ticket->GetId());
 
         return true;
     }
