@@ -18,6 +18,7 @@
 #include "CalendarMgr.h"
 #include "CharacterCache.h"
 #include "DatabaseEnv.h"
+#include "Define.h"
 #include "GameTime.h"
 #include "Guild.h"
 #include "GuildMgr.h"
@@ -28,10 +29,23 @@
 #include "Player.h"
 #include "QueryResult.h"
 #include "SocialMgr.h"
+#include "WorldPacket.h"
+#include <ctime>
 #include <unordered_map>
 
 namespace
 {
+// Older rows stored 2000-01-01 00:00:00 UTC as a placeholder for an unanswered invite
+constexpr time_t LEGACY_UNSET_STATUS_TIME = 946684800;
+
+void AppendResponseTime(WorldPacket& data, time_t statusTime)
+{
+    if (statusTime == 0 || statusTime == LEGACY_UNSET_STATUS_TIME)
+        data << uint32(0);
+    else
+        data.AppendPackedTime(statusTime);
+}
+
 uint32 GetInviteeGuildId(ObjectGuid invitee)
 {
     if (Player const* player = ObjectAccessor::FindConnectedPlayer(invitee))
@@ -154,11 +168,15 @@ void CalendarMgr::LoadFromDB()
             ObjectGuid invitee          = ObjectGuid::Create<HighGuid::Player>(fields[2].Get<uint32>());
             ObjectGuid senderGUID       = ObjectGuid::Create<HighGuid::Player>(fields[3].Get<uint32>());
             CalendarInviteStatus status = CalendarInviteStatus(fields[4].Get<uint8>());
-            uint32 statusTime           = fields[5].Get<uint32>();
+            time_t statusTime           = fields[5].Get<uint32>();
             CalendarModerationRank rank = CalendarModerationRank(fields[6].Get<uint8>());
             std::string text            = fields[7].Get<std::string>();
 
-            CalendarInvite* invite = new CalendarInvite(inviteId, eventId, invitee, senderGUID, time_t(statusTime), status, rank, text);
+            if (statusTime == LEGACY_UNSET_STATUS_TIME)
+                statusTime = 0;
+
+            CalendarInvite* invite = new CalendarInvite(inviteId, eventId, invitee, senderGUID, statusTime, status,
+                rank, text);
             _invites[eventId].push_back(invite);
 
             _maxInviteId = std::max(_maxInviteId, inviteId);
@@ -678,7 +696,7 @@ void CalendarMgr::SendCalendarEventInvite(CalendarInvite const& invite)
         data << uint8(invite.GetStatus());
         data << uint8(isSignup);
         if (isSignup)
-            data.AppendPackedTime(statusTime);
+            AppendResponseTime(data, statusTime);
 
         data << uint8(clearPending);
         return data;
@@ -741,7 +759,7 @@ void CalendarMgr::SendCalendarEventStatus(CalendarEvent const& calendarEvent, Ca
     data << uint32(calendarEvent.GetFlags());
     data << uint8(invite.GetStatus());
     data << uint8(invite.GetRank());
-    data.AppendPackedTime(invite.GetStatusTime());
+    AppendResponseTime(data, invite.GetStatusTime());
 
     SendPacketToAllEventRelatives(data, calendarEvent);
 }
@@ -894,7 +912,7 @@ void CalendarMgr::SendCalendarEvent(ObjectGuid guid, CalendarEvent const& calend
         data << uint8(calendarInvite->GetRank());
         data << uint8(IsEventGuildMember(calendarEvent, inviteeGuildId));
         data << uint64(calendarInvite->GetInviteId());
-        data.AppendPackedTime(calendarInvite->GetStatusTime());
+        AppendResponseTime(data, calendarInvite->GetStatusTime());
         data << calendarInvite->GetText();
     }
 

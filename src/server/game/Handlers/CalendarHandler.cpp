@@ -27,7 +27,7 @@ SMSG_CALENDAR_EVENT_INVITE_STATUS_ALERT [ uint64(eventId), uint32(eventTime), ui
 
 Find out what to do with all "not used yet" opcodes
 Correct errors sending (event/invite not found, invites exceeded, event already passed, permissions etc.)
-Fix locked events to be displayed properly and response time shouldn't be shown for people that haven't respond yet
+Fix locked events to be displayed properly
 Copied events should probably have a new owner
 
 */
@@ -334,8 +334,7 @@ void WorldSession::HandleCalendarAddEvent(WorldPacket& recvData)
 
     if (calendarEvent->IsGuildAnnouncement())
     {
-        // 946684800 is 01/01/2000 00:00:00 - default response time
-        CalendarInvite invite(0, calendarEvent->GetEventId(), ObjectGuid::Empty, guid, 946684800,
+        CalendarInvite invite(0, calendarEvent->GetEventId(), ObjectGuid::Empty, guid, 0,
             CALENDAR_STATUS_NOT_SIGNED_UP, CALENDAR_RANK_PLAYER, "");
         sCalendarMgr->SendCalendarEventInviteAlert(*calendarEvent, invite);
     }
@@ -372,8 +371,8 @@ void WorldSession::HandleCalendarAddEvent(WorldPacket& recvData)
 
         for (uint32 i = 0; i < inviteCount && i < CALENDAR_MAX_INVITES; ++i)
         {
-            // 946684800 is 01/01/2000 00:00:00 - default response time
-            CalendarInvite* invite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), calendarEvent->GetEventId(), invitee[i], guid, 946684800, CalendarInviteStatus(status[i]), CalendarModerationRank(rank[i]), "");
+            CalendarInvite* invite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), calendarEvent->GetEventId(),
+                invitee[i], guid, 0, CalendarInviteStatus(status[i]), CalendarModerationRank(rank[i]), "");
             sCalendarMgr->AddInvite(calendarEvent, invite, trans);
         }
 
@@ -563,8 +562,7 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         if (newEvent->IsGuildAnnouncement())
         {
-            // 946684800 is 01/01/2000 00:00:00 - default response time
-            CalendarInvite invite(0, newEvent->GetEventId(), ObjectGuid::Empty, guid, 946684800,
+            CalendarInvite invite(0, newEvent->GetEventId(), ObjectGuid::Empty, guid, 0,
                 CALENDAR_STATUS_NOT_SIGNED_UP, CALENDAR_RANK_PLAYER, "");
             sCalendarMgr->SendCalendarEventInviteAlert(*newEvent, invite);
         }
@@ -598,9 +596,8 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
             }
 
             if (!ownerInvite)
-                // 946684800 is 01/01/2000 00:00:00 - default response time
                 ownerInvite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), newEvent->GetEventId(), guid, guid,
-                    946684800, CALENDAR_STATUS_CONFIRMED, CALENDAR_RANK_OWNER, "");
+                    0, CALENDAR_STATUS_CONFIRMED, CALENDAR_RANK_OWNER, "");
 
             // Added last so guild members' copied invites are already stored before the guild alert goes out
             sCalendarMgr->AddInvite(newEvent, ownerInvite, trans);
@@ -724,8 +721,8 @@ void WorldSession::HandleCalendarEventInvite(WorldPacket& recvData)
             return;
         }
 
-        // 946684800 is 01/01/2000 00:00:00 - default response time
-        CalendarInvite* invite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), eventId, inviteeGuid, playerGuid, 946684800, CALENDAR_STATUS_INVITED, CALENDAR_RANK_PLAYER, "");
+        CalendarInvite* invite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), eventId, inviteeGuid, playerGuid,
+            0, CALENDAR_STATUS_INVITED, CALENDAR_RANK_PLAYER, "");
         sCalendarMgr->AddInvite(calendarEvent, invite);
     }
     else
@@ -736,8 +733,7 @@ void WorldSession::HandleCalendarEventInvite(WorldPacket& recvData)
             return;
         }
 
-        // 946684800 is 01/01/2000 00:00:00 - default response time
-        CalendarInvite invite(inviteId, 0, inviteeGuid, playerGuid, 946684800, CALENDAR_STATUS_INVITED,
+        CalendarInvite invite(inviteId, 0, inviteeGuid, playerGuid, 0, CALENDAR_STATUS_INVITED,
             CALENDAR_RANK_PLAYER, "");
         sCalendarMgr->SendCalendarEventInvite(invite);
     }
