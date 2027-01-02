@@ -1660,14 +1660,14 @@ void Guild::HandleRemoveMember(WorldSession* session, std::string_view name)
                 SendCommandResult(session, GUILD_COMMAND_REMOVE, ERR_GUILD_RANK_TOO_HIGH_S, name);
             else
             {
-                // Copy values since everything will be deleted in DeleteMember().
+                // Copy guid since member is deleted in DeleteMember().
                 ObjectGuid guid = member->GetGUID();
-                std::string memberName = member->GetName();
 
+                // Broadcast before DeleteMember so the kicked member also receives the event.
+                _BroadcastEvent(GE_REMOVED, ObjectGuid::Empty, member->GetName(), player->GetName());
                 // After call to DeleteMember pointer to member becomes invalid
                 DeleteMember(guid, false, true);
                 _LogEvent(GUILD_EVENT_LOG_UNINVITE_PLAYER, player->GetGUID(), guid);
-                _BroadcastEvent(GE_REMOVED, ObjectGuid::Empty, memberName, player->GetName());
             }
         }
     }
