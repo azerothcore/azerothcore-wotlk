@@ -1036,10 +1036,11 @@ void WorldSession::HandleAutoStoreBagItemOpcode(WorldPackets::Item::AutoStoreBag
         return;
     }
 
-    // the bag has no space and the item would go back to its own slot
+    // no-op: the item would go back to its own slot
     if (dest.size() == 1 && dest[0].pos == src)
     {
-        _player->SendEquipError(EQUIP_ERR_BAG_FULL, pItem, nullptr);
+        bool const sameBag = packet.DestinationBag == packet.SourceBag || packet.DestinationBag == NULL_BAG;
+        _player->SendEquipError(sameBag ? EQUIP_ERR_NO_OUTPUT : EQUIP_ERR_BAG_FULL, pItem, nullptr);
         return;
     }
 

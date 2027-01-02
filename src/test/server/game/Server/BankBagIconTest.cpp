@@ -42,6 +42,7 @@ namespace
 constexpr uint32 TEST_CLOTH_ENTRY  = 904701;
 constexpr uint32 TEST_FILLER_ENTRY = 904702;
 constexpr uint32 TEST_BAG_ENTRY    = 904703;
+constexpr uint32 TEST_KEY_ENTRY    = 904704;
 constexpr uint32 TEST_BANKER_ENTRY = 904710;
 
 constexpr uint8 BANK_BAG_1 = BANK_SLOT_BAG_START;
@@ -122,15 +123,18 @@ protected:
             INVTYPE_NON_EQUIP, 20);
         _fillerTemplate = MakeTemplate(TEST_FILLER_ENTRY, ITEM_CLASS_MISC, ITEM_SUBCLASS_JUNK, INVTYPE_NON_EQUIP, 1);
         _bagTemplate = MakeTemplate(TEST_BAG_ENTRY, ITEM_CLASS_CONTAINER, ITEM_SUBCLASS_CONTAINER, INVTYPE_BAG, 1, 4);
+        _keyTemplate = MakeTemplate(TEST_KEY_ENTRY, ITEM_CLASS_KEY, ITEM_SUBCLASS_KEY, INVTYPE_NON_EQUIP, 1);
+        _keyTemplate.BagFamily = BAG_FAMILY_MASK_KEYS;
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         _oldTemplateSize = templates->size();
-        if (templates->size() <= TEST_BAG_ENTRY)
-            templates->resize(TEST_BAG_ENTRY + 1);
+        if (templates->size() <= TEST_KEY_ENTRY)
+            templates->resize(TEST_KEY_ENTRY + 1);
 
         (*templates)[TEST_CLOTH_ENTRY] = &_clothTemplate;
         (*templates)[TEST_FILLER_ENTRY] = &_fillerTemplate;
         (*templates)[TEST_BAG_ENTRY] = &_bagTemplate;
+        (*templates)[TEST_KEY_ENTRY] = &_keyTemplate;
 
         Tester = CreateTestPlayer(9871, "BagIconTester");
         Tester->SetName("BagIconTester");
@@ -162,7 +166,7 @@ protected:
         ObjectAccessor::RemoveObject<Player>(Tester);
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
-        for (uint32 entry = TEST_CLOTH_ENTRY; entry <= TEST_BAG_ENTRY; ++entry)
+        for (uint32 entry = TEST_CLOTH_ENTRY; entry <= TEST_KEY_ENTRY; ++entry)
             (*templates)[entry] = nullptr;
 
         templates->resize(_oldTemplateSize);
@@ -236,6 +240,7 @@ private:
     ItemTemplate _clothTemplate{};
     ItemTemplate _fillerTemplate{};
     ItemTemplate _bagTemplate{};
+    ItemTemplate _keyTemplate{};
     std::size_t _oldTemplateSize = 0;
 };
 }
@@ -306,4 +311,82 @@ TEST_F(BankBagIconTest, AutoStoreIntoFullInventoryBagReportsBagFull)
     EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START), cloth);
     ASSERT_EQ(BankBagIconPacketCapture::EquipErrors.size(), 1u);
     EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Code, uint8(EQUIP_ERR_BAG_FULL));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BankBagIconTest, AutoStoreIntoSameBagUnlocksSilently)
+{
+    constexpr uint8 inventoryBag = INVENTORY_SLOT_BAG_START;
+    ASSERT_NE(Tester->EquipNewItem(Pos(INVENTORY_SLOT_BAG_0, inventoryBag), TEST_BAG_ENTRY, true), nullptr);
+    Item* bagCloth = StoreInSlot(inventoryBag, 0, TEST_CLOTH_ENTRY, 10);
+    ASSERT_NE(bagCloth, nullptr);
+
+    // Same inventory bag with other free slots: unlock silently instead of reporting bag full.
+    BankBagIconPacketCapture::Clear();
+    SendAutoStoreBag(inventoryBag, 0, inventoryBag);
+
+    EXPECT_EQ(Tester->GetItemByPos(inventoryBag, 0), bagCloth);
+    ASSERT_EQ(BankBagIconPacketCapture::EquipErrors.size(), 1u);
+    EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Code, uint8(EQUIP_ERR_NO_OUTPUT));
+    EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Item1, bagCloth->GetGUID());
+
+    // Same inventory bag when full: still unlock silently.
+    for (uint8 slot = 1; slot < 4; ++slot)
+        ASSERT_NE(StoreInSlot(inventoryBag, slot, TEST_FILLER_ENTRY, 1), nullptr);
+
+    BankBagIconPacketCapture::Clear();
+    SendAutoStoreBag(inventoryBag, 0, inventoryBag);
+
+    EXPECT_EQ(Tester->GetItemByPos(inventoryBag, 0), bagCloth);
+    ASSERT_EQ(BankBagIconPacketCapture::EquipErrors.size(), 1u);
+    EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Code, uint8(EQUIP_ERR_NO_OUTPUT));
+    EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Item1, bagCloth->GetGUID());
+
+    // Same bank bag with free slots and when full: unlock silently.
+    ASSERT_NE(EquipBankBag(BANK_BAG_1), nullptr);
+    Item* bankCloth = StoreInBankSlot(BANK_BAG_1, 0, TEST_CLOTH_ENTRY, 10);
+    ASSERT_NE(bankCloth, nullptr);
+    OpenBank();
+
+    BankBagIconPacketCapture::Clear();
+    SendAutoStoreBag(BANK_BAG_1, 0, BANK_BAG_1);
+
+    EXPECT_EQ(Tester->GetItemByPos(BANK_BAG_1, 0), bankCloth);
+    ASSERT_EQ(BankBagIconPacketCapture::EquipErrors.size(), 1u);
+    EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Code, uint8(EQUIP_ERR_NO_OUTPUT));
+    EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Item1, bankCloth->GetGUID());
+
+    for (uint8 slot = 1; slot < 4; ++slot)
+        ASSERT_NE(StoreInBankSlot(BANK_BAG_1, slot, TEST_FILLER_ENTRY, 1), nullptr);
+
+    BankBagIconPacketCapture::Clear();
+    SendAutoStoreBag(BANK_BAG_1, 0, BANK_BAG_1);
+
+    EXPECT_EQ(Tester->GetItemByPos(BANK_BAG_1, 0), bankCloth);
+    ASSERT_EQ(BankBagIconPacketCapture::EquipErrors.size(), 1u);
+    EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Code, uint8(EQUIP_ERR_NO_OUTPUT));
+    EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Item1, bankCloth->GetGUID());
+
+    // Same backpack container (backpack item and keyring key): unlock silently.
+    Item* bpCloth = StoreInSlot(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, TEST_CLOTH_ENTRY, 10);
+    ASSERT_NE(bpCloth, nullptr);
+
+    BankBagIconPacketCapture::Clear();
+    SendAutoStoreBag(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, INVENTORY_SLOT_BAG_0);
+
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START), bpCloth);
+    ASSERT_EQ(BankBagIconPacketCapture::EquipErrors.size(), 1u);
+    EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Code, uint8(EQUIP_ERR_NO_OUTPUT));
+    EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Item1, bpCloth->GetGUID());
+
+    Item* key = StoreInSlot(INVENTORY_SLOT_BAG_0, KEYRING_SLOT_START, TEST_KEY_ENTRY, 1);
+    ASSERT_NE(key, nullptr);
+
+    BankBagIconPacketCapture::Clear();
+    SendAutoStoreBag(INVENTORY_SLOT_BAG_0, KEYRING_SLOT_START, INVENTORY_SLOT_BAG_0);
+
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, KEYRING_SLOT_START), key);
+    ASSERT_EQ(BankBagIconPacketCapture::EquipErrors.size(), 1u);
+    EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Code, uint8(EQUIP_ERR_NO_OUTPUT));
+    EXPECT_EQ(BankBagIconPacketCapture::EquipErrors[0].Item1, key->GetGUID());
 }
