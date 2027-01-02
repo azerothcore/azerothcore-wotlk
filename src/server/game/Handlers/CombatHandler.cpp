@@ -33,6 +33,15 @@ void WorldSession::HandleAttackSwingOpcode(WorldPacket& recvData)
 
     LOG_DEBUG("network", "WORLD: Recvd CMSG_ATTACKSWING: {}", guid.ToString());
 
+    if (_player->IsCharmed())
+    {
+        // Reset client attack state only when the charmer has no active attack
+        if (!_player->GetVictim())
+            _player->SendMeleeAttackStop(nullptr);
+
+        return;
+    }
+
     Unit* pEnemy = ObjectAccessor::GetUnit(*_player, guid);
 
     if (!pEnemy)
@@ -83,6 +92,9 @@ void WorldSession::HandleAttackSwingOpcode(WorldPacket& recvData)
 
 void WorldSession::HandleAttackStopOpcode(WorldPacket& /*recvData*/)
 {
+    if (_player->IsCharmed())
+        return;
+
     GetPlayer()->AttackStop();
 }
 
