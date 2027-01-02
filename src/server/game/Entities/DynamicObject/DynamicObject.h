@@ -21,6 +21,7 @@
 #include "Object.h"
 
 class Unit;
+class Player;
 class Aura;
 class SpellInfo;
 
@@ -63,6 +64,7 @@ public:
     [[nodiscard]] bool IsViewpoint() const { return _isViewpoint; }
 
     ObjectGuid const& GetOldFarsightGUID() const { return _oldFarsightGUID; }
+    [[nodiscard]] Unit* GetRestorableOldFarsight(Player const* caster) const;
 
     bool IsUpdateNeeded() override;
 
@@ -72,7 +74,6 @@ protected:
     Unit* _caster;
     int32 _duration; // for non-aura dynobjects
     bool _isViewpoint;
-    uint32 _updateViewerVisibilityTimer;
     ObjectGuid _oldFarsightGUID;
 };
 #endif

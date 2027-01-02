@@ -15,15 +15,22 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "DynamicObject.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptMgr.h"
+#include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "Transport.h"
+#include "Unit.h"
+#include "UpdateFields.h"
+#include "WorldSession.h"
 
 DynamicObject::DynamicObject() : WorldObject(), MovableMapObject(),
-    _aura(nullptr), _removedAura(nullptr), _caster(nullptr), _duration(0), _isViewpoint(false), _updateViewerVisibilityTimer(0)
+    _aura(nullptr), _removedAura(nullptr), _caster(nullptr), _duration(0), _isViewpoint(false)
 {
     m_objectType |= TYPEMASK_DYNAMICOBJECT;
     m_objectTypeId = TYPEID_DYNAMICOBJECT;
@@ -159,22 +166,7 @@ void DynamicObject::Update(uint32 p_time)
     if (expired)
         Remove();
     else
-    {
-        if (_updateViewerVisibilityTimer)
-        {
-            if (_updateViewerVisibilityTimer <= p_time)
-            {
-                _updateViewerVisibilityTimer = 0;
-
-                if (Player* playerCaster = _caster->ToPlayer())
-                    playerCaster->UpdateVisibilityForPlayer();
-            }
-            else
-                _updateViewerVisibilityTimer -= p_time;
-        }
-
         sScriptMgr->OnDynamicObjectUpdate(this, p_time);
-    }
 }
 
 void DynamicObject::Remove()
@@ -231,29 +223,58 @@ void DynamicObject::SetCasterViewpoint(bool updateViewerVisibility)
         {
             _oldFarsightGUID = caster->GetGuidValue(PLAYER_FARSIGHT);
             caster->SetViewpoint(farsightObject, false);
+            updateViewerVisibility = true;
         }
 
         caster->SetViewpoint(this, true);
         _isViewpoint = true;
-    }
 
-    _updateViewerVisibilityTimer = updateViewerVisibility ? 100 : 0;
+        if (updateViewerVisibility && IsInWorld() && caster->IsInWorld() && !caster->IsDuringRemoveFromWorld() &&
+            !caster->GetSession()->PlayerLogout())
+            caster->UpdateObjectVisibility(true);
+    }
+}
+
+Unit* DynamicObject::GetRestorableOldFarsight(Player const* caster) const
+{
+    if (!caster || !_oldFarsightGUID || !caster->IsInWorld())
+        return nullptr;
+
+    Unit* farsightObject = ObjectAccessor::GetUnit(*caster, _oldFarsightGUID);
+    if (!farsightObject || !farsightObject->IsInWorld() || farsightObject->IsDuringRemoveFromWorld() ||
+        !farsightObject->IsAlive() || !farsightObject->HasAuraTypeWithCaster(SPELL_AURA_BIND_SIGHT, caster->GetGUID()))
+        return nullptr;
+
+    return farsightObject;
 }
 
 void DynamicObject::RemoveCasterViewpoint()
 {
-    if (Player* caster = _caster->ToPlayer())
-    {
-        caster->SetViewpoint(this, false);
-        _isViewpoint = false;
+    _isViewpoint = false;
 
-        // Restore prev farsight viewpoint
-        if (Unit* farsightObject = ObjectAccessor::GetUnit(*caster, _oldFarsightGUID))
-        {
-            caster->SetViewpoint(farsightObject, true);
-        }
+    Player* caster = _caster ? _caster->ToPlayer() : nullptr;
+    if (!caster || caster->GetGuidValue(PLAYER_FARSIGHT) != GetGUID())
+    {
         _oldFarsightGUID.Clear();
+        return;
     }
+
+    caster->SetViewpoint(this, false);
+
+    if (!caster->IsInWorld() || caster->IsDuringRemoveFromWorld() || caster->GetSession()->PlayerLogout())
+    {
+        _oldFarsightGUID.Clear();
+        return;
+    }
+
+    // Restore prev farsight viewpoint
+    Unit* farsightObject = GetRestorableOldFarsight(caster);
+    _oldFarsightGUID.Clear();
+
+    if (farsightObject)
+        caster->SetViewpoint(farsightObject, true);
+
+    caster->UpdateObjectVisibility(true);
 }
 
 uint32 DynamicObject::GetFaction() const
