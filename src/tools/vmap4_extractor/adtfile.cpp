@@ -18,6 +18,7 @@
 #include "adtfile.h"
 #include "vmapexport.h"
 #include <cstdio>
+#include <string>
 
 #ifdef WIN32
 #define snprintf _snprintf
@@ -121,14 +122,9 @@ bool ADTFile::init(uint32 map_num, uint32 tileX, uint32 tileY)
                 char* p = buf;
                 while (p < buf + size)
                 {
-                    fixnamen(p, strlen(p));
-                    char* s = GetPlainName(p);
-                    fixname2(s, strlen(s));
-
-                    ModelInstanceNames.emplace_back(s);
-
-                    string path(p);
+                    std::string path(p);
                     ExtractSingleModel(path);
+                    ModelInstanceNames.emplace_back(GetPlainName(path.c_str()));
 
                     p = p + strlen(p) + 1;
                 }
