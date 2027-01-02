@@ -16,10 +16,11 @@
  */
 
 #include "CreatureGroups.h"
+#include "GameObject.h"
+#include "GameObjectAI.h"
 #include "InstanceMapScript.h"
 #include "ScriptedCreature.h"
 #include "gundrak.h"
-#include "GameObjectAI.h"
 
 DoorData const doorData[] =
 {
@@ -102,7 +103,7 @@ public:
                     break;
                 case GO_GUNDRAK_BRIDGE:
                     _bridgeGUIDs[5] = gameobject->GetGUID();
-                    gameobject->SetGoState(GO_STATE_READY);
+                    gameobject->SetGoState(_keysInCount == 3 ? GO_STATE_READY : GO_STATE_ACTIVE);
                     break;
                 case GO_ECK_DOORS:
                 case GO_ECK_UNDERWATER_GATE:
@@ -228,10 +229,15 @@ public:
                 for (uint8 i = 0; i < 5; ++i)
                     if (GameObject* go = instance->GetGameObject(_bridgeGUIDs[i]))
                         go->SetGoState(GO_STATE_ACTIVE_ALTERNATIVE);
+
+                // The bridge becomes solid (GO_STATE_READY) when the objects above open.
+                if (GameObject* bridge = instance->GetGameObject(_bridgeGUIDs[5]))
+                    bridge->SetGoState(GO_STATE_READY);
+
+                if (GameObject* collision = instance->GetGameObject(_bridgeGUIDs[4]))
+                    if (collision->AI())
+                        collision->AI()->SetData(0, 1);
             }
-            if (GameObject* collision = instance->GetGameObject(_bridgeGUIDs[4]))
-                if (collision->AI())
-                    collision->AI()->SetData(0, 1);
         }
     };
 };
