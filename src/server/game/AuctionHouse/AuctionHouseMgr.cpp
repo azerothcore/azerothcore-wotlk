@@ -95,24 +95,23 @@ AuctionHouseObject* AuctionHouseMgr::GetAuctionsMapByHouseId(AuctionHouseId auct
 
 uint32 AuctionHouseMgr::GetAuctionDeposit(AuctionHouseEntry const* entry, uint32 time, Item* pItem, uint32 count)
 {
-    uint32 MSV = pItem->GetTemplate()->SellPrice;
+    float const rate = sWorld->getFloatConfig(RATE_AUCTION_DEPOSIT);
+    uint32 const minDeposit = uint32(AH_MINIMUM_DEPOSIT * rate);
+    uint32 const MSV = pItem->GetTemplate()->SellPrice;
 
-    if (MSV <= 0)
-        return AH_MINIMUM_DEPOSIT * sWorld->getFloatConfig(RATE_AUCTION_DEPOSIT);
+    if (!MSV)
+        return minDeposit;
 
-    float multiplier = CalculatePct(float(entry->depositPercent), 3);
-    uint32 timeHr = (((time / 60) / 60) / 12);
-    uint32 deposit = uint32(((multiplier * MSV * count / 3) * timeHr * 3) * sWorld->getFloatConfig(RATE_AUCTION_DEPOSIT));
+    // Truncate the base deposit per 4-hour block before scaling by duration.
+    uint64 const base = (uint64(entry->depositPercent) * MSV * count) / 100;
+    uint32 const deposit = uint32(double(base * (time / (4 * HOUR))) * rate);
 
     LOG_DEBUG("auctionHouse", "MSV:        {}", MSV);
     LOG_DEBUG("auctionHouse", "Items:      {}", count);
-    LOG_DEBUG("auctionHouse", "Multiplier: {}", multiplier);
+    LOG_DEBUG("auctionHouse", "DepositPct: {}", entry->depositPercent);
     LOG_DEBUG("auctionHouse", "Deposit:    {}", deposit);
 
-    if (deposit < AH_MINIMUM_DEPOSIT * sWorld->getFloatConfig(RATE_AUCTION_DEPOSIT))
-        return AH_MINIMUM_DEPOSIT * sWorld->getFloatConfig(RATE_AUCTION_DEPOSIT);
-    else
-        return deposit;
+    return std::max(deposit, minDeposit);
 }
 
 //does not clear ram
