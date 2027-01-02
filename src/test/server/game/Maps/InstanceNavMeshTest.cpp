@@ -36,8 +36,11 @@
 #include "Random.h"
 #include "SharedDefines.h"
 #include "StringFormat.h"
+#include "TestCreature.h"
+#include "TestMap.h"
 #include "World.h"
 #include "WorldConfig.h"
+#include "WorldMock.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <array>
