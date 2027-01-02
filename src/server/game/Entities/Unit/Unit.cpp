@@ -14736,7 +14736,8 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
         return false;
     }
 
-    pet->GetCharmInfo()->SetPetNumber(sObjectMgr->GeneratePetNumber(), true);
+    // The client looks the pet name up by this number and by the one in the GUID: both must be the same
+    pet->GetCharmInfo()->SetPetNumber(pet->GetGUID().GetEntry(), true);
     // this enables pet details window (Shift+P)
     pet->InitPetCreateSpells();
     pet->SetFullHealth();

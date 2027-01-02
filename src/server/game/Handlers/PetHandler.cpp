@@ -704,6 +704,9 @@ void WorldSession::SendPetNameQuery(ObjectGuid petguid, uint32 petnumber)
         else
             name = pet->GetCreatureTemplate()->Name;
     }
+    // A controlled creature that is no pet has no name of its own: same name as in the creature query answer
+    else if (!pet->IsPet())
+        name = pet->GetNameForLocaleIdx(GetSessionDbLocaleIndex());
     else
         name = pet->GetName();
 
