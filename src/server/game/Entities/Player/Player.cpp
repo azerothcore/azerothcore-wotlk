@@ -24,6 +24,7 @@
 #include "ArenaSpectator.h"
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
+#include "AuctionHouseMgr.h"
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
 #include "BattlefieldWG.h"
@@ -4077,6 +4078,8 @@ void Player::DeleteFromDB(ObjectGuid::LowType lowGuid, uint32 accountId, bool up
                     stmt->SetData(0, lowGuid);
                     trans->Append(stmt);
                 }
+
+                sAuctionMgr->RemovePlayerAuctions(playerGuid, trans);
 
                 stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEM_INSTANCE_BY_OWNER);
                 stmt->SetData(0, lowGuid);
