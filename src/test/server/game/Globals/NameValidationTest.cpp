@@ -18,6 +18,7 @@
 #include "DBCStores.h"
 #include "ObjectMgr.h"
 #include "Util.h"
+#include "World.h"
 #include "WorldConfig.h"
 #include "WorldMock.h"
 #include "gtest/gtest.h"

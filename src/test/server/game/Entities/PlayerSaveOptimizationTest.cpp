@@ -18,6 +18,7 @@
 // Game headers before the fixture: its `using namespace testing` makes Field and Optional ambiguous in them
 #include "CharacterDatabase.h"
 #include "DatabaseEnv.h"
+#include "Define.h"
 #include "GameTime.h"
 #include "Mail.h"
 #include "Player.h"
@@ -26,6 +27,7 @@
 #include "PreparedStatement.h"
 #include "SpellHistory.h"
 #include "Transaction.h"
+#include "UpdateFields.h"
 #include "WorldConfig.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
@@ -33,6 +35,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <sstream>
@@ -448,6 +451,8 @@ TEST_F(PlayerSaveOptimizationTest, SaveCharacterFormattingMatchesLegacyOStringSt
     ProbePlayer->SetUInt32Value(PLAYER_EXPLORED_ZONES_1 + 0, 0x00000001u);
     ProbePlayer->SetUInt32Value(PLAYER_EXPLORED_ZONES_1 + 127, 0xFFFFFFFFu);
     ProbePlayer->SetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID, 12345u);
+    ProbePlayer->SetInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID, -23456); // broken weapon, saved as 23456
+    ProbePlayer->SetUInt32Value(PLAYER_VISIBLE_ITEM_16_ENCHANTMENT, 0x80000001u); // packed, saved unchanged
     ProbePlayer->SetUInt32Value(PLAYER__FIELD_KNOWN_TITLES, 0x55AAu);
 
     // Build expected strings using legacy ostringstream logic
@@ -459,8 +464,10 @@ TEST_F(PlayerSaveOptimizationTest, SaveCharacterFormattingMatchesLegacyOStringSt
         expectedExplored << ProbePlayer->GetUInt32Value(PLAYER_EXPLORED_ZONES_1 + i) << ' ';
 
     std::ostringstream expectedEquip;
-    for (uint32 i = 0; i < EQUIPMENT_SLOT_END * 2; ++i)
-        expectedEquip << ProbePlayer->GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + i) << ' ';
+    for (uint32 i = 0; i < EQUIPMENT_SLOT_END; ++i)
+        expectedEquip << std::abs(ProbePlayer->GetInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + i * 2)) << ' '
+                      << ProbePlayer->GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENCHANTMENT + i * 2) << ' ';
+
     for (uint32 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
         expectedEquip << "0 0 ";
 

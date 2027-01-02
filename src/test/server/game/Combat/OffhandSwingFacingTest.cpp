@@ -15,12 +15,13 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "IntegrationTestFixture.h"
+#include "DBCStores.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "MovementGenerator.h"
 #include "ObjectMgr.h"
 #include "Vehicle.h"
+#include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <memory>
 #include <vector>

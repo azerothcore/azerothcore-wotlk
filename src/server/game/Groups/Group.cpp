@@ -31,6 +31,7 @@
 #include "LFG.h"
 #include "LFGMgr.h"
 #include "Log.h"
+#include "LootStore.h"
 #include "Map.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
@@ -38,9 +39,12 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
+#include "Random.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "TC9Sidecar.h"
+#include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "Util.h"
 #include "World.h"
@@ -214,6 +218,19 @@ static bool ShouldMailRollWonItem(Group const* group, Roll const* roll, Inventor
     return (mask & MAIL_ITEM_ON_FULL_INVENTORY_FLAG_RAID) && roll->lootedInRaid;
 }
 
+// Ties for the highest roll are settled by a hidden roll: the nth tied player takes the lead with a 1 in n chance,
+// which gives every tied player the same odds.
+static bool TakesRollLead(uint8 rollNumber, uint8 highestRoll, uint32& tiedPlayers)
+{
+    if (rollNumber > highestRoll)
+    {
+        tiedPlayers = 1;
+        return true;
+    }
+
+    return rollNumber == highestRoll && urand(1, ++tiedPlayers) == 1;
+}
+
 Group::Group() : m_leaderName(""), m_groupType(GROUPTYPE_NORMAL),
     m_dungeonDifficulty(DUNGEON_DIFFICULTY_NORMAL), m_raidDifficulty(RAID_DIFFICULTY_10MAN_NORMAL),
     m_bfGroup(nullptr), m_bgGroup(nullptr), m_lootMethod(FREE_FOR_ALL), m_lootThreshold(ITEM_QUALITY_UNCOMMON),
@@ -341,7 +358,6 @@ bool Group::Create(Player* leader)
     m_guid = ObjectGuid::Create<HighGuid::Group>(lowguid);
     m_leaderGuid = leaderGuid;
     m_leaderName = leader->GetName();
-    leader->SetPlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
 
     if (isBGGroup() || isBFGroup())
         m_groupType = GROUPTYPE_BGRAID;
@@ -923,18 +939,61 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
         }
 
         // Pick new leader if necessary
-        bool validLeader = true;
         if (m_leaderGuid == guid)
         {
-            validLeader = false;
+            bool leaderChanged = false;
             for (member_witerator itr = m_memberSlots.begin(); itr != m_memberSlots.end(); ++itr)
             {
                 if (ObjectAccessor::FindConnectedPlayer(itr->guid))
                 {
                     ChangeLeader(itr->guid);
-                    validLeader = true;
+                    leaderChanged = true;
                     break;
                 }
+            }
+
+            // When nobody is online, keep leadership on a remaining member so the saved group stays valid
+            if (!leaderChanged && !isLFGGroup() && !isBGGroup() && !isBFGroup() &&
+                !sToCloud9Sidecar->ClusterModeEnabled() && m_memberSlots.size() >= 2u)
+            {
+                member_witerator newLeaderSlot = m_memberSlots.begin();
+                ObjectGuid const oldLeaderGuid = m_leaderGuid;
+
+                CharacterDatabasePreparedStatement* stmt =
+                    CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_LEADER);
+                stmt->SetData(0, newLeaderSlot->guid.GetCounter());
+                stmt->SetData(1, GetGUID().GetCounter());
+
+                if (newLeaderSlot->flags & MEMBER_FLAG_ASSISTANT)
+                {
+                    ToggleGroupMemberFlag(newLeaderSlot, MEMBER_FLAG_ASSISTANT, false);
+
+                    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+                    trans->Append(stmt);
+
+                    CharacterDatabasePreparedStatement* flagStmt =
+                        CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_MEMBER_FLAG);
+                    flagStmt->SetData(0, newLeaderSlot->flags);
+                    flagStmt->SetData(1, newLeaderSlot->guid.GetCounter());
+                    trans->Append(flagStmt);
+
+                    CharacterDatabase.CommitTransaction(trans);
+                }
+                else
+                    CharacterDatabase.Execute(stmt);
+
+                sInstanceSaveMgr->PlayerCreateBoundInstancesMaps(newLeaderSlot->guid);
+                sInstanceSaveMgr->CopyBinds(oldLeaderGuid, newLeaderSlot->guid);
+
+                if (player)
+                    player->RemovePlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
+
+                m_leaderGuid = newLeaderSlot->guid;
+                m_leaderName = newLeaderSlot->name;
+
+                StartLeaderOfflineTimer();
+
+                sScriptMgr->OnGroupChangeLeader(this, m_leaderGuid, oldLeaderGuid);
             }
         }
 
@@ -945,13 +1004,6 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
         sScriptMgr->OnGroupRemoveMember(this, guid, method, kicker, reason);
 
         SendUpdate();
-
-        if (!validLeader)
-        {
-            // pussywizard: temp do nothing, something causes crashes in MakeNewGroup
-            //Disband();
-            //return false;
-        }
 
         if (isLFGGroup() && GetMembersCount() == 1)
         {
@@ -965,7 +1017,8 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
             }
         }
 
-        if (m_memberMgr.getSize() < ((isLFGGroup() || isBGGroup() || isBFGroup()) ? 1u : 2u))
+        // Count offline members too for normal parties and raids; keep online-only check for LFG, BG and BF groups
+        if ((isLFGGroup() || isBGGroup() || isBFGroup()) ? (m_memberMgr.getSize() < 1u) : (GetMembersCount() < 2u))
         {
             Disband();
             return false;
@@ -1011,14 +1064,15 @@ void Group::ChangeLeader(ObjectGuid newLeaderGuid)
         sInstanceSaveMgr->CopyBinds(m_leaderGuid, newLeaderGuid, newLeader);
     }
 
-    if (Player* oldLeader = ObjectAccessor::FindConnectedPlayer(m_leaderGuid))
-        oldLeader->RemovePlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
-
-    newLeader->SetPlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
     StopLeaderOfflineTimer();
     ObjectGuid const oldLeaderGuid = m_leaderGuid;
     m_leaderGuid = newLeader->GetGUID();
     m_leaderName = newLeader->GetName();
+
+    if (Player* oldLeader = ObjectAccessor::FindConnectedPlayer(oldLeaderGuid))
+        oldLeader->UpdateGroupLeaderFlag();
+
+    newLeader->UpdateGroupLeaderFlag();
     ToggleGroupMemberFlag(slot, MEMBER_FLAG_ASSISTANT, false);
 
     WorldPacket data(SMSG_GROUP_SET_LEADER, m_leaderName.size() + 1);
@@ -1402,7 +1456,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
                 r->totalPlayersRolling++;
 
                 RollVote vote = NOT_EMITED_YET;
-                if (!CanRollOnItem(*i, member, loot, itemSlot))
+                if (member->GetPassOnGroupLoot() || !CanRollOnItem(*i, member, loot, itemSlot))
                 {
                     vote = PASS;
                     ++r->totalPass;
@@ -1710,20 +1764,37 @@ void Group::RemovePlayerFromRolls(ObjectGuid guid)
             continue;
         }
 
-        if (itr2->second == GREED || itr2->second == DISENCHANT)
-            --roll->totalGreed;
-        else if (itr2->second == NEED)
-            --roll->totalNeed;
-        else if (itr2->second == PASS)
-            --roll->totalPass;
-
-        if (itr2->second != NOT_VALID)
-            --roll->totalPlayersRolling;
-
-        roll->playerVote.erase(itr2);
-
         Loot* loot = roll->getLoot();
         bool const hasItems = loot && (!loot->items.empty() || !loot->quest_items.empty());
+
+        // Keep the leaver in the roll as passed so the end of the roll still reaches them
+        switch (itr2->second)
+        {
+            case NOT_EMITED_YET:
+                itr2->second = PASS;
+                ++roll->totalPass;
+                if (hasItems)
+                    SendLootRoll(roll->lootedGUID, guid, 128, ROLL_PASS, *roll);
+
+                break;
+            case NEED:
+                --roll->totalNeed;
+                itr2->second = PASS;
+                ++roll->totalPass;
+                break;
+            case GREED:
+            case DISENCHANT:
+                --roll->totalGreed;
+                itr2->second = PASS;
+                ++roll->totalPass;
+                break;
+            case PASS:
+                break;
+            case NOT_VALID:
+                ++it;
+                continue;
+        }
+
         if (!loot || (hasItems && roll->totalPass + roll->totalNeed + roll->totalGreed >= roll->totalPlayersRolling))
         {
             CountTheRoll(it);
@@ -1750,6 +1821,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
         if (!roll->playerVote.empty())
         {
             uint8 maxresul = 0;
+            uint32 tiedPlayers = 0;
             ObjectGuid maxguid; // pussywizard: start with 0 >_>
             Player* player = nullptr;
 
@@ -1767,7 +1839,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
 
                 uint8 randomN = urand(1, 100);
                 SendLootRoll(roll->lootedGUID, itr->first, randomN, ROLL_NEED, *roll);
-                if (maxresul < randomN)
+                if (TakesRollLead(randomN, maxresul, tiedPlayers))
                 {
                     maxguid  = itr->first;
                     maxresul = randomN;
@@ -1794,7 +1866,10 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         AllowedLooterSet looters = item->GetAllowedLooters();
                         Item* _item = player->StoreNewItem(dest, roll->itemid, true, item->randomPropertyId, looters);
                         if (_item)
+                        {
+                            player->SendNewItem(_item, item->count, false, false, true);
                             sScriptMgr->OnPlayerGroupRollRewardItem(player, _item, item->count, NEED, roll);
+                        }
                         player->UpdateLootAchievements(item, roll->getLoot());
                     }
                     else
@@ -1825,6 +1900,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
         if (!roll->playerVote.empty())
         {
             uint8 maxresul = 0;
+            uint32 tiedPlayers = 0;
             ObjectGuid maxguid; // pussywizard: start with 0
             Player* player = nullptr;
             RollVote rollvote = NOT_VALID;
@@ -1844,7 +1920,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
 
                 uint8 randomN = urand(1, 100);
                 SendLootRoll(roll->lootedGUID, itr->first, randomN, itr->second, *roll);
-                if (maxresul < randomN)
+                if (TakesRollLead(randomN, maxresul, tiedPlayers))
                 {
                     maxguid  = itr->first;
                     maxresul = randomN;
@@ -1875,7 +1951,10 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                             AllowedLooterSet looters = item->GetAllowedLooters();
                             Item* _item = player->StoreNewItem(dest, roll->itemid, true, item->randomPropertyId, looters);
                             if (_item)
+                            {
+                                player->SendNewItem(_item, item->count, false, false, true);
                                 sScriptMgr->OnPlayerGroupRollRewardItem(player, _item, item->count, GREED, roll);
+                            }
                             player->UpdateLootAchievements(item, roll->getLoot());
                         }
                         else
@@ -1904,22 +1983,28 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(roll->itemid);
                         player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CAST_SPELL, 13262); // Disenchant
 
-                        ItemPosCountVec dest;
-                        InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, roll->itemid, item->count);
+                        Loot loot;
+                        loot.FillLoot(pProto->DisenchantID, LootTemplates_Disenchant, player, true);
 
-                        if (msg == EQUIP_ERR_OK)
+                        uint32 maxSlot = loot.GetMaxSlotInLootFor(player);
+                        for (uint32 i = 0; i < maxSlot; ++i)
                         {
-                            player->AutoStoreLoot(pProto->DisenchantID, LootTemplates_Disenchant, true);
-                        }
-                        else
-                        {
-                            Loot loot;
-                            loot.FillLoot(pProto->DisenchantID, LootTemplates_Disenchant, player, true);
+                            LootItem* lootItem = loot.LootItemInSlot(i, player);
+                            if (!lootItem)
+                                continue;
 
-                            uint32 max_slot = loot.GetMaxSlotInLootFor(player);
-                            for(uint32 i = 0; i < max_slot; i++)
+                            // Check space per material so enchanting bags and partial stacks work
+                            ItemPosCountVec dest;
+                            InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest,
+                                lootItem->itemid, lootItem->count);
+                            if (msg == EQUIP_ERR_OK)
                             {
-                                LootItem* lootItem = loot.LootItemInSlot(i, player);
+                                Item* pItem = player->StoreNewItem(dest, lootItem->itemid, true,
+                                    lootItem->randomPropertyId);
+                                player->SendNewItem(pItem, lootItem->count, false, false, true);
+                            }
+                            else
+                            {
                                 player->SendEquipError(msg, nullptr, nullptr, lootItem->itemid);
                                 player->SendItemRetrievalMail(lootItem->itemid, lootItem->count);
                             }
@@ -2279,7 +2364,7 @@ void Group::BroadcastReadyCheck(WorldPacket const* packet)
     for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
     {
         Player* player = itr->GetSource();
-        if (player)
+        if (player && player->GetGroup() == this)
             if (IsLeader(player->GetGUID()) || IsAssistant(player->GetGUID()))
                 player->SendDirectMessage(packet);
     }
@@ -2703,7 +2788,7 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
     {
         for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
             if (Player* member = itr->GetSource())
-                member->CancelSummonTo(save->GetMapId(), save->GetInstanceId());
+                member->GetMovementMgr().CancelSummonTo(save->GetMapId(), save->GetInstanceId());
     };
 
     switch (method)

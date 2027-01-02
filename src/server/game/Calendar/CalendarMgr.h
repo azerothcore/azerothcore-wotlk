@@ -19,10 +19,16 @@
 #define ACORE_CALENDARMGR_H
 
 #include "Common.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "ObjectGuid.h"
 #include "WorldPacket.h"
+#include <ctime>
+#include <deque>
+#include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 class Player;
 
@@ -344,6 +350,7 @@ public:
     void SendCalendarEventInviteRemoveAlert(ObjectGuid guid, CalendarEvent const& calendarEvent, CalendarInviteStatus status);
     void SendCalendarEventUpdateAlert(CalendarEvent const& calendarEvent, time_t oldEventTime);
     void SendCalendarEventStatus(CalendarEvent const& calendarEvent, CalendarInvite const& invite);
+    void SendCalendarEventInviteStatusAlert(CalendarEvent const& calendarEvent, CalendarInvite const& invite);
     void SendCalendarEventRemovedAlert(CalendarEvent const& calendarEvent);
     void SendCalendarEventModeratorStatusAlert(CalendarEvent const& calendarEvent, CalendarInvite const& invite);
     void SendCalendarClearPendingAction(ObjectGuid guid);

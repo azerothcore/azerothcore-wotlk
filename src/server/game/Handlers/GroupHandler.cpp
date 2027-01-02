@@ -54,6 +54,18 @@ class Aura;
 
 namespace
 {
+    bool SharesGroupWith(Player* a, Player* b)
+    {
+        if (a == b)
+            return true;
+
+        Group const* ag = a->GetGroup();
+        Group const* ao = a->GetOriginalGroup();
+        Group const* bg = b->GetGroup();
+        Group const* bo = b->GetOriginalGroup();
+        return (ag && (ag == bg || ag == bo)) || (ao && (ao == bg || ao == bo));
+    }
+
     uint16 BuildPartyMemberStatus(Player* player)
     {
         uint16 playerStatus = MEMBER_STATUS_ONLINE;
@@ -680,29 +692,34 @@ void WorldSession::HandleLootRoll(WorldPacket& recvData)
     if (rollType >= MAX_ROLL_TYPE)
         return;
 
-    Group* group = GetPlayer()->GetGroup();
+    // Pass votes also arrive while changing maps, when the client closes open roll windows
+    Player* player = GetPlayer();
+    if (!player || (!player->IsInWorld() && rollType != ROLL_PASS))
+        return;
+
+    Group* group = player->GetGroup();
     if (!group)
         return;
 
-    if (GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
+    if (player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
     {
         SendPlayTimeWarning(PTF_UNHEALTHY_TIME, 0);
         rollType = ROLL_PASS;
     }
 
-    if (!group->CountRollVote(GetPlayer()->GetGUID(), guid, rollType, itemSlot))
+    if (!group->CountRollVote(player->GetGUID(), guid, rollType, itemSlot))
         return;
 
     switch (rollType)
     {
         case ROLL_NEED:
-            GetPlayer()->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ROLL_NEED, 1);
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ROLL_NEED, 1);
             break;
         case ROLL_GREED:
-            GetPlayer()->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ROLL_GREED, 1);
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ROLL_GREED, 1);
             break;
         case ROLL_DISENCHANT:
-            GetPlayer()->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ROLL_DISENCHANT, 1);
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ROLL_DISENCHANT, 1);
             break;
     }
 }
@@ -920,7 +937,7 @@ void WorldSession::HandleRaidReadyCheckOpcode(WorldPacket& recvData)
         // everything's fine, do it
         WorldPacket data(MSG_RAID_READY_CHECK, 8);
         data << GetPlayer()->GetGUID();
-        group->BroadcastPacket(&data, false, -1);
+        group->BroadcastPacket(&data, true, -1);
 
         group->OfflineReadyCheck();
     }
@@ -1091,7 +1108,7 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
     recvData >> Guid;
 
     Player* player = HashMapHolder<Player>::Find(Guid);
-    if (!player || !player->IsInSameRaidWith(_player))
+    if (!player || !SharesGroupWith(player, _player))
     {
         WorldPacket data(SMSG_PARTY_MEMBER_STATS_FULL, 3 + 4 + 2);
         data << uint8(0);                                   // only for SMSG_PARTY_MEMBER_STATS_FULL, probably arena/bg related

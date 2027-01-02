@@ -139,8 +139,6 @@ foreach(TOOL_NAME ${TOOLS_BUILD_LIST})
         common
         mpq
         zlib
-        Recast
-        g3dlib
         fkYAML)
   endif()
 

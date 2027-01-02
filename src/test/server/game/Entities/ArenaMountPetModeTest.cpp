@@ -17,6 +17,7 @@
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "CharmInfo.h"
+#include "DBCStores.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"

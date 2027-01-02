@@ -19,13 +19,16 @@
 #include "BattlegroundMgr.h"
 #include "ConditionMgr.h"
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "DatabaseEnv.h"
 #include "GameGraveyard.h"
+#include "GossipDef.h"
 #include "NPCPackets.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "SpellInfo.h"
@@ -421,7 +424,7 @@ void WorldSession::SendSpiritResurrect()
 {
     _player->ResurrectPlayer(0.5f, true);
 
-    float durabilityLossOnSpiritResurrect = sWorld->getRate(RATE_DURABILITY_LOSS_ON_SPIRIT_RESURRECT) / 100.0f;
+    float durabilityLossOnSpiritResurrect = sWorld->getFloatConfig(RATE_DURABILITY_LOSS_ON_SPIRIT_RESURRECT) / 100.0f;
     if (durabilityLossOnSpiritResurrect)
         _player->DurabilityLossAll(durabilityLossOnSpiritResurrect, true);
 
@@ -440,7 +443,7 @@ void WorldSession::SendSpiritResurrect()
         GraveyardStruct const* ghostGrave = sGraveyard->GetClosestGraveyard(_player, _player->GetTeamId());
 
         if (corpseGrave != ghostGrave)
-            _player->TeleportTo(corpseGrave->Map, corpseGrave->x, corpseGrave->y, corpseGrave->z, _player->GetOrientation());
+            _player->GetMovementMgr().TeleportTo(corpseGrave->Map, corpseGrave->x, corpseGrave->y, corpseGrave->z, _player->GetOrientation());
         // or update at original position
         //else
         //    _player->UpdateObjectVisibility(); // xinef: not needed, called in ResurrectPlayer

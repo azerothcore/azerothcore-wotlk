@@ -17,6 +17,7 @@
 
 #include "AchievementCriteriaScript.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "GameObjectScript.h"
 #include "ObjectAccessor.h"
 #include "PassiveAI.h"

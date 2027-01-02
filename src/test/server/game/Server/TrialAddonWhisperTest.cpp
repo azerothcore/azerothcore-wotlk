@@ -16,6 +16,7 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "AccountFlags.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"

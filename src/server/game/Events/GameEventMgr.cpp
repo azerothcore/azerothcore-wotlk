@@ -18,6 +18,7 @@
 #include "GameEventMgr.h"
 #include "BattlegroundMgr.h"
 #include "Chat.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
@@ -29,6 +30,7 @@
 #include "Player.h"
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
+#include "SpawnData.h"
 #include "Transport.h"
 #include "UnitAI.h"
 #include "World.h"
@@ -37,6 +39,7 @@
 #include "WorldState.h"
 #include "WorldStatePackets.h"
 #include <chrono>
+#include <cstdlib>
 
 GameEventMgr* GameEventMgr::instance()
 {
@@ -1757,6 +1760,43 @@ bool GameEventMgr::HasGameObjectActiveEventExcept(ObjectGuid::LowType go_guid, u
         }
     }
     return false;
+}
+
+GameEventMgr::SpawnEventMap GameEventMgr::GetSpawnEvents(SpawnObjectType type, std::unordered_set<ObjectGuid::LowType> const& spawnIds) const
+{
+    SpawnEventMap events;
+    GameEventGuidMap const& eventGuids = type == SPAWN_TYPE_CREATURE ? GameEventCreatureGuids : GameEventGameobjectGuids;
+    for (std::size_t i = 0; i < eventGuids.size(); ++i)
+    {
+        int16 const eventId = int16(int32(i) - int32(_gameEvent.size()) + 1);
+        if (!eventId)
+            continue;
+
+        uint32 count = 0;
+        for (ObjectGuid::LowType spawnId : eventGuids[i])
+            if (spawnIds.count(spawnId))
+                ++count;
+
+        if (count)
+            events[eventId] = count;
+    }
+
+    return events;
+}
+
+void GameEventMgr::SendSpawnEvents(ChatHandler* handler, SpawnEventMap const& events, bool showSpawnCount) const
+{
+    for (auto const& [signedEventId, count] : events)
+    {
+        uint16 const eventId = uint16(std::abs(signedEventId));
+        std::string const active = _activeEvents.count(eventId) ? handler->GetAcoreString(LANG_ACTIVE) : "";
+
+        std::string text = handler->PGetParseString(LANG_EVENT_ENTRY_LIST_CHAT, eventId, eventId, _gameEvent[eventId].Description, active);
+        if (showSpawnCount)
+            text += handler->PGetParseString(LANG_SPAWNINFO_EVENT_SPAWN_COUNT, count);
+
+        handler->PSendSysMessage(signedEventId > 0 ? LANG_SPAWNINFO_EVENT_SPAWNED : LANG_SPAWNINFO_EVENT_REMOVED, text);
+    }
 }
 
 void GameEventMgr::UpdateEventQuests(uint16 eventId, bool activate)

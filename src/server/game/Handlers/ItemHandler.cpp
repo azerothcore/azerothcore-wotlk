@@ -16,9 +16,15 @@
  */
 
 #include "Common.h"
+#include "ConditionMgr.h"
+#include "DBCEnums.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
+#include "DatabaseEnv.h"
 #include "Item.h"
 #include "ItemPackets.h"
 #include "ItemRecovery.h"
+#include "ItemTemplate.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -27,6 +33,7 @@
 #include "ScriptMgr.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "TradeData.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -154,6 +161,115 @@ void WorldSession::HandleSwapItem(WorldPackets::Item::SwapItem& packet)
     _player->SwapItem(src, dst);
 }
 
+InventoryResult WorldSession::SwapEquipItem(Item* pSrcItem, uint16 dest, bool suppressInventoryFull)
+{
+    uint16 const src = pSrcItem->GetPos();
+    uint8 const srcbag = pSrcItem->GetBagSlot();
+    uint8 const srcslot = pSrcItem->GetSlot();
+    Item* pDstItem = _player->GetItemByPos(dest);
+
+    if (_player->GetLootGUID() == pSrcItem->GetGUID())
+    {
+        _player->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, pSrcItem, nullptr);
+        return EQUIP_ERR_CANT_DO_RIGHT_NOW;
+    }
+
+    if (pDstItem && _player->GetLootGUID() == pDstItem->GetGUID())
+    {
+        _player->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, pSrcItem, pDstItem);
+        return EQUIP_ERR_CANT_DO_RIGHT_NOW;
+    }
+
+    if (TradeData* tradeData = _player->GetTradeData())
+    {
+        if (tradeData->HasItem(pSrcItem->GetGUID()) || (pDstItem && tradeData->HasItem(pDstItem->GetGUID())))
+        {
+            _player->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, pSrcItem, pDstItem);
+            return EQUIP_ERR_CANT_DO_RIGHT_NOW;
+        }
+    }
+
+    uint32 limitCategory = 0;
+    uint16 eDest = dest;
+    InventoryResult msg = _player->CanEquipItem(dest & 0xFF, eDest, pSrcItem, !pSrcItem->IsBag(), true, &limitCategory);
+    if (msg != EQUIP_ERR_OK)
+    {
+        _player->SendEquipError(msg, pSrcItem, nullptr, 0, limitCategory);
+        return msg;
+    }
+
+    if (!pDstItem)
+    {
+        _player->RemoveItem(srcbag, srcslot, true);
+        _player->EquipItem(eDest, pSrcItem, true);
+        _player->AutoUnequipOffhandIfNeed();
+        return EQUIP_ERR_OK;
+    }
+
+    uint8 const dstbag = pDstItem->GetBagSlot();
+    uint8 const dstslot = pDstItem->GetSlot();
+
+    msg = _player->CanUnequipItem(eDest, !pSrcItem->IsBag());
+    if (msg != EQUIP_ERR_OK)
+    {
+        _player->SendEquipError(msg, pSrcItem, pDstItem);
+        return msg;
+    }
+
+    ItemPosCountVec sSrc;
+    uint16 eSrc = 0;
+    limitCategory = 0;
+    if (_player->IsInventoryPos(src))
+    {
+        msg = _player->CanStoreItem(srcbag, srcslot, sSrc, pDstItem, true);
+        if (msg != EQUIP_ERR_OK)
+            msg = _player->CanStoreItem(srcbag, NULL_SLOT, sSrc, pDstItem, true);
+
+        if (msg != EQUIP_ERR_OK)
+            msg = _player->CanStoreItem(NULL_BAG, NULL_SLOT, sSrc, pDstItem, true);
+    }
+    else if (_player->IsBankPos(src))
+    {
+        msg = _player->CanBankItem(srcbag, srcslot, sSrc, pDstItem, true);
+        if (msg != EQUIP_ERR_OK)
+            msg = _player->CanBankItem(srcbag, NULL_SLOT, sSrc, pDstItem, true);
+
+        if (msg != EQUIP_ERR_OK)
+            msg = _player->CanBankItem(NULL_BAG, NULL_SLOT, sSrc, pDstItem, true);
+    }
+    else if (_player->IsEquipmentPos(src))
+    {
+        msg = _player->CanEquipItem(srcslot, eSrc, pDstItem, true, true, &limitCategory);
+        if (msg == EQUIP_ERR_OK)
+            msg = _player->CanUnequipItem(eSrc, true);
+    }
+
+    if (msg != EQUIP_ERR_OK)
+    {
+        if (!suppressInventoryFull || msg != EQUIP_ERR_INVENTORY_FULL)
+            _player->SendEquipError(msg, pDstItem, pSrcItem, 0, limitCategory);
+
+        return msg;
+    }
+
+    _player->RemoveItem(dstbag, dstslot, true);
+    _player->RemoveItem(srcbag, srcslot, true);
+    _player->EquipItem(eDest, pSrcItem, true);
+
+    if (_player->IsInventoryPos(src))
+        _player->StoreItem(sSrc, pDstItem, true);
+    else if (_player->IsBankPos(src))
+        _player->BankItem(sSrc, pDstItem, true);
+    else if (_player->IsEquipmentPos(src))
+        _player->EquipItem(eSrc, pDstItem, true);
+
+    _player->AutoUnequipOffhandIfNeed();
+
+    // Xinef: Call this here after all needed items are equipped
+    _player->RemoveItemDependentAurasAndCasts((Item*)nullptr);
+    return EQUIP_ERR_OK;
+}
+
 void WorldSession::HandleAutoEquipItemOpcode(WorldPackets::Item::AutoEquipItem& packet)
 {
     //LOG_DEBUG("network.opcode", "WORLD: CMSG_AUTOEQUIP_ITEM");
@@ -190,87 +306,7 @@ void WorldSession::HandleAutoEquipItemOpcode(WorldPackets::Item::AutoEquipItem& 
         return;
     }
 
-    Item* pDstItem = _player->GetItemByPos(dest);
-
-    uint32 limitCategory = 0;
-    InventoryResult msg = _player->CanEquipItem(NULL_SLOT, dest, pSrcItem, !pSrcItem->IsBag(), true, &limitCategory);
-    if (msg != EQUIP_ERR_OK)
-    {
-        _player->SendEquipError(msg, pSrcItem, nullptr, 0, limitCategory);
-        return;
-    }
-
-    if (!pDstItem)                                         // empty slot, simple case
-    {
-        _player->RemoveItem(packet.SourceBag, packet.SourceSlot, true);
-        _player->EquipItem(dest, pSrcItem, true);
-        _player->AutoUnequipOffhandIfNeed();
-    }
-    else                                                    // have currently equipped item, not simple case
-    {
-        uint8 dstbag = pDstItem->GetBagSlot();
-        uint8 dstslot = pDstItem->GetSlot();
-
-        msg = _player->CanUnequipItem(dest, !pSrcItem->IsBag());
-        if (msg != EQUIP_ERR_OK)
-        {
-            _player->SendEquipError(msg, pDstItem, nullptr);
-            return;
-        }
-
-        // check dest->src move possibility
-        ItemPosCountVec sSrc;
-        uint16 eSrc = 0;
-        limitCategory = 0;
-        if (_player->IsInventoryPos(src))
-        {
-            msg = _player->CanStoreItem(packet.SourceBag, packet.SourceSlot, sSrc, pDstItem, true);
-            if (msg != EQUIP_ERR_OK)
-                msg = _player->CanStoreItem(packet.SourceBag, NULL_SLOT, sSrc, pDstItem, true);
-            if (msg != EQUIP_ERR_OK)
-                msg = _player->CanStoreItem(NULL_BAG, NULL_SLOT, sSrc, pDstItem, true);
-        }
-        else if (_player->IsBankPos(src))
-        {
-            msg = _player->CanBankItem(packet.SourceBag, packet.SourceSlot, sSrc, pDstItem, true);
-            if (msg != EQUIP_ERR_OK)
-                msg = _player->CanBankItem(packet.SourceBag, NULL_SLOT, sSrc, pDstItem, true);
-            if (msg != EQUIP_ERR_OK)
-                msg = _player->CanBankItem(NULL_BAG, NULL_SLOT, sSrc, pDstItem, true);
-        }
-        else if (_player->IsEquipmentPos(src))
-        {
-            msg = _player->CanEquipItem(packet.SourceSlot, eSrc, pDstItem, true, true, &limitCategory);
-            if (msg == EQUIP_ERR_OK)
-                msg = _player->CanUnequipItem(eSrc, true);
-        }
-
-        if (msg != EQUIP_ERR_OK)
-        {
-            _player->SendEquipError(msg, pDstItem, pSrcItem, 0, limitCategory);
-            return;
-        }
-
-        // now do moves, remove...
-        _player->RemoveItem(dstbag, dstslot, true);
-        _player->RemoveItem(packet.SourceBag, packet.SourceSlot, true);
-
-        // add to dest
-        _player->EquipItem(dest, pSrcItem, true);
-
-        // add to src
-        if (_player->IsInventoryPos(src))
-            _player->StoreItem(sSrc, pDstItem, true);
-        else if (_player->IsBankPos(src))
-            _player->BankItem(sSrc, pDstItem, true);
-        else if (_player->IsEquipmentPos(src))
-            _player->EquipItem(eSrc, pDstItem, true);
-
-        _player->AutoUnequipOffhandIfNeed();
-
-        // Xinef: Call this here after all needed items are equipped
-        _player->RemoveItemDependentAurasAndCasts((Item*)nullptr);
-    }
+    SwapEquipItem(pSrcItem, dest);
 }
 
 void WorldSession::HandleDestroyItemOpcode(WorldPackets::Item::DestroyItem& packet)
@@ -566,7 +602,7 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
     if (!creature)
     {
         LOG_DEBUG("network", "WORLD: HandleSellItemOpcode - Unit ({}) not found or you can not interact with him.", packet.VendorGuid.ToString());
-        _player->SendSellError(SELL_ERR_CANT_FIND_VENDOR, nullptr, packet.ItemGuid, 0);
+        _player->SendSellError(SELL_ERR_CANT_FIND_VENDOR, packet.VendorGuid, packet.ItemGuid);
         return;
     }
 
@@ -747,7 +783,7 @@ void WorldSession::HandleBuybackItem(WorldPackets::Item::BuybackItem& packet)
     if (!creature)
     {
         LOG_DEBUG("network", "WORLD: HandleBuybackItem - Unit ({}) not found or you can not interact with him.", packet.VendorGuid.ToString());
-        _player->SendSellError(SELL_ERR_CANT_FIND_VENDOR, nullptr, ObjectGuid::Empty, 0);
+        _player->SendSellError(SELL_ERR_CANT_FIND_VENDOR, packet.VendorGuid, ObjectGuid::Empty);
         return;
     }
 
@@ -859,7 +895,7 @@ void WorldSession::SendListInventory(ObjectGuid vendorGuid, uint32 vendorEntry)
     if (!vendor)
     {
         LOG_DEBUG("network", "WORLD: SendListInventory - Unit ({}) not found or you can not interact with him.", vendorGuid.ToString());
-        _player->SendSellError(SELL_ERR_CANT_FIND_VENDOR, nullptr, ObjectGuid::Empty, 0);
+        _player->SendSellError(SELL_ERR_CANT_FIND_VENDOR, vendorGuid, ObjectGuid::Empty);
         return;
     }
 
@@ -995,18 +1031,20 @@ void WorldSession::HandleAutoStoreBagItemOpcode(WorldPackets::Item::AutoStoreBag
     }
 
     ItemPosCountVec dest;
-    InventoryResult msg = _player->CanStoreItem(packet.DestinationBag, NULL_SLOT, dest, pItem, false);
+    InventoryResult msg = _player->IsBankPos(packet.DestinationBag, NULL_SLOT)
+        ? _player->CanBankItem(packet.DestinationBag, NULL_SLOT, dest, pItem, false)
+        : _player->CanStoreItem(packet.DestinationBag, NULL_SLOT, dest, pItem, false);
     if (msg != EQUIP_ERR_OK)
     {
-        _player->SendEquipError(msg, pItem, nullptr);
+        _player->SendEquipError(msg, pItem, nullptr, 0, 0, packet.DestinationBag);
         return;
     }
 
-    // no-op: placed in same slot
+    // no-op: the item would go back to its own slot
     if (dest.size() == 1 && dest[0].pos == src)
     {
-        // just remove grey item state
-        _player->SendEquipError(EQUIP_ERR_NONE, pItem, nullptr);
+        bool const sameBag = packet.DestinationBag == packet.SourceBag || packet.DestinationBag == NULL_BAG;
+        _player->SendEquipError(sameBag ? EQUIP_ERR_NO_OUTPUT : EQUIP_ERR_BAG_FULL, pItem, nullptr);
         return;
     }
 
@@ -1150,6 +1188,15 @@ void WorldSession::HandleWrapItemOpcode(WorldPackets::Item::WrapItem& packet)
         return;
     }
 
+    if (item->IsRefundable())
+        item->UpdatePlayedTime(_player);
+
+    if (item->IsRefundable())
+    {
+        _player->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, item, nullptr);
+        return;
+    }
+
     if (item->GetMaxStackCount() != 1)
     {
         _player->SendEquipError(EQUIP_ERR_STACKABLE_CANT_BE_WRAPPED, item, nullptr);
@@ -1167,6 +1214,23 @@ void WorldSession::HandleWrapItemOpcode(WorldPackets::Item::WrapItem& packet)
     {
         _player->SendEquipError(EQUIP_ERR_UNIQUE_CANT_BE_WRAPPED, item, nullptr);
         return;
+    }
+
+    ItemTemplate const* proto = item->GetTemplate();
+    if (proto->HasFlag(ITEM_FLAG_CONJURED))
+    {
+        _player->SendEquipError(EQUIP_ERR_UNIQUE_CANT_BE_WRAPPED, item, nullptr);
+        return;
+    }
+
+    if (proto->ItemLimitCategory)
+    {
+        ItemLimitCategoryEntry const* limitEntry = sItemLimitCategoryStore.LookupEntry(proto->ItemLimitCategory);
+        if (limitEntry && limitEntry->mode == ITEM_LIMIT_CATEGORY_MODE_HAVE)
+        {
+            _player->SendEquipError(EQUIP_ERR_UNIQUE_CANT_BE_WRAPPED, item, nullptr);
+            return;
+        }
     }
 
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
@@ -1241,6 +1305,29 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
     for (int i = 0; i < MAX_GEM_SOCKETS; ++i)
         Gems[i] = packet.GemGuids[i] ? _player->GetItemByGuid(packet.GemGuids[i]) : nullptr;
 
+    bool inBank = _player->IsBankPos(itemTarget->GetPos());
+    for (int i = 0; !inBank && i < MAX_GEM_SOCKETS; ++i)
+        inBank = Gems[i] && _player->IsBankPos(Gems[i]->GetPos());
+
+    if (inBank && !CanUseBank())
+    {
+        _player->SendEquipError(EQUIP_ERR_TOO_FAR_AWAY_FROM_BANK, nullptr, nullptr);
+        return;
+    }
+
+    if (TradeData* tradeData = _player->GetTradeData())
+    {
+        bool inTrade = tradeData->HasItem(itemTarget->GetGUID());
+        for (int i = 0; !inTrade && i < MAX_GEM_SOCKETS; ++i)
+            inTrade = Gems[i] && tradeData->HasItem(Gems[i]->GetGUID());
+
+        if (inTrade)
+        {
+            _player->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, nullptr, nullptr);
+            return;
+        }
+    }
+
     GemPropertiesEntry const* GemProps[MAX_GEM_SOCKETS];
     for (int i = 0; i < MAX_GEM_SOCKETS; ++i)                //get geminfo from dbc storage
         GemProps[i] = (Gems[i]) ? sGemPropertiesStore.LookupEntry(Gems[i]->GetTemplate()->GemProperties) : nullptr;
@@ -1304,7 +1391,8 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
                 {
                     if (iGemProto->ItemId == Gems[j]->GetEntry())
                     {
-                        _player->SendEquipError(EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE_SOCKETED, itemTarget, nullptr);
+                        // Keep the target item locked while the socketing window stays open.
+                        _player->SendEquipError(EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE_SOCKETED, nullptr, nullptr);
                         return;
                     }
                 }
@@ -1314,7 +1402,7 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
                     {
                         if (iGemProto->ItemId == enchantEntry->GemID)
                         {
-                            _player->SendEquipError(EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE_SOCKETED, itemTarget, nullptr);
+                            _player->SendEquipError(EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE_SOCKETED, nullptr, nullptr);
                             return;
                         }
                     }
@@ -1350,7 +1438,7 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
                 if (limit_newcount > 0 && uint32(limit_newcount) > limitEntry->maxCount)
                 {
                     _player->SendEquipError(EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED,
-                        itemTarget, nullptr, 0, iGemProto->ItemLimitCategory);
+                        nullptr, nullptr, 0, iGemProto->ItemLimitCategory);
                     return;
                 }
             }
@@ -1364,7 +1452,7 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
                 Gems[i], slot, std::max(limit_newcount, 0), &limitCategory);
             if (res != EQUIP_ERR_OK)
             {
-                _player->SendEquipError(res, itemTarget, nullptr, 0, limitCategory);
+                _player->SendEquipError(res, nullptr, nullptr, 0, limitCategory);
                 return;
             }
         }

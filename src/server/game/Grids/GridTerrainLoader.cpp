@@ -415,8 +415,8 @@ bool GridTerrainLoader::ExistMap(uint32 mapid, int gx, int gy)
 
     if (header.mapMagic != MapMagic.asUInt || header.versionMagic != MapVersionMagic)
     {
-        LOG_ERROR("maps", "Map file '{}' is from an incompatible map version ({:.4u} v{}), {:.4s} v{} is expected. Please pull your source, recompile tools and recreate maps using the updated mapextractor, then replace your old map files with new files.",
-            mapFileName, 4, header.mapMagic, header.versionMagic, 4, MapMagic.asChar, MapVersionMagic);
+        LOG_ERROR("maps", "Map file '{}' is from an incompatible map version (0x{:08X} v{}), 0x{:08X} v{} is expected. Please pull your source, recompile tools and recreate maps using the updated mapextractor, then replace your old map files with new files.",
+            mapFileName, header.mapMagic, header.versionMagic, MapMagic.asUInt, MapVersionMagic);
         return false;
     }
 

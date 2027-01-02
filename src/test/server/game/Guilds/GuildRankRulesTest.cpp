@@ -19,7 +19,6 @@
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "GuildPackets.h"
-#include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "ObjectAccessor.h"
@@ -31,6 +30,7 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <array>
 #include <cstddef>
 #include <string>

@@ -22,6 +22,7 @@
 #include "GossipDef.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "PlayerMovementMgr.h"
 #include "QuestDef.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
@@ -187,7 +188,7 @@ protected:
         TestPlayer* player = CreateTestPlayer(9491, "QuestReward");
         player->SetLevel(level);
         player->SetUInt32Value(PLAYER_FIELD_MAX_LEVEL, MAX_LEVEL_CONFIG);
-        player->SetSemaphoreTeleportFar(1);                 // RewardQuest saves the player: a teleport delays it
+        player->GetMovementMgr().SetSemaphoreTeleportFar(1);                 // RewardQuest saves the player: a teleport delays it
         return player;
     }
 

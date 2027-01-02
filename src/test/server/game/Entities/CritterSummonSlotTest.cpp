@@ -17,7 +17,6 @@
 
 #include "CreatureData.h"
 #include "DBCStructure.h"
-#include "IntegrationTestFixture.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -28,6 +27,7 @@
 #include "TemporarySummon.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <gtest/gtest.h>
 #include <memory>
 #include <utility>

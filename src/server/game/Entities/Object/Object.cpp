@@ -26,6 +26,7 @@
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Log.h"
 #include "Map.h"
 #include "MapMgr.h"
@@ -66,12 +67,6 @@
 #include <bit>
 #include <cstddef>
 #include <vector>
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 constexpr float VisibilityDistances[AsUnderlyingType(VisibilityDistanceType::Max)] =
 {
@@ -1749,7 +1744,10 @@ void WorldObject::UpdateAllowedPositionZ(float x, float y, float& z, float* grou
 
             if (max_z > INVALID_HEIGHT)
             {
-                if (canSwim && unit->GetMap()->IsInWater(unit->GetPhaseMask(), x, y, max_z - Z_OFFSET_FIND_HEIGHT, unit->GetCollisionHeight()))
+                // at max_z == ground_z both branches give the same result unless the unit hovers
+                if (canSwim && (max_z != ground_z || unit->IsHovering()) &&
+                    unit->GetMap()->IsInWater(unit->GetPhaseMask(), x, y, max_z - Z_OFFSET_FIND_HEIGHT,
+                        unit->GetCollisionHeight()))
                 {
                     // do not allow creatures to walk on
                     // water level while swimming
@@ -3708,7 +3706,7 @@ SpellMissInfo WorldObject::MagicSpellHitResult(Unit* victim, SpellInfo const* sp
     }
     else
     {
-        MISS_CHANCE_MULTIPLIER = sWorld->getRate(
+        MISS_CHANCE_MULTIPLIER = sWorld->getFloatConfig(
             victim->IsPlayer()
             ? RATE_MISS_CHANCE_MULTIPLIER_TARGET_PLAYER
             : RATE_MISS_CHANCE_MULTIPLIER_TARGET_CREATURE);
@@ -4014,29 +4012,11 @@ void WorldObject::SendTriggeredSpellMiss(Unit* target, uint32 spellID, SpellMiss
 
 void WorldObject::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 damage, SpellSchoolMask schoolMask, uint32 absorb, uint32 resist)
 {
-    // in cheat mode swap absorb with damage, this way damage stays visible while the hp bar will not drop
-    if (target->IsPlayer() && target->ToPlayer()->GetCommandStatus(CHEAT_GOD))
-    {
-        absorb = damage;
-        damage = 0;
-    }
-
-    WorldPacket data(SMSG_SPELLNONMELEEDAMAGELOG, (16 + 4 + 4 + 4 + 1 + 4 + 4 + 1 + 1 + 4 + 4 + 1));
-    data << target->GetPackGUID();
-    data << GetPackGUID();
-    data << uint32(spellInfo->Id);
-    data << uint32(damage);
-    int32 overkill = int32(damage) - int32(target->GetHealth());
-    data << uint32(overkill > 0 ? overkill : 0);
-    data << uint8(schoolMask);
-    data << uint32(absorb);
-    data << uint32(resist);
-    data << uint8(0);  // periodic
-    data << uint8(0);  // unused
-    data << uint32(0); // blocked
-    data << uint32(0); // HitInfo
-    data << uint8(0);  // debug flags
-    SendMessageToSet(&data, true);
+    SpellNonMeleeDamage log(ToUnit(), target, spellInfo, schoolMask);
+    log.damage = damage;
+    log.absorb = absorb;
+    log.resist = resist;
+    Unit::SendSpellNonMeleeDamageLog(&log, GetGUID());
 }
 
 FactionTemplateEntry const* WorldObject::GetFactionTemplateEntry() const

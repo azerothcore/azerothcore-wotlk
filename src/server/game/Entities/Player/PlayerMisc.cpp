@@ -16,12 +16,14 @@
  */
 
 #include "AccountMgr.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "InstancePackets.h"
 #include "Mail.h"
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "WorldConfig.h"
@@ -214,7 +216,7 @@ void Player::ResetInstances(ObjectGuid guid, uint8 method, bool isRaid)
                 if (!map || map->ToInstanceMap()->Reset(method))
                 {
                     p->SendResetInstanceSuccess(instanceSave->GetMapId());
-                    p->CancelSummonTo(instanceSave->GetMapId(), instanceSave->GetInstanceId());
+                    p->GetMovementMgr().CancelSummonTo(instanceSave->GetMapId(), instanceSave->GetInstanceId());
                     toUnbind.push_back(instanceSave);
                 }
                 else
@@ -248,7 +250,7 @@ void Player::ResetInstances(ObjectGuid guid, uint8 method, bool isRaid)
                 if (!map || map->ToInstanceMap()->Reset(method))
                 {
                     p->SendResetInstanceSuccess(instanceSave->GetMapId());
-                    p->CancelSummonTo(instanceSave->GetMapId(), instanceSave->GetInstanceId());
+                    p->GetMovementMgr().CancelSummonTo(instanceSave->GetMapId(), instanceSave->GetInstanceId());
                     toUnbind.push_back(instanceSave);
                 }
                 else
@@ -428,13 +430,17 @@ void Player::UpdateFFAPvPFlag(time_t currTime)
 
 void Player::UpdateDuelFlag(time_t currTime)
 {
-    if (duel && duel->State == DUEL_STATE_COUNTDOWN && duel->StartTime <= currTime)
+    if (duel && duel->State == DUEL_STATE_COUNTDOWN && duel->StartTime <= currTime
+        && duel->CountdownEnd <= GameTime::Now())
     {
         sScriptMgr->OnPlayerDuelStart(this, duel->Opponent);
 
         SetUInt32Value(PLAYER_DUEL_TEAM, 1);
         duel->Opponent->SetUInt32Value(PLAYER_DUEL_TEAM, 2);
 
+        // Debuffs from before the duel stay when it ends
+        duel->StartTime = currTime;
+        duel->Opponent->duel->StartTime = currTime;
         duel->State = DUEL_STATE_IN_PROGRESS;
         duel->Opponent->duel->State = DUEL_STATE_IN_PROGRESS;
     }

@@ -80,7 +80,8 @@ if (BUILD_APPLICATION_WORLDSERVER OR BUILD_TOOLS_MAPS)
   target_link_libraries(common
     PUBLIC
       g3dlib
-      Detour)
+      Detour
+      Recast)
 endif()
 
 set_target_properties(common

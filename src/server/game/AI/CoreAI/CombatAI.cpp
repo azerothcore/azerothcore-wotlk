@@ -16,6 +16,7 @@
  */
 
 #include "CombatAI.h"
+#include "ConditionMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "SpellInfo.h"

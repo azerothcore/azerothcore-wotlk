@@ -16,6 +16,7 @@
  */
 
 #include "Common.h"
+#include "AccountFlags.h"
 
 char const* localeNames[TOTAL_LOCALES] =
 {

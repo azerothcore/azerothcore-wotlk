@@ -31,17 +31,20 @@
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Item.h"
 #include "IVMapMgr.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
@@ -68,12 +71,6 @@
 #include <G3D/g3dmath.h>
 #include <optional>
 #include <utility>
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 
@@ -1822,6 +1819,17 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                         tstZ = map->GetHeight(phasemask, tstX, tstY, prevZ + maxtravelDistZ, true);
                         ground = tstZ;
 
+                        // No floor in reach means that the terrain rises steeply here
+                        float const stepGround = ground > INVALID_HEIGHT ? ground : map->GetGridHeight(tstX, tstY);
+                        if (map->IsImpassable(tstX, tstY, std::max(prevZ, stepGround)))
+                        {
+                            destx = prevX;
+                            desty = prevY;
+                            if (j < 2)
+                                destz = pos.GetPositionZ();
+                            break;
+                        }
+
                         if (!isCasterInWater)
                         {
                             if (map->IsInWater(phasemask, tstX, tstY, tstZ, collisionHeight))
@@ -1984,6 +1992,9 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                         destx = destx - (0.6 * cos(pos.GetOrientation()));
                         desty = desty - (0.6 * sin(pos.GetOrientation()));
                     }
+
+                    map->StopBeforeImpassable(
+                        pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), destx, desty, z);
 
                     lastpos.Relocate(destx, desty, z, pos.GetOrientation());
                     dest = SpellDestination(lastpos);
@@ -4194,10 +4205,11 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
             }
         }
 
+        bool castSucceeded = true;
         if (willCastDirectly)
-            cast(true);
+            castSucceeded = cast(true);
 
-        if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_GCD))
+        if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_GCD) && (castSucceeded || !DropsGlobalCooldownOnFail()))
             TriggerGlobalCooldown();
     }
 
@@ -4220,9 +4232,11 @@ void Spell::cancel(bool bySelf)
     switch (oldState)
     {
         case SPELL_STATE_PREPARING:
-            CancelGlobalCooldown();
+            // Send the result first so CancelGlobalCooldown knows whether the controller was notified
             if (!autoRepeat)
                 SendCastResult(SPELL_FAILED_INTERRUPTED);
+
+            CancelGlobalCooldown();
 
             if (unitCaster && unitCaster->IsPlayer())
             {
@@ -4233,6 +4247,9 @@ void Spell::cancel(bool bySelf)
         case SPELL_STATE_DELAYED:
             if (!autoRepeat)
                 SendInterrupted(SPELL_FAILED_INTERRUPTED);
+            // The shots are casts of their own, only this ends the wind-up (and its sound) for other players
+            else if (oldState == SPELL_STATE_PREPARING && !HasTriggeredCastFlag(TRIGGERED_CAST_DIRECTLY))
+                SendInterrupted(SPELL_FAILED_DONT_REPORT, true);
 
             break;
         case SPELL_STATE_CASTING:
@@ -4295,7 +4312,7 @@ void Spell::cancel(bool bySelf)
     finish(false);
 }
 
-void Spell::cast(bool skipCheck)
+bool Spell::cast(bool skipCheck)
 {
     Player* modOwner = m_caster->GetSpellModOwner();
     Spell* lastMod = nullptr;
@@ -4306,14 +4323,16 @@ void Spell::cast(bool skipCheck)
             modOwner->SetSpellModTakingSpell(lastMod, false);
     }
 
-    _cast(skipCheck);
+    bool const castSucceeded = _cast(skipCheck);
     _spellGoCallback = nullptr;
 
     if (lastMod)
         modOwner->SetSpellModTakingSpell(lastMod, true);
+
+    return castSucceeded;
 }
 
-void Spell::_cast(bool skipCheck)
+bool Spell::_cast(bool skipCheck)
 {
     Unit* unitCaster = m_caster->ToUnit();
     // update pointers base at GUIDs to prevent access to non-existed already object
@@ -4321,14 +4340,14 @@ void Spell::_cast(bool skipCheck)
     {
         // cancel the spell if UpdatePointers() returned false, something wrong happened there
         cancel();
-        return;
+        return false;
     }
 
     // cancel at lost explicit target during cast
     if (m_targets.GetObjectTargetGUID() && !m_targets.GetObjectTarget())
     {
         cancel();
-        return;
+        return false;
     }
 
     if (Player* playerCaster = m_caster->ToPlayer())
@@ -4371,7 +4390,7 @@ void Spell::_cast(bool skipCheck)
 
             finish(false);
             SetExecutedCurrently(false);
-            return;
+            return castResult == SPELL_FAILED_DONT_REPORT;
         }
 
         // additional check after cast bar completes (must not be in CheckCast)
@@ -4391,7 +4410,7 @@ void Spell::_cast(bool skipCheck)
 
                         finish(false);
                         SetExecutedCurrently(false);
-                        return;
+                        return true;
                     }
                 }
             }
@@ -4413,7 +4432,7 @@ void Spell::_cast(bool skipCheck)
         SendInterrupted(0);
         finish(false);
         SetExecutedCurrently(false);
-        return;
+        return false;
     }
 
     // Only when the cast can no longer fail: the current pet is dismissed and charms are removed
@@ -4654,6 +4673,8 @@ void Spell::_cast(bool skipCheck)
     if (Creature* caster = unitCaster ? unitCaster->ToCreature() : nullptr)
         if (caster->IsAIEnabled)
             caster->AI()->OnSpellCast(GetSpellInfo());
+
+    return true;
 }
 
 void Spell::handle_immediate()
@@ -5007,8 +5028,11 @@ void Spell::update(uint32 difftime)
 
                 if (m_timer == 0 && (_missileTrajectoryWaitTimer == 0 || HasUpdatedMissileTrajectory()) &&
                     !IsNextMeleeSwingSpell() && !IsAutoRepeat())
+                {
                     // don't CheckCast for instant spells - done in spell::prepare, skip duplicate checks, needed for range checks for example
-                    cast(!m_casttime);
+                    if (!cast(!m_casttime) && DropsGlobalCooldownOnFail())
+                        CancelGlobalCooldown();
+                }
 
                 break;
             }
@@ -5377,6 +5401,19 @@ void Spell::SendCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/,
     if (result == SPELL_CAST_OK)
         return;
 
+    if (_fromController)
+    {
+        if (HasTriggeredCastFlag(TRIGGERED_DONT_REPORT_CAST_ERROR) || result == SPELL_FAILED_DONT_REPORT)
+            return;
+
+        // Only vehicles and possessed units report an interrupted cast to the controller
+        if (result == SPELL_FAILED_INTERRUPTED && !unitCaster->isPossessed() && !unitCaster->IsVehicle())
+            return;
+
+        SendPetCastResult(result, param1, param2);
+        return;
+    }
+
     if (!unitCaster->IsPlayer() || (unitCaster->IsCharmed() && !_fromClient))
         return;
 
@@ -5390,7 +5427,7 @@ void Spell::SendCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/,
     SendCastResult(unitCaster->ToPlayer(), m_spellInfo, m_cast_count, result, m_customError, param1, param2);
 }
 
-void Spell::SendPetCastResult(SpellCastResult result)
+void Spell::SendPetCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/, uint32* param2 /*= nullptr*/)
 {
     Unit* unitCaster = m_caster->ToUnit();
     if (!unitCaster)
@@ -5404,13 +5441,14 @@ void Spell::SendPetCastResult(SpellCastResult result)
         return;
 
     Player* player = owner->ToPlayer();
-    if (!player)
+    if (!player || player->GetSession()->PlayerLoading())
         return;
 
     WorldPacket data(SMSG_PET_CAST_FAILED, 1 + 4 + 1);
-    WriteCastResultInfo(data, player, m_spellInfo, m_cast_count, result, m_customError);
+    WriteCastResultInfo(data, player, m_spellInfo, m_cast_count, result, m_customError, param1, param2);
 
     player->SendDirectMessage(&data);
+    _petCastFailedSent = true;
 }
 
 void Spell::SendSpellStart()
@@ -6018,7 +6056,7 @@ void Spell::ExecuteLogEffectResurrect(uint8 effIndex, Unit* target)
     *m_effectExecuteData[effIndex] << target->GetPackGUID();
 }
 
-void Spell::SendInterrupted(uint8 result)
+void Spell::SendInterrupted(uint8 result, bool othersOnly /*= false*/)
 {
     auto buildPacket = [&](uint16 opcode, uint8 castCount)
     {
@@ -6030,11 +6068,14 @@ void Spell::SendInterrupted(uint8 result)
         return data;
     };
 
-    WorldPacket failure = buildPacket(SMSG_SPELL_FAILURE, m_cast_count);
-    m_caster->SendMessageToSet(&failure, true);
+    if (!othersOnly)
+    {
+        WorldPacket failure = buildPacket(SMSG_SPELL_FAILURE, m_cast_count);
+        m_caster->SendMessageToSet(&failure, true);
+    }
 
     WorldPacket failedOther = buildPacket(SMSG_SPELL_FAILED_OTHER, m_cast_count);
-    m_caster->SendMessageToSet(&failedOther, true);
+    m_caster->SendMessageToSet(&failedOther, !othersOnly);
 
     if (_resumedCastBarViewers.empty())
         return;
@@ -6327,7 +6368,7 @@ void Spell::TakeAmmo()
                 // decrease durability for non-stackable throw weapon
                 unitCaster->ToPlayer()->DurabilityPointLossForEquipSlot(EQUIPMENT_SLOT_RANGED);
             }
-            else if (!sWorld->getBoolConfig(CONFIG_ENABLE_INFINITEAMMO))
+            else if (!sWorld->getBoolConfig(CONFIG_ENABLE_INFINITEAMMO) && sScriptMgr->OnPlayerCanConsumeAmmo(unitCaster->ToPlayer(), pItem->GetEntry()))
             {
                 // decrease items amount for stackable throw weapon
                 uint32 count = 1;
@@ -6336,7 +6377,8 @@ void Spell::TakeAmmo()
         }
         else if (!sWorld->getBoolConfig(CONFIG_ENABLE_INFINITEAMMO))
             if (uint32 ammo = unitCaster->ToPlayer()->GetUInt32Value(PLAYER_AMMO_ID))
-                unitCaster->ToPlayer()->DestroyItemCount(ammo, 1, true);
+                if (sScriptMgr->OnPlayerCanConsumeAmmo(unitCaster->ToPlayer(), ammo))
+                    unitCaster->ToPlayer()->DestroyItemCount(ammo, 1, true);
     }
 }
 
@@ -6455,7 +6497,7 @@ void Spell::TakeRunePower(bool didHit)
 
     // you can gain some runic power when use runes
     if (didHit)
-        if (int32 rp = int32(runeCostData->runePowerGain * sWorld->getRate(RATE_POWER_RUNICPOWER_INCOME)))
+        if (int32 rp = int32(runeCostData->runePowerGain * sWorld->getFloatConfig(RATE_POWER_RUNICPOWER_INCOME)))
             player->ModifyPower(POWER_RUNIC_POWER, int32(rp));
 }
 
@@ -7342,7 +7384,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         }
                     }
                     if (Player* player = unitCaster ? unitCaster->ToPlayer() : nullptr)
-                        player->SetCanTeleport(true);
+                        player->GetMovementMgr().SetCanTeleport(true);
                     break;
                 }
             case SPELL_EFFECT_SKINNING:
@@ -7578,7 +7620,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         return SPELL_FAILED_BAD_TARGETS;
 
                     // Xinef: Implement summon pending error
-                    if (target->GetSummonExpireTimer() > GameTime::GetGameTime().count())
+                    if (target->GetMovementMgr().GetSummonExpireTimer() > GameTime::GetGameTime().count())
                         return SPELL_FAILED_SUMMON_PENDING;
 
                     // check if our map is dungeon
@@ -7618,7 +7660,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         return SPELL_FAILED_BAD_TARGETS;
 
                     // Xinef: Implement summon pending error
-                    if (target->GetSummonExpireTimer() > GameTime::GetGameTime().count())
+                    if (target->GetMovementMgr().GetSummonExpireTimer() > GameTime::GetGameTime().count())
                         return SPELL_FAILED_SUMMON_PENDING;
 
                     break;
@@ -10457,7 +10499,18 @@ void Spell::TriggerGlobalCooldown()
 
     // Only players or controlled units have global cooldown
     if (unitCaster->GetCharmInfo() || unitCaster->IsPlayer())
-        unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd, earliestStart);
+        _globalCooldownEnd = unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd, earliestStart);
+}
+
+bool Spell::DropsGlobalCooldownOnFail() const
+{
+    if (_fromController)
+        return _petCastFailedSent;
+
+    // AI-initiated pet casts keep their cooldown, PetAI would retry on every update.
+    // SendCastResult tells charmed players nothing.
+    Player const* player = m_caster->ToPlayer();
+    return player && (!player->IsCharmed() || _fromClient);
 }
 
 void Spell::CancelGlobalCooldown()
@@ -10466,15 +10519,20 @@ void Spell::CancelGlobalCooldown()
     if (!unitCaster)
         return;
 
-    if (!m_spellInfo->StartRecoveryTime)
+    // A pet or vehicle spell without one got the minimum cooldown, the client drops that too
+    if (!m_spellInfo->StartRecoveryTime && !_petCastFailedSent)
         return;
 
     // Cancel global cooldown when interrupting current cast
-    if (unitCaster->GetCurrentSpell(CURRENT_GENERIC_SPELL) != this)
+    if (unitCaster->GetCurrentSpell(GetCurrentContainer()) != this)
         return;
 
     // Only players or controlled units have global cooldown
-    if ((unitCaster->GetCharmInfo() || unitCaster->IsPlayer()) && unitCaster->HasSpellHistory())
+    if ((!unitCaster->GetCharmInfo() && !unitCaster->IsPlayer()) || !unitCaster->HasSpellHistory())
+        return;
+
+    // Some spells can be cast during this one and start their own global cooldown
+    if (unitCaster->GetSpellHistory()->GetGlobalCooldownEnd(m_spellInfo) == _globalCooldownEnd)
         unitCaster->GetSpellHistory()->CancelGlobalCooldown(m_spellInfo);
 }
 

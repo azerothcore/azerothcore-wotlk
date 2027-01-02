@@ -19,12 +19,18 @@
 #define AZEROTHCORE_CREATUREDATA_H
 
 #include "DBCEnums.h"
-#include "DatabaseEnv.h"
+#include "Define.h"
+#include "Duration.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "SpawnData.h"
 #include "Unit.h"
+#include <cmath>
+#include <ctime>
 #include <list>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #define MAX_AGGRO_RESET_TIME 10 // in seconds
 

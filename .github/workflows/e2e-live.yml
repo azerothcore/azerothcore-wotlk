@@ -111,7 +111,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: e2e/go.mod
           cache-dependency-path: e2e/go.sum
@@ -136,7 +136,7 @@ jobs:
       # archive is bin/authserver + etc/, not env/dist/bin/authserver.
       - name: Download nopch server binaries
         if: ${{ inputs.artifact_run_id != '' }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ac-server-ubuntu-24.04-clang-18
           path: ${{ runner.temp }}/ac-server
@@ -190,6 +190,10 @@ jobs:
           CXX: clang++-18
           pch: false
           testing: false
+
+      - name: ccache stats
+        if: ${{ !cancelled() && inputs.artifact_run_id == '' }}
+        run: bash apps/ci/ci-ccache-stats.sh
 
       # linux-build only clones ac-data (DBC). Real worldserver needs maps/vmaps/mmaps.
       - name: Client-data (dispatch / no artifact)
@@ -526,7 +530,7 @@ jobs:
 
       - name: Upload server logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-server-logs-${{ matrix.shard }}
           path: |

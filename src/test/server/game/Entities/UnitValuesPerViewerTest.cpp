@@ -18,7 +18,6 @@
 #include "CreatureData.h"
 #include "DBCStores.h"
 #include "Group.h"
-#include "IntegrationTestFixture.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -37,6 +36,7 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <cstring>
 #include <memory>
 #include <unordered_map>

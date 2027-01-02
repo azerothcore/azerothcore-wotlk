@@ -152,11 +152,18 @@ LONG WINAPI WheatyExceptionReport::WheatyUnhandledExceptionFilter(
 
     SYSTEMTIME systime;
     GetLocalTime(&systime);
-    sprintf(m_szDumpFileName, "%s\\%s_%s_[%u-%u_%u-%u-%u].dmp",
-            crash_folder_path, GitRevision::GetHash(), pos, systime.wDay, systime.wMonth, systime.wHour, systime.wMinute, systime.wSecond);
+    TCHAR timestamp[32];
+    snprintf(timestamp, countof(timestamp), "[%u-%u_%u-%u-%u]",
+             systime.wDay, systime.wMonth, systime.wHour, systime.wMinute, systime.wSecond);
 
-    sprintf(m_szLogFileName, "%s\\%s_%s_[%u-%u_%u-%u-%u].txt",
-            crash_folder_path, GitRevision::GetHash(), pos, systime.wDay, systime.wMonth, systime.wHour, systime.wMinute, systime.wSecond);
+    // A long path cuts the text before the timestamp, so every crash still gets its own .dmp and .txt
+    TCHAR base_file_name[MAX_PATH - 4];
+    snprintf(base_file_name, countof(base_file_name), "%s\\%s_%s_", crash_folder_path, GitRevision::GetHash(), pos);
+    std::size_t const timestampPos = std::min(strlen(base_file_name), countof(base_file_name) - 1 - strlen(timestamp));
+    snprintf(base_file_name + timestampPos, countof(base_file_name) - timestampPos, "%s", timestamp);
+
+    snprintf(m_szDumpFileName, countof(m_szDumpFileName), "%s.dmp", base_file_name);
+    snprintf(m_szLogFileName, countof(m_szLogFileName), "%s.txt", base_file_name);
 
     m_hDumpFile = CreateFile(m_szDumpFileName,
                              GENERIC_WRITE,
@@ -476,14 +483,14 @@ BOOL WheatyExceptionReport::_GetWindowsVersion(TCHAR* szVersion, DWORD cntMax)
                 lRet = ::RegOpenKeyEx(HKEY_LOCAL_MACHINE, _T("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Hotfix\\Q246009"), 0, KEY_QUERY_VALUE, &hKey);
                 if (lRet == ERROR_SUCCESS)
                 {
-                    _stprintf(wszTmp, _T("Service Pack 6a (Version %d.%d, Build %d)"),
-                              osvi.dwMajorVersion, osvi.dwMinorVersion, osvi.dwBuildNumber & 0xFFFF);
+                    _sntprintf_s(wszTmp, _TRUNCATE, _T("Service Pack 6a (Version %d.%d, Build %d)"),
+                                 osvi.dwMajorVersion, osvi.dwMinorVersion, osvi.dwBuildNumber & 0xFFFF);
                     _tcsncat(szVersion, wszTmp, cntMax);
                 }
                 else                                            // Windows NT 4.0 prior to SP6a
                 {
-                    _stprintf(wszTmp, _T("%s (Version %d.%d, Build %d)"),
-                              szCSDVersion, osvi.dwMajorVersion, osvi.dwMinorVersion, osvi.dwBuildNumber & 0xFFFF);
+                    _sntprintf_s(wszTmp, _TRUNCATE, _T("%s (Version %d.%d, Build %d)"),
+                                 szCSDVersion, osvi.dwMajorVersion, osvi.dwMinorVersion, osvi.dwBuildNumber & 0xFFFF);
                     _tcsncat(szVersion, wszTmp, cntMax);
                 }
                 ::RegCloseKey(hKey);
@@ -491,18 +498,19 @@ BOOL WheatyExceptionReport::_GetWindowsVersion(TCHAR* szVersion, DWORD cntMax)
             else                                                // Windows NT 3.51 and earlier or Windows 2000 and later
             {
                 if (!_tcslen(szCSDVersion))
-                    _stprintf(wszTmp, _T("(Version %d.%d, Build %d)"),
-                              osvi.dwMajorVersion, osvi.dwMinorVersion, osvi.dwBuildNumber & 0xFFFF);
+                    _sntprintf_s(wszTmp, _TRUNCATE, _T("(Version %d.%d, Build %d)"),
+                                 osvi.dwMajorVersion, osvi.dwMinorVersion, osvi.dwBuildNumber & 0xFFFF);
                 else
-                    _stprintf(wszTmp, _T("%s (Version %d.%d, Build %d)"),
-                              szCSDVersion, osvi.dwMajorVersion, osvi.dwMinorVersion, osvi.dwBuildNumber & 0xFFFF);
+                    _sntprintf_s(wszTmp, _TRUNCATE, _T("%s (Version %d.%d, Build %d)"),
+                                 szCSDVersion, osvi.dwMajorVersion, osvi.dwMinorVersion, osvi.dwBuildNumber & 0xFFFF);
+
                 _tcsncat(szVersion, wszTmp, cntMax);
             }
             break;
         }
         default:
-            _stprintf(wszTmp, _T("%s (Version %d.%d, Build %d)"),
-                      szCSDVersion, osvi.dwMajorVersion, osvi.dwMinorVersion, osvi.dwBuildNumber & 0xFFFF);
+            _sntprintf_s(wszTmp, _TRUNCATE, _T("%s (Version %d.%d, Build %d)"),
+                         szCSDVersion, osvi.dwMajorVersion, osvi.dwMinorVersion, osvi.dwBuildNumber & 0xFFFF);
             _tcsncat(szVersion, wszTmp, cntMax);
             break;
     }
@@ -1475,11 +1483,11 @@ void WheatyExceptionReport::FormatOutputValue(char* pszCurrBuffer,
                 }
                 if (length > bufferSize - 6)
                 {
-                    pszCurrBuffer += sprintf(pszCurrBuffer, "\"%.*s...\"", (DWORD)(bufferSize - 6), (char*)pAddress);
+                    snprintf(pszCurrBuffer, bufferSize, "\"%.*s...\"", (DWORD)(bufferSize - 6), (char*)pAddress);
                 }
                 else
                 {
-                    pszCurrBuffer += sprintf(pszCurrBuffer, "\"%.*s\"", (DWORD)length, (char*)pAddress);
+                    snprintf(pszCurrBuffer, bufferSize, "\"%.*s\"", (DWORD)length, (char*)pAddress);
                 }
                 break;
             }
@@ -1488,11 +1496,11 @@ void WheatyExceptionReport::FormatOutputValue(char* pszCurrBuffer,
                 std::string* value = static_cast<std::string*>(pAddress);
                 if (value->length() > bufferSize - 6)
                 {
-                    pszCurrBuffer += sprintf(pszCurrBuffer, "\"%.*s...\"", (DWORD)(bufferSize - 6), value->c_str());
+                    snprintf(pszCurrBuffer, bufferSize, "\"%.*s...\"", (DWORD)(bufferSize - 6), value->c_str());
                 }
                 else
                 {
-                    pszCurrBuffer += sprintf(pszCurrBuffer, "\"%s\"", value->c_str());
+                    snprintf(pszCurrBuffer, bufferSize, "\"%s\"", value->c_str());
                 }
                 break;
             }
@@ -1500,40 +1508,38 @@ void WheatyExceptionReport::FormatOutputValue(char* pszCurrBuffer,
                 // Format appropriately (assuming it's a 1, 2, or 4 bytes (!!!)
                 if (length == 1)
                 {
-                    pszCurrBuffer += sprintf(pszCurrBuffer, "0x%X", *(PBYTE)pAddress);
+                    snprintf(pszCurrBuffer, bufferSize, "0x%X", *(PBYTE)pAddress);
                 }
                 else if (length == 2)
                 {
-                    pszCurrBuffer += sprintf(pszCurrBuffer, "0x%X", *(PWORD)pAddress);
+                    snprintf(pszCurrBuffer, bufferSize, "0x%X", *(PWORD)pAddress);
                 }
                 else if (length == 4)
                 {
                     if (basicType == btFloat)
                     {
-                        pszCurrBuffer += sprintf(pszCurrBuffer, "%f", *(PFLOAT)pAddress);
+                        snprintf(pszCurrBuffer, bufferSize, "%f", *(PFLOAT)pAddress);
                     }
                     else
                     {
-                        pszCurrBuffer += sprintf(pszCurrBuffer, "0x%X", *(PDWORD)pAddress);
+                        snprintf(pszCurrBuffer, bufferSize, "0x%X", *(PDWORD)pAddress);
                     }
                 }
                 else if (length == 8)
                 {
                     if (basicType == btFloat)
                     {
-                        pszCurrBuffer += sprintf(pszCurrBuffer, "%f",
-                                                 *(double*)pAddress);
+                        snprintf(pszCurrBuffer, bufferSize, "%.17g", *(double*)pAddress);
                     }
                     else
-                        pszCurrBuffer += sprintf(pszCurrBuffer, "0x%I64X",
-                                                 *(DWORD64*)pAddress);
+                        snprintf(pszCurrBuffer, bufferSize, "0x%I64X", *(DWORD64*)pAddress);
                 }
                 else
                 {
 #if _WIN64
-                    pszCurrBuffer += sprintf(pszCurrBuffer, "0x%I64X", (DWORD64)pAddress);
+                    snprintf(pszCurrBuffer, bufferSize, "0x%I64X", (DWORD64)pAddress);
 #else
-                    pszCurrBuffer += sprintf(pszCurrBuffer, "0x%X", (DWORD)pAddress);
+                    snprintf(pszCurrBuffer, bufferSize, "0x%X", (DWORD)pAddress);
 #endif
                 }
                 break;
@@ -1542,9 +1548,9 @@ void WheatyExceptionReport::FormatOutputValue(char* pszCurrBuffer,
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
 #if _WIN64
-        pszCurrBuffer += sprintf(pszCurrBuffer, "0x%I64X <Unable to read memory>", (DWORD64)pAddress);
+        snprintf(pszCurrBuffer, bufferSize, "0x%I64X <Unable to read memory>", (DWORD64)pAddress);
 #else
-        pszCurrBuffer += sprintf(pszCurrBuffer, "0x%X <Unable to read memory>", (DWORD)pAddress);
+        snprintf(pszCurrBuffer, bufferSize, "0x%X <Unable to read memory>", (DWORD)pAddress);
 #endif
     }
 }
@@ -1609,27 +1615,34 @@ int __cdecl WheatyExceptionReport::Log(TCHAR const* format, ...)
     return retValue;
 }
 
+static int FormatAndWrite(HANDLE file, TCHAR* buffer, int bufferSize, TCHAR const* format, va_list argptr)
+{
+    int length = vsnprintf(buffer, bufferSize, format, argptr);
+    if (length < 0)
+        return length;
+
+    // vsnprintf returns the length before truncation
+    length = std::min(length, bufferSize - 1);
+
+    DWORD cbWritten;
+    WriteFile(file, buffer, length * sizeof(TCHAR), &cbWritten, 0);
+
+    return length;
+}
+
 int __cdecl WheatyExceptionReport::StackLog(TCHAR const* format, va_list argptr)
 {
-    int retValue;
-    DWORD cbWritten;
-
     TCHAR szBuff[WER_LARGE_BUFFER_SIZE];
-    retValue = vsprintf(szBuff, format, argptr);
-    WriteFile(m_hReportFile, szBuff, retValue * sizeof(TCHAR), &cbWritten, 0);
-
-    return retValue;
+    return FormatAndWrite(m_hReportFile, szBuff, WER_LARGE_BUFFER_SIZE, format, argptr);
 }
 
 int __cdecl WheatyExceptionReport::HeapLog(TCHAR const* format, va_list argptr)
 {
     int retValue = 0;
-    DWORD cbWritten;
     TCHAR* szBuff = (TCHAR*)malloc(sizeof(TCHAR) * WER_LARGE_BUFFER_SIZE);
     if (szBuff != nullptr)
     {
-        retValue = vsprintf(szBuff, format, argptr);
-        WriteFile(m_hReportFile, szBuff, retValue * sizeof(TCHAR), &cbWritten, 0);
+        retValue = FormatAndWrite(m_hReportFile, szBuff, WER_LARGE_BUFFER_SIZE, format, argptr);
         free(szBuff);
     }
 

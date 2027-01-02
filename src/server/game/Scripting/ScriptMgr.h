@@ -24,20 +24,30 @@
 #include "Battleground.h"
 #include "ChatCommand.h"
 #include "Common.h"
+#include "Creature.h"
 #include "DBCStores.h"
 #include "DynamicObject.h"
+#include "Errors.h"
 #include "GameEventMgr.h"
-#include "Group.h"
-#include "InstanceScript.h"
-#include "LFGMgr.h"
+#include "LFG.h"
 #include "Log.h"
+#include "ObjectGuid.h"
 #include "PetDefines.h"
 #include "SharedDefines.h"
 #include "Tuples.h"
 #include "Weather.h"
 #include "World.h"
 #include <atomic>
+#include <chrono>
+#include <functional>
 #include <list>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 // Add support old api modules
 #include "AllScriptsObjects.h"
@@ -220,7 +230,6 @@ public: /* CreatureScript */
     bool OnGossipSelectCode(Player* player, Creature* creature, uint32 sender, uint32 action, char const* code);
     bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest);
     bool OnQuestSelect(Player* player, Creature* creature, Quest const* quest);
-    bool OnQuestComplete(Player* player, Creature* creature, Quest const* quest);
     bool OnQuestReward(Player* player, Creature* creature, Quest const* quest, uint32 opt);
     uint32 GetDialogStatus(Player* player, Creature* creature);
     CreatureAI* GetCreatureAI(Creature* creature);
@@ -437,6 +446,7 @@ public: /* PlayerScript */
     bool OnPlayerCanCastItemUseSpell(Player* player, Item* item, SpellCastTargets const& targets, uint8 cast_count, uint32 glyphIndex);
     void OnPlayerApplyAmmoBonuses(Player* player, ItemTemplate const* proto, float& currentAmmoDPS);
     bool OnPlayerCanEquipItem(Player* player, uint8 slot, uint16& dest, Item* pItem, bool swap, bool not_loading);
+    bool OnPlayerCanConsumeAmmo(Player* player, uint32 itemEntry);
     bool OnPlayerCanUnequipItem(Player* player, uint16 pos, bool swap);
     bool OnPlayerCanUseItem(Player* player, ItemTemplate const* proto, InventoryResult& result);
     bool OnPlayerCanSaveEquipNewItem(Player* player, Item* item, uint16 pos, bool update);
@@ -621,6 +631,7 @@ public: /* BattlefieldScript */
     void OnBattlefieldBeforeInvitePlayerToWar(Battlefield* bf, Player* player);
     void OnBattlefieldWarEnd(Battlefield* bf, bool endByTimer);
     void OnBattlefieldPlayerKill(Battlefield* bf, Player* killer, Player* victim);
+    void OnBattlefieldWarStart(Battlefield* bf);
 
 public: /* BGScript */
     void OnBattlegroundStart(Battleground* bg);

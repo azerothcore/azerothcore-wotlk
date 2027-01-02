@@ -53,6 +53,18 @@ target_link_libraries(boost
   INTERFACE
     ${Boost_LIBRARIES})
 
+if(APPLE)
+  # Boost 1.93+ links zstd by name only, and the linker doesn't search Homebrew's lib directory by default
+  find_library(ZSTD_LIBRARY zstd)
+  mark_as_advanced(ZSTD_LIBRARY)
+  if(ZSTD_LIBRARY)
+    get_filename_component(ZSTD_LIBRARY_DIR "${ZSTD_LIBRARY}" DIRECTORY)
+    target_link_directories(boost
+      INTERFACE
+        "${ZSTD_LIBRARY_DIR}")
+  endif()
+endif()
+
 target_include_directories(boost
   INTERFACE
     ${Boost_INCLUDE_DIRS})

@@ -17,6 +17,7 @@
 
 #include "Arena.h"
 #include "ArenaTeamMgr.h"
+#include "DatabaseEnv.h"
 #include "GroupMgr.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
@@ -167,6 +168,15 @@ void Arena::HandleKillPlayer(Player* player, Player* killer)
 
     UpdateArenaWorldState();
     CheckWinConditions();
+}
+
+void Arena::HandlePlayerResurrect(Player* player)
+{
+    // The result screen keeps the last count, and a player who leaves is no longer in the list
+    if (GetStatus() == STATUS_WAIT_LEAVE || !IsPlayerInBattleground(player->GetGUID()))
+        return;
+
+    UpdateArenaWorldState();
 }
 
 void Arena::RemovePlayerAtLeave(Player* player)

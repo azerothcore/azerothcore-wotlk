@@ -18,6 +18,7 @@
 #include "ReputationMgr.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
+#include "Language.h"
 #include "ObjectMgr.h"
 #include "Optional.h"
 #include "Player.h"
@@ -26,6 +27,19 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <array>
+
+std::array<uint32, MAX_REPUTATION_RANK> const ReputationRankStrIndex =
+{
+    LANG_REP_HATED,
+    LANG_REP_HOSTILE,
+    LANG_REP_UNFRIENDLY,
+    LANG_REP_NEUTRAL,
+    LANG_REP_FRIENDLY,
+    LANG_REP_HONORED,
+    LANG_REP_REVERED,
+    LANG_REP_EXALTED
+};
 
 const int32 ReputationMgr::PointsInRank[MAX_REPUTATION_RANK] = {36000, 3000, 3000, 3000, 6000, 12000, 21000, 1000};
 const int32 ReputationMgr::Reputation_Cap    =  42999;
@@ -392,7 +406,7 @@ bool ReputationMgr::SetOneFactionReputation(FactionEntry const* factionEntry, fl
 
         if (incremental)
         {
-            stand *= sWorld->getRate(RATE_REPUTATION_GAIN);
+            stand *= sWorld->getFloatConfig(RATE_REPUTATION_GAIN);
         }
 
         int32 standing = 0;

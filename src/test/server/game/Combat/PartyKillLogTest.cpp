@@ -22,6 +22,7 @@
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"

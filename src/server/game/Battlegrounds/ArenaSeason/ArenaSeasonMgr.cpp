@@ -19,6 +19,7 @@
 #include "ArenaSeasonRewardsDistributor.h"
 #include "ArenaTeamMgr.h"
 #include "BattlegroundMgr.h"
+#include "DatabaseEnv.h"
 #include "GameEventMgr.h"
 #include "Log.h"
 #include "MapMgr.h"

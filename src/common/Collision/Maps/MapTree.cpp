@@ -285,26 +285,27 @@ namespace VMAP
 
         iIsTiled = bool(tiled);
 
-        // global model spawns
-        // only non-tiled maps have them, and if so exactly one (so far at least...)
+        // global model spawns on non-tiled maps (global WMO and its doodads)
         ModelSpawn spawn;
-#ifdef VMAP_DEBUG
-        //LOG_DEBUG(LOG_FILTER_MAPS, "StaticMapTree::InitMap() : map isTiled: {}", static_cast<uint32>(iIsTiled));
-#endif
-        if (!iIsTiled && ModelSpawn::readFromFile(rf, spawn))
+        uint32 spawnIndex = 0;
+        while (!iIsTiled && ModelSpawn::readFromFile(rf, spawn))
         {
-            std::shared_ptr<WorldModel> model = sWorldModelStore->AcquireModelInstance(iBasePath, spawn.name, spawn.flags);
-            //VMAP_DEBUG_LOG(LOG_FILTER_MAPS, "StaticMapTree::InitMap() : loading {}", spawn.name);
-            if (model)
+            if (spawnIndex >= iNTreeValues)
             {
-                // assume that global model always is the first and only tree value (could be improved...)
-                iTreeValues[0] = ModelInstance(spawn, model);
-            }
-            else
-            {
+                LOG_ERROR("maps", "StaticMapTree::InitMap() : global spawn index {} out of bounds ({}) in '{}'",
+                    spawnIndex, iNTreeValues, fname);
                 success = false;
-                //VMAP_ERROR_LOG(LOG_FILTER_GENERAL, "StaticMapTree::InitMap() : could not acquire WorldModel pointer for '{}'", spawn.name);
+                break;
             }
+
+            std::shared_ptr<WorldModel> model =
+                sWorldModelStore->AcquireModelInstance(iBasePath, spawn.name, spawn.flags);
+            if (model)
+                iTreeValues[spawnIndex] = ModelInstance(spawn, model);
+            else if (!(spawn.flags & MOD_M2)) // a missing doodad is skipped, as on tiled maps
+                success = false;
+
+            ++spawnIndex;
         }
 
         fclose(rf);

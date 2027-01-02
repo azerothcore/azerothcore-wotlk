@@ -16,7 +16,9 @@
  */
 
 #include "LootItemStorage.h"
+#include "ConditionMgr.h"
 #include "DatabaseEnv.h"
+#include "LootStore.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "PreparedStatement.h"

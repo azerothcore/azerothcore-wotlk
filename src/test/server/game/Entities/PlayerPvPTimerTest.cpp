@@ -15,12 +15,19 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
+#include "DBCStores.h"
 #include "GameTime.h"
-#include "IntegrationTestFixture.h"
+#include "Opcodes.h"
+#include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "WaypointMovementGenerator.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <array>
 #include <cstddef>
+#include <ctime>
 #include <gtest/gtest.h>
 
 namespace
@@ -85,6 +92,19 @@ protected:
     }
 
     bool IsTimerShown() const { return Tester->HasPlayerFlag(PLAYER_FLAGS_PVP_TIMER); }
+
+    void SendTogglePvP()
+    {
+        WorldPacket pkt(CMSG_TOGGLE_PVP, 0);
+        Tester->GetSession()->HandleTogglePvP(pkt);
+    }
+
+    void SendSetPvP(bool enable)
+    {
+        WorldPacket pkt(CMSG_TOGGLE_PVP, 1);
+        pkt << enable;
+        Tester->GetSession()->HandleTogglePvP(pkt);
+    }
 
     TestPlayer* Tester = nullptr;
     time_t Now = 0;
@@ -189,8 +209,8 @@ TEST_F(PlayerPvPTimerTest, TeleportToAFriendlyZoneKeepsPvPForTheTimer)
     GridRefMgr<Player> oldCell;
     Tester->AddToGrid(oldCell);
 
-    Tester->GetTeleportDest() = WorldLocation(0, 500.0f, 0.0f, 0.0f, 0.0f);
-    Tester->SetSemaphoreTeleportNear(Now);
+    Tester->GetMovementMgr().GetTeleportDest() = WorldLocation(0, 500.0f, 0.0f, 0.0f, 0.0f);
+    Tester->GetMovementMgr().SetSemaphoreTeleportNear(Now);
 
     WorldPacket ack(MSG_MOVE_TELEPORT_ACK);
     ack << Tester->GetPackGUID() << uint32(0) << uint32(0);
@@ -200,4 +220,68 @@ TEST_F(PlayerPvPTimerTest, TeleportToAFriendlyZoneKeepsPvPForTheTimer)
     ASSERT_EQ(Tester->GetZoneId(), TEST_ZONE_FRIENDLY);
     EXPECT_TRUE(Tester->IsPvP());
     EXPECT_NE(Tester->pvpInfo.EndTimer, 0);
+}
+
+TEST_F(PlayerPvPTimerTest, DisableWhileAlreadyDisabledKeepsTimerRunning)
+{
+    SendSetPvP(true);
+    SendTogglePvP();
+
+    time_t const startedAt = Now - 60;
+    Tester->pvpInfo.EndTimer = startedAt;
+    Tester->UpdatePvPFlag(Now);
+    ASSERT_TRUE(Tester->IsPvP());
+    ASSERT_FALSE(Tester->HasPlayerFlag(PLAYER_FLAGS_IN_PVP));
+    ASSERT_TRUE(IsTimerShown());
+
+    SendSetPvP(false);
+    EXPECT_FALSE(Tester->HasPlayerFlag(PLAYER_FLAGS_IN_PVP));
+    EXPECT_TRUE(Tester->IsPvP());
+    EXPECT_EQ(Tester->pvpInfo.EndTimer, startedAt);
+    EXPECT_TRUE(IsTimerShown());
+
+    Tester->UpdatePvPFlag(startedAt + 305);
+    EXPECT_FALSE(Tester->IsPvP());
+}
+
+TEST_F(PlayerPvPTimerTest, DisableAfterPvPCombatKeepsTimerRunning)
+{
+    Tester->UpdatePvP(true);
+
+    time_t const startedAt = Now - 60;
+    Tester->pvpInfo.EndTimer = startedAt;
+    Tester->UpdatePvPFlag(Now);
+    ASSERT_TRUE(Tester->IsPvP());
+    ASSERT_FALSE(Tester->HasPlayerFlag(PLAYER_FLAGS_IN_PVP));
+    ASSERT_TRUE(IsTimerShown());
+
+    SendSetPvP(false);
+    EXPECT_EQ(Tester->pvpInfo.EndTimer, startedAt);
+    EXPECT_TRUE(IsTimerShown());
+
+    SendTogglePvP();
+    EXPECT_TRUE(Tester->HasPlayerFlag(PLAYER_FLAGS_IN_PVP));
+    EXPECT_TRUE(Tester->IsPvP());
+    EXPECT_FALSE(IsTimerShown());
+    EXPECT_EQ(Tester->pvpInfo.EndTimer, 0);
+}
+
+TEST_F(PlayerPvPTimerTest, EnableWhileAlreadyEnabledKeepsRecentCombatTimer)
+{
+    SendSetPvP(true);
+    Tester->UpdatePvP(true);
+
+    time_t const combatAt = Tester->pvpInfo.EndTimer;
+    ASSERT_NE(combatAt, 0);
+    ASSERT_TRUE(Tester->HasPlayerFlag(PLAYER_FLAGS_IN_PVP));
+
+    SendSetPvP(true);
+    EXPECT_TRUE(Tester->HasPlayerFlag(PLAYER_FLAGS_IN_PVP));
+    EXPECT_TRUE(Tester->IsPvP());
+    EXPECT_EQ(Tester->pvpInfo.EndTimer, combatAt);
+
+    SendSetPvP(false);
+    EXPECT_FALSE(Tester->HasPlayerFlag(PLAYER_FLAGS_IN_PVP));
+    EXPECT_TRUE(Tester->IsPvP());
+    EXPECT_GE(Tester->pvpInfo.EndTimer, combatAt);
 }

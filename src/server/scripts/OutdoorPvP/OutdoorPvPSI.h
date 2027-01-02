@@ -58,6 +58,7 @@ public:
 
     void HandlePlayerEnterZone(Player* player, uint32 zone) override;
     void HandlePlayerLeaveZone(Player* player, uint32 zone) override;
+    void HandlePlayerResurrects(Player* player, uint32 zone) override;
 
     bool Update(uint32 diff) override;
 
@@ -74,6 +75,8 @@ public:
     void UpdateWorldState();
 
 private:
+    void ApplyZoneBuff(Player* player) const;
+
     uint32 m_Gathered_A;
     uint32 m_Gathered_H;
     TeamId m_LastController;

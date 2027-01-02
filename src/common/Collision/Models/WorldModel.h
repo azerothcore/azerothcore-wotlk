@@ -53,7 +53,9 @@ namespace VMAP
         bool GetLiquidHeight(G3D::Vector3 const& pos, float& liqHeight) const;
         [[nodiscard]] uint32 GetType() const { return iType; }
         float* GetHeightStorage() { return iHeight; }
+        [[nodiscard]] float const* GetHeightStorage() const { return iHeight; }
         uint8* GetFlagsStorage() { return iFlags; }
+        [[nodiscard]] uint8 const* GetFlagsStorage() const { return iFlags; }
         uint32 GetFileSize();
         bool writeToFile(FILE* wf);
         static bool readFromFile(FILE* rf, WmoLiquid*& liquid);
@@ -92,6 +94,9 @@ namespace VMAP
         [[nodiscard]] G3D::AABox const& GetMeshTreeBound() const { return meshTree.bound(); }
         [[nodiscard]] uint32 GetMogpFlags() const { return iMogpFlags; }
         [[nodiscard]] uint32 GetWmoID() const { return iGroupWMOID; }
+        [[nodiscard]] std::vector<G3D::Vector3> const& GetVertices() const { return vertices; }
+        [[nodiscard]] std::vector<MeshTriangle> const& GetTriangles() const { return triangles; }
+        [[nodiscard]] WmoLiquid const* GetLiquid() const { return iLiquid; }
         void GetMeshData(std::vector<G3D::Vector3>& outVertices, std::vector<MeshTriangle>& outTriangles, WmoLiquid*& liquid);
     protected:
         G3D::AABox iBound;
@@ -115,6 +120,7 @@ namespace VMAP
         bool GetLocationInfo(G3D::Vector3 const& p, G3D::Vector3 const& down, float& dist, GroupLocationInfo& info) const;
         bool writeFile(std::string const& filename);
         bool readFile(std::string const& filename);
+        [[nodiscard]] std::vector<GroupModel> const& GetGroupModels() const { return groupModels; }
         void GetGroupModels(std::vector<GroupModel>& outGroupModels);
         uint32 Flags;
     protected:

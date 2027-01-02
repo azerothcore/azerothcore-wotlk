@@ -17,6 +17,7 @@
 
 #include "old_hillsbrad.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
