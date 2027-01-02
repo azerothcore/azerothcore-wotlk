@@ -20,6 +20,7 @@
 #include "model.h"
 #include "vmapexport.h"
 #include <cstdio>
+#include <cstring>
 
 bool ExtractSingleModel(std::string& fname)
 {
@@ -27,9 +28,10 @@ bool ExtractSingleModel(std::string& fname)
         return false;
 
     std::string extension = fname.substr(fname.length() - 4, 4);
-    if (extension == ".mdx" || extension == ".MDX" || extension == ".mdl" || extension == ".MDL")
+    strToLower(extension.data());
+    if (extension == ".mdx" || extension == ".mdl")
     {
-        // replace .mdx -> .m2
+        // replace .mdx/.mdl -> .m2
         fname.erase(fname.length() - 2, 2);
         fname.append("2");
     }
@@ -104,24 +106,20 @@ void ExtractGameobjectModels()
             isWmo = 1;
             result = ExtractSingleWmo(path);
         }
-        else if (!strcmp(ch_ext, ".mdl"))
-        {
-            /// @todo: extract .mdl files, if needed
-            continue;
-        }
-        else //if (!strcmp(ch_ext, ".mdx") || !strcmp(ch_ext, ".m2"))
+        else //if (!strcmp(ch_ext, ".mdx") || !strcmp(ch_ext, ".mdl") || !strcmp(ch_ext, ".m2"))
         {
             result = ExtractSingleModel(path);
         }
 
         if (result)
         {
+            char const* modelName = GetPlainName(path.c_str());
             uint32 displayId = it.getUInt(0);
-            uint32 path_length = strlen(name);
+            uint32 path_length = strlen(modelName);
             fwrite(&displayId, sizeof(uint32), 1, model_list);
             fwrite(&isWmo, sizeof(uint8), 1, model_list);
             fwrite(&path_length, sizeof(uint32), 1, model_list);
-            fwrite(name, sizeof(char), path_length, model_list);
+            fwrite(modelName, sizeof(char), path_length, model_list);
         }
     }
 

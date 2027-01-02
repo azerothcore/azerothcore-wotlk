@@ -19,15 +19,23 @@
 #include "DBCStore.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
+#include "Define.h"
+#include "Item.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "LootStore.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
+#include "Player.h"
+#include "PlayerDefines.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
 #include "Spell.h"
+#include "SpellDefines.h"
+#include "SpellInfo.h"
 #include "SpellInfoTestHelper.h"
 #include "SpellMgr.h"
 #include "WorldConfig.h"
@@ -44,6 +52,7 @@
 
 namespace
 {
+constexpr uint32 SPELL_BIND = 3286;
 constexpr uint32 SPELL_BOLD_BLOODSTONE = 53831;
 constexpr uint32 SPELL_DARKMOON_CARD_NORTH = 59504;
 constexpr uint32 SPELL_NORTHREND_ALCHEMY_RESEARCH = 60893;
@@ -54,6 +63,7 @@ constexpr uint32 ENTRY_IMP = 416;
 constexpr uint32 TEST_DISPLAY_ID = 49;
 constexpr uint32 TOTEM_CATEGORY_VIRTUOSO_INKING_SET = 121;
 
+constexpr uint32 ITEM_HEARTHSTONE = 6948;
 constexpr uint32 ITEM_INFINITE_DUST = 34054;
 constexpr uint32 ITEM_BOLD_BLOODSTONE = 39900;
 constexpr uint32 ITEM_DARKMOON_PLACEHOLDER = 44318;
@@ -61,8 +71,9 @@ constexpr uint32 ITEM_ACE_OF_NOBLES = 44268;
 constexpr uint32 ITEM_POTION_OF_SPEED = 40211;
 constexpr uint32 ITEM_ELIXIR_OF_ACCURACY = 44325;
 
-constexpr std::array<uint32, 6> TEST_ITEM_IDS =
+constexpr std::array<uint32, 7> TEST_ITEM_IDS =
 {
+    ITEM_HEARTHSTONE,
     ITEM_INFINITE_DUST,
     ITEM_BOLD_BLOODSTONE,
     ITEM_DARKMOON_PLACEHOLDER,
@@ -370,6 +381,28 @@ protected:
         return _testPet;
     }
 
+    void ExpectSingleCreateItemLog(uint32 expectedSpell, uint32 expectedItem)
+    {
+        std::vector<WorldPacket> packets = ExecuteLogPacketCapture::Get(SMSG_SPELLLOGEXECUTE);
+        ASSERT_EQ(packets.size(), 1u);
+
+        ObjectGuid casterGuid;
+        uint32 spellId = 0;
+        uint32 effectCount = 0;
+        uint32 effect = 0;
+        uint32 targetCount = 0;
+        uint32 itemId = 0;
+        packets[0] >> casterGuid.ReadAsPacked() >> spellId >> effectCount >> effect >> targetCount >> itemId;
+
+        EXPECT_EQ(casterGuid, Caster->GetGUID());
+        EXPECT_EQ(spellId, expectedSpell);
+        EXPECT_EQ(effectCount, 1u);
+        EXPECT_EQ(effect, uint32(SPELL_EFFECT_CREATE_ITEM));
+        EXPECT_EQ(targetCount, 1u);
+        EXPECT_EQ(itemId, expectedItem);
+        EXPECT_EQ(packets[0].rpos(), packets[0].size());
+    }
+
     TestPlayer* Caster = nullptr;
 
 private:
@@ -642,4 +675,90 @@ TEST_F(SpellExecuteLogTest, CreateItem2ResearchAndPlaceholderLootCraftsUpdateCra
     EXPECT_EQ(Caster->GetPureSkillValue(SKILL_INSCRIPTION), 401u);
 
     CraftSkillCallCounter::Target = nullptr;
+}
+
+// CREATE_ITEM logs only when an item is actually created, not when a unique item is already owned
+TEST_F(SpellExecuteLogTest, CreateItemSkipsLogWhenUniqueItemAlreadyOwned)
+{
+    auto* hearthstone = const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(ITEM_HEARTHSTONE));
+    ASSERT_NE(hearthstone, nullptr);
+    hearthstone->MaxCount = 1;
+    hearthstone->Stackable = 1;
+
+    std::unique_ptr<SpellInfo> spellInfo = SpellInfoBuilder()
+        .WithId(SPELL_BIND)
+        .WithEffect(EFFECT_1, SPELL_EFFECT_CREATE_ITEM)
+        .BuildUnique();
+    spellInfo->Effects[EFFECT_1].ItemType = ITEM_HEARTHSTONE;
+
+    {
+        Spell spell(Caster, spellInfo.get(), TRIGGERED_FULL_MASK);
+        spell.HandleEffects(Caster, nullptr, nullptr, EFFECT_1, SPELL_EFFECT_HANDLE_HIT_TARGET);
+        spell.SendLogExecute();
+    }
+
+    EXPECT_EQ(Caster->GetItemCount(ITEM_HEARTHSTONE), 1u);
+
+    ExpectSingleCreateItemLog(SPELL_BIND, ITEM_HEARTHSTONE);
+
+    ExecuteLogPacketCapture::Sent.clear();
+
+    {
+        Spell spell(Caster, spellInfo.get(), TRIGGERED_FULL_MASK);
+        spell.HandleEffects(Caster, nullptr, nullptr, EFFECT_1, SPELL_EFFECT_HANDLE_HIT_TARGET);
+        spell.SendLogExecute();
+    }
+
+    EXPECT_EQ(Caster->GetItemCount(ITEM_HEARTHSTONE), 1u);
+    EXPECT_TRUE(ExecuteLogPacketCapture::Get(SMSG_SPELLLOGEXECUTE).empty());
+}
+
+// CREATE_ITEM logs a partial creation when some items fit, and skips the log when bags are completely full
+TEST_F(SpellExecuteLogTest, CreateItemLogsPartialCreationAndSkipsLogWhenBagsFull)
+{
+    auto* filler = const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(ITEM_INFINITE_DUST));
+    ASSERT_NE(filler, nullptr);
+    filler->Stackable = 1;
+
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END - 1; ++slot)
+    {
+        ItemPosCountVec dest;
+        ASSERT_EQ(Caster->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, ITEM_INFINITE_DUST, 1), EQUIP_ERR_OK);
+        ASSERT_NE(Caster->StoreNewItem(dest, ITEM_INFINITE_DUST, true), nullptr);
+    }
+
+    ItemPosCountVec partialDest;
+    ASSERT_EQ(Caster->CanStoreNewItem(NULL_BAG, NULL_SLOT, partialDest, ITEM_BOLD_BLOODSTONE, 18), EQUIP_ERR_OK);
+    ASSERT_NE(Caster->StoreNewItem(partialDest, ITEM_BOLD_BLOODSTONE, true), nullptr);
+
+    std::unique_ptr<SpellInfo> spellInfo = SpellInfoBuilder()
+        .WithId(SPELL_BOLD_BLOODSTONE)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_CREATE_ITEM)
+        .WithEffectBasePoints(EFFECT_0, 4)
+        .WithEffectDieSides(EFFECT_0, 1)
+        .BuildUnique();
+    spellInfo->Effects[EFFECT_0].ItemType = ITEM_BOLD_BLOODSTONE;
+
+    ExecuteLogPacketCapture::Sent.clear();
+
+    {
+        Spell spell(Caster, spellInfo.get(), TRIGGERED_FULL_MASK);
+        spell.HandleEffects(Caster, nullptr, nullptr, EFFECT_0, SPELL_EFFECT_HANDLE_HIT_TARGET);
+        spell.SendLogExecute();
+    }
+
+    EXPECT_EQ(Caster->GetItemCount(ITEM_BOLD_BLOODSTONE), 20u);
+
+    ExpectSingleCreateItemLog(SPELL_BOLD_BLOODSTONE, ITEM_BOLD_BLOODSTONE);
+
+    ExecuteLogPacketCapture::Sent.clear();
+
+    {
+        Spell spell(Caster, spellInfo.get(), TRIGGERED_FULL_MASK);
+        spell.HandleEffects(Caster, nullptr, nullptr, EFFECT_0, SPELL_EFFECT_HANDLE_HIT_TARGET);
+        spell.SendLogExecute();
+    }
+
+    EXPECT_EQ(Caster->GetItemCount(ITEM_BOLD_BLOODSTONE), 20u);
+    EXPECT_TRUE(ExecuteLogPacketCapture::Get(SMSG_SPELLLOGEXECUTE).empty());
 }

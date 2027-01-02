@@ -4272,16 +4272,22 @@ void Player::SendBuyError(BuyResult msg, Creature* creature, uint32 item, uint32
     SendDirectMessage(&data);
 }
 
-void Player::SendSellError(SellResult msg, Creature* creature, ObjectGuid guid, uint32 param)
+void Player::SendSellError(SellResult msg, ObjectGuid vendorGuid, ObjectGuid guid, uint32 param)
 {
     LOG_DEBUG("network", "WORLD: Sent SMSG_SELL_ITEM");
     WorldPacket data(SMSG_SELL_ITEM, (8 + 8 + (param ? 4 : 0) + 1)); // last check 2.0.10
-    data << (creature ? creature->GetGUID() : ObjectGuid::Empty);
+    data << vendorGuid;
     data << guid;
     if (param > 0)
         data << uint32(param);
+
     data << uint8(msg);
     SendDirectMessage(&data);
+}
+
+void Player::SendSellError(SellResult msg, Creature* creature, ObjectGuid guid, uint32 param)
+{
+    SendSellError(msg, creature ? creature->GetGUID() : ObjectGuid::Empty, guid, param);
 }
 
 void Player::TradeCancel(bool sendback, TradeStatus status /*= TRADE_STATUS_TRADE_CANCELED*/)
@@ -6783,19 +6789,13 @@ void Player::_LoadGroup()
         {
             if (group->GetMemberGroup(GetGUID()) <= MAX_RAID_SUBGROUPS)
             {
-                if (group->IsLeader(GetGUID()))
-                {
-                    SetPlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
-                }
-
                 uint8 subgroup = group->GetMemberGroup(GetGUID());
                 SetGroup(group, subgroup);
             }
         }
     }
 
-    if (!GetGroup() || !GetGroup()->IsLeader(GetGUID()))
-        RemovePlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
+    UpdateGroupLeaderFlag();
 }
 
 void Player::BindToInstance()

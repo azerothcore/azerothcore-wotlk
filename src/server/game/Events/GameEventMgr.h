@@ -23,6 +23,7 @@
 #include "SharedDefines.h"
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 #define max_ge_check_delay DAY          // 1 day in seconds
 
@@ -90,9 +91,11 @@ struct NPCVendorEntry
     uint32 ExtendedCost;
 };
 
+class ChatHandler;
 class Player;
 class Creature;
 class Quest;
+enum SpawnObjectType : uint8;
 
 class GameEventMgr
 {
@@ -124,6 +127,12 @@ public:
     void LoadEventVendors();
     [[nodiscard]] uint32 GetHolidayEventId(uint32 holidayId) const;
     [[nodiscard]] uint8 GetHolidayMainStage(uint32 holidayId) const;
+
+    // A negative event id means the event removes the spawns while it runs
+    typedef std::map<int16 /*event id*/, uint32 /*number of spawns*/> SpawnEventMap;
+    // Events the given spawns belong to, from `game_event_creature` or `game_event_gameobject`
+    [[nodiscard]] SpawnEventMap GetSpawnEvents(SpawnObjectType type, std::unordered_set<ObjectGuid::LowType> const& spawnIds) const;
+    void SendSpawnEvents(ChatHandler* handler, SpawnEventMap const& events, bool showSpawnCount) const;
 private:
     void LoadEvents();
     void LoadEventSaveData();

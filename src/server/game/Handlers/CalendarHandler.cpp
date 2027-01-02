@@ -21,7 +21,6 @@
 SMSG_CALENDAR_EVENT_INVITE_NOTES        [ packguid(Invitee), uint64(inviteId), string(Text), Boolean(Unk) ]
 ?CMSG_CALENDAR_EVENT_INVITE_NOTES       [ uint32(unk1), uint32(unk2), uint32(unk3), uint32(unk4), uint32(unk5) ]
 SMSG_CALENDAR_EVENT_INVITE_NOTES_ALERT  [ uint64(inviteId), string(Text) ]
-SMSG_CALENDAR_EVENT_INVITE_STATUS_ALERT [ uint64(eventId), uint32(eventTime), uint32(unkFlag), uint8(deletePending) ]
 
 ----- TODO -----
 
@@ -923,6 +922,10 @@ void WorldSession::HandleCalendarEventStatus(WorldPacket& recvData)
 
             sCalendarMgr->UpdateInvite(invite);
             sCalendarMgr->SendCalendarEventStatus(*calendarEvent, *invite);
+            // Notify the invitee directly so their pending count refreshes before they have opened the calendar
+            if (invite->GetInviteeGUID() != guid)
+                sCalendarMgr->SendCalendarEventInviteStatusAlert(*calendarEvent, *invite);
+
             sCalendarMgr->SendCalendarClearPendingAction(invitee);
         }
         else

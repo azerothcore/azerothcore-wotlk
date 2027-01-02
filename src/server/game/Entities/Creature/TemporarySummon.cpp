@@ -450,7 +450,10 @@ void Minion::setDeathState(DeathState s, bool despawn)
                             player->SetMinionGUID(controlled->GetGUID());
                             player->SetPetGUID(controlled->GetGUID());
                             if (!player->GetCharmGUID())
+                            {
                                 player->CharmSpellInitialize();
+                                player->ResendGroupPet();
+                            }
 
                             break;
                         }

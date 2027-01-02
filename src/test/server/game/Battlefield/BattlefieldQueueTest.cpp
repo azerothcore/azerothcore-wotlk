@@ -22,7 +22,9 @@
 #include "Player.h"
 #include "PlayerMovementMgr.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
 #include "Unit.h"
+#include "UnitDefines.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
@@ -374,4 +376,177 @@ TEST_F(BattlefieldQueueTest, HearthAndResurrectRevivesDeadPlayerInBattlefield)
     QueuedPlayer->GetSession()->HandleHearthAndResurrect(data);
     EXPECT_TRUE(QueuedPlayer->IsAlive());
     EXPECT_EQ(QueuedPlayer->GetHealth(), 500u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, EnteringZoneWhileQueuedKeepsQueueWithoutDuplicateInvite)
+{
+    Field.PlayerAcceptInviteToQueue(QueuedPlayer);
+    BattlefieldQueueCapture::Packets.clear();
+
+    Field.HandlePlayerEnterZone(QueuedPlayer, TEST_ZONE_ID);
+    EXPECT_EQ(Field.GetPlayersQueueSet(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+    EXPECT_TRUE(BattlefieldQueueCapture::Packets.empty());
+
+    QueuedPlayer->setTeamId(TEAM_HORDE);
+    Field.InvitePlayerToQueue(QueuedPlayer);
+    EXPECT_TRUE(BattlefieldQueueCapture::Packets.empty());
+
+    QueuedPlayer->setTeamId(TEAM_ALLIANCE);
+    QueuedPlayer->AddUnitState(UNIT_STATE_IN_FLIGHT);
+    Field.HandlePlayerEnterZone(QueuedPlayer, TEST_ZONE_ID);
+    EXPECT_EQ(Field.GetPlayersQueueSet(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+    EXPECT_TRUE(BattlefieldQueueCapture::Packets.empty());
+
+    QueuedPlayer->ClearUnitState(UNIT_STATE_IN_FLIGHT);
+    Field.SetMaxPlayer(1);
+    Field.StartBattle();
+    ASSERT_EQ(BattlefieldQueueCapture::Packets.size(), 1u);
+    EXPECT_EQ(BattlefieldQueueCapture::Packets[0].GetOpcode(), SMSG_BATTLEFIELD_MGR_ENTRY_INVITE);
+    EXPECT_EQ(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+    EXPECT_TRUE(Field.GetPlayersQueueSet(TEAM_ALLIANCE).empty());
+    EXPECT_TRUE(Field.GetPlayersQueueSet(TEAM_HORDE).empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, LeavingZoneWhileInvitedClosesInvite)
+{
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(1);
+    Field.HandlePlayerEnterZone(QueuedPlayer, TEST_ZONE_ID);
+    ASSERT_EQ(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+    BattlefieldQueueCapture::Packets.clear();
+
+    Field.HandlePlayerLeaveZone(QueuedPlayer, TEST_ZONE_ID);
+    EXPECT_TRUE(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).empty());
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+
+    BattlefieldQueueCapture::Packets.clear();
+    Field.HandlePlayerEnterZone(QueuedPlayer, TEST_ZONE_ID);
+    ASSERT_EQ(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+    BattlefieldQueueCapture::Packets.clear();
+
+    QueuedPlayer->setTeamId(TEAM_HORDE);
+    Field.HandlePlayerLeaveZone(QueuedPlayer, TEST_ZONE_ID);
+    EXPECT_TRUE(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).empty());
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, StartDropsUninvitedQueuedPlayersWithCloseReason)
+{
+    Field.PlayerAcceptInviteToQueue(QueuedPlayer);
+    QueuedPlayer->AddUnitState(UNIT_STATE_IN_FLIGHT);
+    BattlefieldQueueCapture::Packets.clear();
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(1);
+
+    Field.InvitePlayersInQueueToWar();
+    EXPECT_TRUE(Field.GetPlayersQueueSet(TEAM_ALLIANCE).empty());
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+    QueuedPlayer->ClearUnitState(UNIT_STATE_IN_FLIGHT);
+
+    Field.SetWarTime(false);
+    Field.PlayerAcceptInviteToQueue(QueuedPlayer);
+    QueuedPlayer->SetBattlegroundId(1, BATTLEGROUND_WS, 0, false, false, TEAM_ALLIANCE);
+    BattlefieldQueueCapture::Packets.clear();
+    Field.SetWarTime(true);
+
+    Field.InvitePlayersInQueueToWar();
+    EXPECT_TRUE(Field.GetPlayersQueueSet(TEAM_ALLIANCE).empty());
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+    QueuedPlayer->SetBattlegroundId(0, BATTLEGROUND_TYPE_NONE, 0, false, false, TEAM_NEUTRAL);
+
+    TestPlayer* secondPlayer = CreateTestPlayer(90202, "Second");
+    secondPlayer->setTeamId(TEAM_ALLIANCE);
+    ObjectAccessor::AddObject(static_cast<Player*>(secondPlayer));
+
+    Field.SetWarTime(false);
+    Field.PlayerAcceptInviteToQueue(QueuedPlayer);
+    Field.PlayerAcceptInviteToQueue(secondPlayer);
+    BattlefieldQueueCapture::Packets.clear();
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(1);
+
+    Field.InvitePlayersInQueueToWar();
+    ObjectAccessor::RemoveObject(static_cast<Player*>(secondPlayer));
+    EXPECT_EQ(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).size(), 1u);
+    EXPECT_TRUE(Field.GetPlayersQueueSet(TEAM_ALLIANCE).empty());
+    ASSERT_EQ(BattlefieldQueueCapture::Packets.size(), 2u);
+    uint32 invites = 0;
+    uint32 closes = 0;
+    for (WorldPacket& packet : BattlefieldQueueCapture::Packets)
+    {
+        if (packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_ENTRY_INVITE)
+            ++invites;
+        else if (packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_EJECTED)
+        {
+            ASSERT_EQ(packet.size(), 7u);
+            EXPECT_EQ(packet.read<uint32>(), TEST_BATTLE_ID);
+            EXPECT_EQ(packet.read<uint8>(), BF_LEAVE_REASON_CLOSE);
+            ++closes;
+        }
+    }
+    EXPECT_EQ(invites, 1u);
+    EXPECT_EQ(closes, 1u);
+
+    Field.EndBattle(true);
+    Field.PlayerAcceptInviteToQueue(QueuedPlayer);
+    QueuedPlayer->SetGameMaster(true);
+    Field.SetMinLevel(QueuedPlayer->GetLevel() + 1);
+    BattlefieldQueueCapture::Packets.clear();
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(1);
+
+    Field.InvitePlayersInQueueToWar();
+    EXPECT_TRUE(Field.GetPlayersQueueSet(TEAM_ALLIANCE).empty());
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, StartOfFullBattleEndsTheQueueBeforeTheWarning)
+{
+    Field.HandlePlayerEnterZone(QueuedPlayer, TEST_ZONE_ID);
+    Field.PlayerAcceptInviteToQueue(QueuedPlayer);
+    Field.SetMaxPlayer(0);
+    BattlefieldQueueCapture::Packets.clear();
+
+    Field.StartBattle();
+
+    ASSERT_EQ(BattlefieldQueueCapture::Packets.size(), 2u);
+    EXPECT_EQ(BattlefieldQueueCapture::Packets[0].GetOpcode(), SMSG_BATTLEFIELD_MGR_EJECTED);
+    EXPECT_EQ(BattlefieldQueueCapture::Packets[1].GetOpcode(), SMSG_BATTLEFIELD_MGR_EJECT_PENDING);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, StartDropsLowLevelQueuedPlayerWithLowLevelReason)
+{
+    Field.PlayerAcceptInviteToQueue(QueuedPlayer);
+    BattlefieldQueueCapture::Packets.clear();
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(1);
+    Field.SetMinLevel(QueuedPlayer->GetLevel() + 1);
+
+    Field.InvitePlayersInQueueToWar();
+    EXPECT_TRUE(Field.GetInvitedPlayersMap(TEAM_ALLIANCE).empty());
+    EXPECT_TRUE(Field.GetPlayersQueueSet(TEAM_ALLIANCE).empty());
+    ExpectEjected(BF_LEAVE_REASON_LOW_LEVEL);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, EndOfTheBattleClearsAndNotifiesQueuedPlayers)
+{
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(0);
+    Field.PlayerAcceptInviteToQueue(QueuedPlayer);
+    ASSERT_EQ(Field.GetPlayersQueueSet(TEAM_ALLIANCE).count(QueuedPlayer->GetGUID()), 1u);
+    BattlefieldQueueCapture::Packets.clear();
+
+    Field.EndBattle(true);
+    EXPECT_TRUE(Field.GetPlayersQueueSet(TEAM_ALLIANCE).empty());
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+
+    BattlefieldQueueCapture::Packets.clear();
+    Field.SendQueueStatusOnLogin(QueuedPlayer);
+    EXPECT_TRUE(BattlefieldQueueCapture::Packets.empty());
 }

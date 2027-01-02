@@ -584,6 +584,10 @@ void WorldSession::HandleTogglePvP(WorldPacket& recv_data)
     {
         bool newPvPStatus;
         recv_data >> newPvPStatus;
+
+        if (newPvPStatus == GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
+            return;
+
         GetPlayer()->ApplyModFlag(PLAYER_FLAGS, PLAYER_FLAGS_IN_PVP, newPvPStatus);
     }
     else
