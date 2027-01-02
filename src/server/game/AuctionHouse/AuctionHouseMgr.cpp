@@ -33,6 +33,7 @@
 #include "WorldSession.h"
 #include <algorithm>
 #include <functional>
+#include <initializer_list>
 #include <vector>
 
 constexpr auto AH_MINIMUM_DEPOSIT = 100;
@@ -450,6 +451,41 @@ bool AuctionHouseMgr::RemoveAItem(ObjectGuid itemGuid, bool deleteFromDB, Charac
 
     _mAitems.erase(i);
     return true;
+}
+
+void AuctionHouseMgr::RemovePlayerAuctions(ObjectGuid playerGuid, CharacterDatabaseTransaction trans)
+{
+    if (!playerGuid)
+        return;
+
+    for (AuctionHouseObject* house : { &_hordeAuctions, &_allianceAuctions, &_neutralAuctions })
+    {
+        std::vector<uint32> auctionIds;
+        for (auto const& [id, auction] : house->GetAuctions())
+            if (auction->owner == playerGuid)
+                auctionIds.push_back(id);
+
+        for (uint32 auctionId : auctionIds)
+        {
+            AuctionEntry* auction = house->GetAuction(auctionId);
+            if (!auction)
+                continue;
+
+            // Refund the bidder while the item is still in memory
+            if (auction->bidder && auction->bidder != playerGuid)
+                SendAuctionCancelledToBidderMail(auction, trans);
+
+            LOG_INFO("entities.player.auctionhouse",
+                "AuctionHouse: Auction #{} removed on character delete: Seller {}, Item (Entry: {}) x{}, "
+                "Bid: {} copper, Bidder: {}",
+                auction->Id, playerGuid.ToString(), auction->item_template, auction->itemCount,
+                auction->bid, auction->bidder.ToString());
+
+            auction->DeleteFromDB(trans);
+            RemoveAItem(auction->item_guid, true, &trans);
+            house->RemoveAuction(auction);
+        }
+    }
 }
 
 void AuctionHouseMgr::Update(uint32 const diff)

@@ -192,6 +192,8 @@ private:
 
 class AuctionHouseMgr
 {
+    friend class DeletedCharacterAuctionsTest;
+
 private:
     AuctionHouseMgr();
     ~AuctionHouseMgr();
@@ -235,6 +237,7 @@ public:
 
     void AddAItem(Item* it);
     bool RemoveAItem(ObjectGuid itemGuid, bool deleteFromDB = false, CharacterDatabaseTransaction* trans = nullptr);
+    void RemovePlayerAuctions(ObjectGuid playerGuid, CharacterDatabaseTransaction trans);
 
     void Update(uint32 const diff);
 
